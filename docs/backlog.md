@@ -1,6 +1,6 @@
 # Бэклог портирования: что брать из VK Coffee
 
-> Статус на 2026-11-03: лента, профиль, чат (LongPoll + голосовые + пересылка), авторизация, аудио (плейлисты, оффлайн-HLS, таймер сна), ответы, документы и само-обновление - готовы.
+> Статус на 2026-11-27 (после v0.9.0): лента, профиль, чат (контекстное меню, цитаты, fwd-блоки, LongPoll + голосовые), авторизация, аудио (плейлисты, оффлайн-HLS, таймер сна), друзья, сообщества, фото, видео, закладки, поиск, ответы, документы, тёмная тема и само-обновление - готовы.
 > Детальный текущий статус см. в README (раздел Roadmap). Ниже - полная карта референса.
 
 Полный список модулей оригинала (`su.operator555.vkcoffee`), с приоритетами и ссылками на референс-код.
@@ -10,9 +10,9 @@
 
 ## 1. Хост и навигация
 
-- [ ] P0 **Тулбар-дропдаун** «Новости ▼» - переключение разделов из заголовка + бейдж уведомлений на бургере - `ui/navigation/ToolbarHelper`, `navigation/Navigator`
+- [x] P0 **Тулбар-дропдаун** «Новости ▼» - переключение разделов из заголовка + бейдж уведомлений на бургере - `ui/navigation/ToolbarHelper`, `navigation/Navigator` — готово: дропдаун сортировки и списков ленты, дропдауны разделов (друзья/группы/ответы/аудио), бейдж непрочитанных на бургере
 - [x] P0 **Быстрый поиск** по кнопке лупы - `fragments/search/QuickSearchActivity`, `fragments/search/ExtendedSearchFragment` — готово: подсказки (`search.getHints`), люди (`users.search`), сообщества (`groups.search`); расширенный поиск по параметрам (пол/возраст/город) остаётся
-- [ ] P1 **Мини-плеер в меню** (закреплён над пунктами) - layout `menu_audio_player.xml`, логика в `ui/widget/MenuListView` (~строка 900: play/pause, прогресс, обложка)
+- [x] P1 **Мини-плеер в меню** (закреплён над пунктами) - layout `menu_audio_player.xml`, логика в `ui/widget/MenuListView` (~строка 900: play/pause, прогресс, обложка) — готово: `AudioMiniPlayerView` в боковом меню (у Coffee закреплён над пунктами, у нас под списком - суть та же)
 - [ ] P1 **Пользовательская сортировка меню** - `ui/widget/MenuListData` (порядок пунктов хранится в prefs)
 - [ ] P1 **Друзья/группы в меню** - раскрытые секции с онлайн-статусами - `MenuListView$UserViewHolder`, `left_menu_item2.xml`
 - [ ] P1 **Дни рождения в меню** - `left_menu_item_birthdays.xml`, `BirthdayViewHolder`
@@ -21,16 +21,16 @@
 
 ## 2. Авторизация и аккаунты
 
-- [ ] P0 **VK ID вход** - современная замена `AuthActivity`, `WelcomeActivity`, `CaptchaActivity`, `ValidationActivity`, `activities/SignupActivity`, `activities/RestoreActivity` (свой код, VK ID SDK; работает без GMS)
+- [ ] P0 **VK ID вход** - современная замена `AuthActivity`, `WelcomeActivity`, `CaptchaActivity`, `ValidationActivity`, `activities/SignupActivity`, `activities/RestoreActivity` (свой код, VK ID SDK; работает без GMS) — упирается в политику VK: VK ID-токены получают доступ только к имени/фото (error 1051 на методы API), полноценный вход остался прямым (логин/пароль); VK ID-код живёт в `AuthWebViewActivity` на случай изменений
 - [ ] P1 **Мультиаккаунт** - иконка «люди» в хедере меню - `ic_menu_multi`, `auth/VKAccountManager`
-- [ ] P1 **Хедер меню с данными аккаунта** - аватар, имя, статус, размытая шапка - `left_menu_item_me.xml`, `updateUserInfo()` в MenuListView
+- [x] P1 **Хедер меню с данными аккаунта** - аватар, имя, статус, размытая шапка - `left_menu_item_me.xml`, `updateUserInfo()` в MenuListView — готово: аватар/имя/статус + обложка, тап открывает свой профиль
 - [ ] P1 **Пин-код блокировка приложения** - `PinCodeViewCoffee`, пункт меню «Заблокировать» (`ic_menu_lock`)
 - [ ] DROP `SDKAuthActivity`, `sdk/*` (VK SDK для сторонних приложений мёртв)
 
 ## 3. Аудио - приоритет №1
 
 - [x] P0 **Ядро плеера** на Media3: свой `AudioPlaybackService` (`MediaSessionService` + ExoPlayer), очередь, состояние, repeat/shuffle, контроллер. «Мои аудиозаписи» загружает библиотеку текущего аккаунта через `audio.get` с пагинацией; `audio.getById` получает актуальный URL при подготовке трека. VK-очередь и позиция восстанавливаются на паузе. Контракт и ограничения — [audio-playback.md](audio-playback.md).
-- [ ] P0 **DataSource-слой**: `player/exo/AudioOkHttpDataSource` (сеть), `AudioFileDataSource` (локальный кеш), `AudioCacheHelper` - переносится на Media3 почти 1:1
+- [x] P0 **DataSource-слой**: `player/exo/AudioOkHttpDataSource` (сеть), `AudioFileDataSource` (локальный кеш), `AudioCacheHelper` - переносится на Media3 почти 1:1 — готово своим вариантом: `VkAudioMediaSourceFactory` + `AudioSources` (сеть) и `AudioOfflineCache` (локальный кеш), архитектура Coffee не копировалась
 - [ ] P0 **Локальный прокси** (обход истекающих URL + кеш) - `player/proxy/PlayerProxy`, `ClientThread`, `LockFile`, `QueryData`
 - [x] P0 **Фоновое воспроизведение + MediaSession** - foreground-сервис, системное управление, audio focus и пауза при отключении проводной гарнитуры через Media3. Эмуляторная проверка описана в [audio-playback.md](audio-playback.md); физическая гарнитура и локскрин телефона требуют отдельной проверки.
 - [x] P1 **Полноэкранный плеер** — `AudioPlayerActivity` + layouts (`audio_player_*`): обложка-заглушка, перемотка, основные кнопки и меню по скриншотам Coffee; общий мини-плеер закреплён снизу основного экрана. Действия библиотеки доступны в каталоге; lyrics/similar/artist остаются недоступны; см. [audio-playback.md](audio-playback.md).
@@ -63,14 +63,14 @@
 - [x] P1 **Видео** — `activities/VideoPlayerActivity`, `YouTubeVideoPlayerActivity`, `VideoEmbedPlayerActivity`, `fragments/videos/VideosFragment` — готово: список своих видео + поиск (`video.get`, `video.search`), Media3-плеер; альбомы видео и загрузка остаются
 - [x] P1 **Ответы/уведомления: основной список** — `notifications.get`, обновление, страницы и переходы к распознанным объектам; права токена и полнота истории зависят от VK. Фильтры, фоновая доставка и сброс счётчика остаются отдельными задачами. Референс — `fragments/feedback/NotificationsFragment`, `api/notifications/NotificationsGet`.
 - [x] P1 **Закладки** — `fragments/fave/FaveFragment` — готово на современном едином `fave.get` (старые `fave.getUsers/getPosts/...` мертвы); удаление закладок остаётся
-- [ ] P2 **Документы** — `fragments/documents/DocumentsViewFragment`
+- [x] P2 **Документы** — `fragments/documents/DocumentsViewFragment` — готово: список/поиск/постраничная загрузка (`docs.get`), [контракт](documents-reference.md)
 - [ ] P2 **Игры** — `fragments/GamesFragment`, `GameCardActivity` (часть роутов мертва → WebView)
-- [ ] P2 **Репост** — `RepostActivity`
-- [ ] P2 **Загрузка фото/видео** — `upload/*` [27 классов], `UploaderIntentService`, `VideoUploadDialog`
+- [x] P2 **Репост** — `RepostActivity` — готово через панель «Поделиться» (`PostSharing`/`ShareActivity`: `wall.repost` на свою стену / отправка в диалог), не отдельным экраном
+- [ ] P2 **Загрузка фото/видео** — `upload/*` [27 классов], `UploaderIntentService`, `VideoUploadDialog` — частично: фото на стену готово (`WallPostPublisher`); загрузка видео и фото в альбомы остаются
 
 ## 6. Фирменные фичи Coffee
 
-- [ ] P1 **Тёмная тема** - `caffeine/ui/Theme` (DARK_MODE + `Theme.Key.*` колорация всех view) - `BaseStyleDark`, пункт меню «Темная тема» `ic_menu_darktheme`
+- [x] P1 **Тёмная тема** - `caffeine/ui/Theme` (DARK_MODE + `Theme.Key.*` колорация всех view) - `BaseStyleDark`, пункт меню «Темная тема» `ic_menu_darktheme` — готово на values-night с переключением на лету (не через Theme.Key-движок Coffee)
 - [ ] P1 **Темы оформления** (тема-движок Coffee, сторонние темы) - `caffeine/ui/Theme` + загрузка тем через `CaffeineDownloader`
 - [ ] P1 **Невидимка/offline** - `ic_menu_offline`, `OnlineData`
 - [ ] P1 **Слежка** (события друзей: выход в сеть, прочтение) - `caffeine/spyevents/`, `EventsGeneralFragment`, пункт меню `ic_menu_spy`
@@ -80,10 +80,10 @@
 
 ## 7. Инфраструктура
 
-- [ ] P0 **API-слой VK API v5** - свой клиент поверх OkHttp: модели `api/*` [340 классов] переносить по мере необходимости (не все)
-- [ ] P0 **Мёртвые роуты → WebView** - через `LinkRedirActivity`-паттерн: роут не реализован → `m.vk.com/...` во встроенном WebView (`androidx.webkit`)
+- [x] P0 **API-слой VK API v5** - свой клиент поверх OkHttp: модели `api/*` [340 классов] переносить по мере необходимости (не все) — готово: `VKApi` (официальный UA, nohttps+sig, версионные перегрузки), модели пишутся под задачу
+- [x] P0 **Мёртвые роуты → WebView** - через `LinkRedirActivity`-паттерн: роут не реализован → `m.vk.com/...` во встроенном WebView (`androidx.webkit`) — готово: `AuthWebViewActivity` как универсальный WebView-хост (видео-фолбэк, статьи, внешние ссылки, не-нативные объекты закладок)
 - [ ] P1 **Локальная БД** - `data/*`, `orm/*` (vk-orm) → Room или свой SQLite-кеш друзей/групп/диалогов
-- [ ] P1 **Автообновление приложения** - `CaffeineOTA` → проверка GitHub Releases + скачивание APK
+- [x] P1 **Автообновление приложения** - `CaffeineOTA` → проверка GitHub Releases + скачивание APK — готово: `UpdateChecker`/`UpdateInstaller` (чек при запуске + из настроек, PackageInstaller-сессия с фолбэком DownloadManager)
 - [ ] P2 **Синхронизация контактов** - `ContactsSyncAdapterService` (скорее DROP)
 - [ ] P2 **Шаринг в VK из других приложений** - `SendActivity`, `VkChooserTargetService`
 - [ ] DROP Firebase Analytics, Flurry, Facebook SDK, старый GCM, MoPub, BillingActivity, HockeyApp
@@ -91,13 +91,13 @@
 ## 8. UI-кит из оригинала
 
 - [ ] P1 **UsableRecyclerView** + базовые ячейки - `ui/` [442 класса] переносить точечно по мере надобности
-- [ ] P1 **Шрифтовая система** - `MediumBold` (sans-serif-medium), размеры из `dimens.xml`
+- [x] P1 **Шрифтовая система** - `MediumBold` (sans-serif-medium), размеры из `dimens.xml` — готово: sans-serif-medium в теме и layouts всех экранов
 - [ ] P2 **Анимации** - `com/daimajia` (AndroidViewAnimations), переходы `anim/view_transition_*`
 
 ## Порядок работы (предложение)
 
-1. VK ID + хедер меню (P0, открывает данные для всего остального)
-2. Ядро аудио (P0: сервис + прокси + кеш - музыка = главный приоритет)
-3. Лента + LongPoll + диалоги (P0 приложение оживает)
-4. Полноэкранный плеер + скачивание (P1 музыка любимая)
-5. Тёмная тема + Coffee-фичи (P1 то за что любили)
+1. Фаза C - фирменные фичи Coffee поверх готового LongPoll: нечиталка / скрытый набор / невидимка (P1)
+2. Слежка (spy-события друзей: выход в сеть, прочтение)
+3. Обсуждения групп (board.*), стикеры-клавиатура, GIF-просмотр
+4. Пин-код, AMOLED, пользовательская сортировка меню, дни рождения, мультиаккаунт
+5. В паркинге до повторных жалоб: автопереход аудио-треков, фоновые push-уведомления
