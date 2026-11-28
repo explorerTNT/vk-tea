@@ -46,6 +46,8 @@ public class FaveFragment extends Fragment {
     private int nextOffset;
     private boolean hasMore = true;
     private int requestGeneration;
+    private long sessionGeneration;
+    private final Runnable sessionChange = this::syncSession;
 
     @Nullable @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup parent,
@@ -54,6 +56,8 @@ public class FaveFragment extends Fragment {
     }
 
     @Override public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        sessionGeneration = Session.generation();
+        entries.clear();
         list = view.findViewById(R.id.fave_list);
         refresh = view.findViewById(R.id.fave_refresh);
         stateView = view.findViewById(R.id.fave_state);
@@ -76,6 +80,8 @@ public class FaveFragment extends Fragment {
     }
 
     private void reload() {
+        ++requestGeneration;
+        loadingData = false;
         nextOffset = 0;
         hasMore = true;
         load(true);
@@ -86,12 +92,12 @@ public class FaveFragment extends Fragment {
         loadingData = true;
         final int generation = ++requestGeneration;
         if (restart) loadingView.setVisibility(entries.isEmpty() ? View.VISIBLE : View.GONE);
-        VKApi.get(requireContext(), "fave.get",
+        request("fave.get",
                 "count=" + PAGE_SIZE + "&offset=" + nextOffset
                         + "&fields=first_name,last_name,photo_100,name",
                 new VKApi.Callback() {
                     @Override public void success(JSONObject response) {
-                        if (generation != requestGeneration) return;
+                        if (generation != requestGeneration || !isAdded() || getView() == null) return;
                         Map<Long, String> names = new HashMap<>();
                         List<FaveModels.FaveEntry> page = FaveModels.parse(response, names);
                         JSONObject data = response == null ? null : response.optJSONObject("response");
@@ -103,7 +109,7 @@ public class FaveFragment extends Fragment {
                             if (nextOffset == 0) entries.clear();
                             entries.addAll(page);
                             nextOffset += page.size();
-                            hasMore = total <= 0 || nextOffset < total;
+                            hasMore = !page.isEmpty() && (total <= 0 || nextOffset < total);
                             list.getAdapter().notifyDataSetChanged();
                             if (entries.isEmpty()) {
                                 stateText.setText(R.string.fave_empty);
@@ -115,7 +121,7 @@ public class FaveFragment extends Fragment {
                     }
 
                     @Override public void error(Exception e) {
-                        if (generation != requestGeneration) return;
+                        if (generation != requestGeneration || !isAdded() || getView() == null) return;
                         requireActivity().runOnUiThread(() -> {
                             loadingData = false;
                             loadingView.setVisibility(View.GONE);
@@ -133,7 +139,42 @@ public class FaveFragment extends Fragment {
                 });
     }
 
+    protected void request(String method, String params, VKApi.Callback callback) {
+        VKApi.get(requireContext(), method, params, callback);
+    }
+
+    @Override public void onStart() {
+        super.onStart();
+        Session.addChangeListener(sessionChange);
+        syncSession();
+    }
+
+    @Override public void onStop() {
+        Session.removeChangeListener(sessionChange);
+        super.onStop();
+    }
+
+    @Override public void onDestroyView() {
+        ++requestGeneration;
+        loadingData = false;
+        super.onDestroyView();
+    }
+
+    private void syncSession() {
+        if (!isAdded() || getView() == null || sessionGeneration == Session.generation()) return;
+        sessionGeneration = Session.generation();
+        ++requestGeneration;
+        loadingData = false;
+        entries.clear();
+        list.getAdapter().notifyDataSetChanged();
+        loadingView.setVisibility(View.GONE);
+        refresh.setRefreshing(false);
+        stateView.setVisibility(View.GONE);
+        if (Session.isAuthorized(requireContext())) reload();
+    }
+
     private void open(FaveModels.FaveEntry entry) {
+        if (sessionGeneration != Session.generation()) return;
         switch (entry.kind) {
             case POST:
                 if (entry.ownerId != 0 && entry.itemId != 0) {

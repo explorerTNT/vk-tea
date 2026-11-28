@@ -36,6 +36,13 @@ final class PhotosAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         this.listener = listener;
     }
 
+    void clear(boolean showAlbums) {
+        photos.clear();
+        albums.clear();
+        albumMode = showAlbums;
+        notifyDataSetChanged();
+    }
+
     void showPhotos(List<PhotosModels.PhotoEntry> rows, boolean append) {
         albumMode = false;
         if (!append) photos.clear();

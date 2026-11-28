@@ -65,7 +65,11 @@ public class ChatActivity extends AppCompatActivity {
     private EditText inputView;
     private long replyMessageId;
     private long editingMessageId;
+    @androidx.annotation.Nullable private String draftBeforeEditing;
+    private boolean editInFlight;
+    private long composerRevision;
     private final List<Long> barForwardIds = new ArrayList<>();
+    private final List<ChatMessage> barForwardMessages = new ArrayList<>();
     private final Set<Long> selectedIds = new HashSet<>();
     private androidx.appcompat.view.ActionMode selectionMode;
     private VoiceMessagePlayer voicePlayer;
@@ -169,7 +173,7 @@ public class ChatActivity extends AppCompatActivity {
         contextBar = findViewById(R.id.chat_context_bar);
         contextIcon = findViewById(R.id.chat_context_icon);
         contextText = findViewById(R.id.chat_context_text);
-        findViewById(R.id.chat_context_cancel).setOnClickListener(v -> resetComposerContext());
+        findViewById(R.id.chat_context_cancel).setOnClickListener(v -> cancelComposerContext());
         voiceRecorder = createVoiceRecorder(peerId, this::onLiveMessagesChanged);
         fileSender = createFileSender(peerId, this::onLiveMessagesChanged);
         View attach = findViewById(R.id.chat_attach);
@@ -181,18 +185,17 @@ public class ChatActivity extends AppCompatActivity {
         input.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                send.setEnabled(s.toString().trim().length() > 0);
-                send.setAlpha(send.isEnabled() ? 1f : .4f);
+                composerRevision++;
+                updateComposerSend();
             }
             @Override public void afterTextChanged(Editable s) { }
         });
-        send.setEnabled(!input.getText().toString().trim().isEmpty());
-        send.setAlpha(send.isEnabled() ? 1f : .4f);
+        updateComposerSend();
         send.setOnClickListener(v -> {
             if (!synchronizeSession()) return;
             String text = input.getText().toString().trim();
-            if (text.isEmpty() || peerId == 0) return;
-            input.setText("");
+            if (peerId == 0 || editInFlight || (text.isEmpty() && barForwardIds.isEmpty())) return;
+            if (editingMessageId == 0) input.setText("");
             sendMessage(text);
         });
 
@@ -464,6 +467,8 @@ public class ChatActivity extends AppCompatActivity {
         textSends.clear();
         historyMessages.clear();
         localMessages.clear();
+        draftBeforeEditing = null;
+        clearComposerContext();
         if (adapter != null) adapter.replaceAll(Collections.emptyList());
         EditText input = findViewById(R.id.chat_input);
         if (input != null) input.setText("");
@@ -528,7 +533,8 @@ public class ChatActivity extends AppCompatActivity {
         }
         stateView.setVisibility(View.GONE);
         ChatMessage message = new ChatMessage(--localId, true, 0, "", "", text,
-                System.currentTimeMillis() / 1000L, Collections.emptyList())
+                System.currentTimeMillis() / 1000L, Collections.emptyList(), -1,
+                new ArrayList<>(barForwardMessages), null)
                 .withSendStatus(ChatMessage.SendStatus.SENDING);
         LocalMessage local = new LocalMessage(message);
         localMessages.add(local);
@@ -536,7 +542,7 @@ public class ChatActivity extends AppCompatActivity {
         list.scrollToPosition(adapter.getItemCount() - 1);
         long replyTo = replyMessageId;
         List<Long> forwards = new ArrayList<>(barForwardIds);
-        resetComposerContext();
+        clearComposerContext();
         requestSend(text, replyTo, forwards, new VKApi.Callback() {
                     @Override public void success(JSONObject response) {
                         runOnUiThread(() -> {
@@ -560,25 +566,51 @@ public class ChatActivity extends AppCompatActivity {
 
     private void sendEdit(String text) {
         long target = editingMessageId;
-        resetComposerContext();
+        long submittedRevision = composerRevision;
+        long submittedSession = sessionGeneration;
+        editInFlight = true;
+        updateComposerSend();
+        requestEdit(target, text, new MessageForwarder.Callback() {
+            @Override public void complete(JSONObject response) {
+                runOnUiThread(() -> {
+                    if (!synchronizeSession()) return;
+                    editInFlight = false;
+                    if (submittedSession != sessionGeneration) {
+                        updateComposerSend();
+                        Toast.makeText(ChatActivity.this, R.string.send_failed, Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    if (editingMessageId == target && composerRevision == submittedRevision) {
+                        cancelComposerContext();
+                    }
+                    updateComposerSend();
+                    loadHistory(true);
+                });
+            }
+            @Override public void failed() {
+                runOnUiThread(() -> {
+                    if (!synchronizeSession()) return;
+                    editInFlight = false;
+                    updateComposerSend();
+                    Toast.makeText(ChatActivity.this, R.string.send_failed, Toast.LENGTH_SHORT).show();
+                });
+            }
+        });
+    }
+
+    protected void requestEdit(long target, String text, MessageForwarder.Callback callback) {
         MessageForwarder send = createMessageForwarder();
         textSends.add(send);
         send.editMessage(peerId, target, text, new MessageForwarder.Callback() {
             @Override public void complete(JSONObject response) {
                 textSends.remove(send);
                 send.close();
-                runOnUiThread(() -> {
-                    if (!synchronizeSession()) return;
-                    loadHistory(true);
-                });
+                callback.complete(response);
             }
             @Override public void failed() {
                 textSends.remove(send);
                 send.close();
-                runOnUiThread(() -> {
-                    if (!synchronizeSession()) return;
-                    Toast.makeText(ChatActivity.this, R.string.send_failed, Toast.LENGTH_SHORT).show();
-                });
+                callback.failed();
             }
         });
     }
@@ -586,7 +618,7 @@ public class ChatActivity extends AppCompatActivity {
     protected void requestSend(String text, long replyTo, List<Long> forwardIds, VKApi.Callback callback) {
         MessageForwarder send = createMessageForwarder();
         textSends.add(send);
-        send.sendText(peerId, text, replyTo, forwardIds, new MessageForwarder.Callback() {
+        MessageForwarder.Callback result = new MessageForwarder.Callback() {
             @Override public void complete(JSONObject response) {
                 textSends.remove(send);
                 callback.success(response);
@@ -597,7 +629,9 @@ public class ChatActivity extends AppCompatActivity {
                 callback.error(new Exception("Send could not be confirmed"));
                 send.close();
             }
-        });
+        };
+        if (text.trim().isEmpty() && !forwardIds.isEmpty()) send.send(peerId, forwardIds, result);
+        else send.sendText(peerId, text, replyTo, forwardIds, result);
     }
 
     /** History may arrive after an explicit send; keep local rows until their server IDs appear. */
@@ -804,31 +838,44 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private void attachReply(ChatMessage message) {
+        restoreDraftBeforeEditing();
         replyMessageId = message.id;
         editingMessageId = 0;
         barForwardIds.clear();
+        barForwardMessages.clear();
+        composerRevision++;
         showContextBar(R.drawable.ic_ab_forward,
                 getString(R.string.chat_reply_attached_author, message.author));
         inputView.requestFocus();
+        updateComposerSend();
     }
 
     /** Быстрая пересылка внутри чата: сообщение прикрепляется к полю ввода (Coffee WriteBar.addFwdMessages). */
     private void attachForwardToBar(ChatMessage message) {
-        if (!barForwardIds.contains(message.id)) barForwardIds.add(message.id);
+        restoreDraftBeforeEditing();
+        if (!barForwardIds.contains(message.id)) {
+            barForwardIds.add(message.id);
+            barForwardMessages.add(message);
+        }
         editingMessageId = 0;
         replyMessageId = 0;
+        composerRevision++;
         String label = barForwardIds.size() == 1 && !message.body.isEmpty()
                 ? getString(R.string.chat_reply_attached_author, message.author)
                 : getResources().getQuantityString(R.plurals.chat_forward_attached_messages,
                         barForwardIds.size(), barForwardIds.size());
         showContextBar(R.drawable.ic_ab_forward, label);
         inputView.requestFocus();
+        updateComposerSend();
     }
 
     private void startEditing(ChatMessage message) {
+        if (editingMessageId == 0) draftBeforeEditing = inputView.getText().toString();
         editingMessageId = message.id;
         replyMessageId = 0;
         barForwardIds.clear();
+        barForwardMessages.clear();
+        composerRevision++;
         inputView.setText(message.body);
         showContextBar(R.drawable.ic_chat_edit, getString(R.string.chat_editing));
         inputView.requestFocus();
@@ -841,12 +888,38 @@ public class ChatActivity extends AppCompatActivity {
         contextBar.setVisibility(View.VISIBLE);
     }
 
-    private void resetComposerContext() {
+    private void clearComposerContext() {
         replyMessageId = 0;
         editingMessageId = 0;
         barForwardIds.clear();
+        barForwardMessages.clear();
         contextBar.setVisibility(View.GONE);
-        inputView.setText("");
+        composerRevision++;
+        updateComposerSend();
+    }
+
+    private void restoreDraftBeforeEditing() {
+        if (editingMessageId > 0 && draftBeforeEditing != null) {
+            String draft = draftBeforeEditing;
+            draftBeforeEditing = null;
+            inputView.setText(draft);
+            inputView.setSelection(inputView.length());
+        }
+    }
+
+    private void cancelComposerContext() {
+        restoreDraftBeforeEditing();
+        clearComposerContext();
+    }
+
+    private void updateComposerSend() {
+        if (inputView == null) return;
+        View send = findViewById(R.id.chat_send);
+        if (send == null) return;
+        boolean canSend = peerId != 0 && !sessionEnded && !editInFlight
+                && (!inputView.getText().toString().trim().isEmpty() || !barForwardIds.isEmpty());
+        send.setEnabled(canSend);
+        send.setAlpha(canSend ? 1f : .4f);
     }
 
     private boolean composerHasContext() {

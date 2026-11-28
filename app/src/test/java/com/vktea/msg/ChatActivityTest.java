@@ -17,6 +17,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 
 import com.vktea.R;
 import com.vktea.api.VKApi;
+import com.vktea.auth.Session;
 import com.vktea.feed.ViewerPhoto;
 
 import org.json.JSONObject;
@@ -29,6 +30,9 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.LooperMode;
+import org.robolectric.util.ReflectionHelpers;
+
+import java.util.Collections;
 
 /** Every transport seam is replaced; these tests never open a real conversation. */
 @RunWith(RobolectricTestRunner.class)
@@ -147,6 +151,198 @@ public class ChatActivityTest {
         assertEquals("", input.getText().toString());
         assertFalse(send.isEnabled());
         assertNull(input.getBackground());
+    }
+
+    private ChatMessage syntheticMessage(long id, String text) {
+        return new ChatMessage(id, false, 42, "Synthetic peer", "", text,
+                System.currentTimeMillis() / 1000L, Collections.emptyList());
+    }
+
+    private void attach(String method, ChatMessage message) {
+        ReflectionHelpers.callInstanceMethod(activity, method,
+                ReflectionHelpers.ClassParameter.from(ChatMessage.class, message));
+    }
+
+    @Test public void forwardOnlyCanBeSentAndRetainsItsContentOnUnconfirmedResult() throws Exception {
+        open(42);
+        deliver("{\"response\":{\"items\":[]}}");
+        activity.useRealSend = true;
+        attach("attachForwardToBar", syntheticMessage(15, "Synthetic forwarded text"));
+        View send = activity.findViewById(R.id.chat_send);
+        assertTrue(send.isEnabled());
+        send.performClick();
+        assertEquals(1, activity.requestSendCalls);
+        assertEquals("", activity.requestText);
+        assertEquals(Collections.singletonList(15L), activity.requestForwardIds);
+        assertFalse(send.isEnabled());
+        RecyclerView list = activity.findViewById(R.id.chat_list);
+        ChatMessagesAdapter adapter = (ChatMessagesAdapter) list.getAdapter();
+        ChatMessagesAdapter.Holder holder = adapter.onCreateViewHolder(list, adapter.getItemViewType(0));
+        adapter.onBindViewHolder(holder, 0);
+        assertTrue(holder.time.getContentDescription().toString().contains("Отправка…"));
+        assertEquals("Synthetic forwarded text",
+                ((TextView) holder.header.findViewById(R.id.fwd_text)).getText().toString());
+        activity.sending.error(new Exception("Synthetic failure"));
+        assertTrue(localStatus().contains("Отправка не подтверждена"));
+        assertEquals(1, activity.requestSendCalls);
+    }
+
+    @Test public void cancellingReplyOrForwardKeepsTheDraft() {
+        open(42);
+        EditText input = activity.findViewById(R.id.chat_input);
+        input.setText("Synthetic unsent draft");
+        attach("attachReply", syntheticMessage(15, "Reply"));
+        activity.findViewById(R.id.chat_context_cancel).performClick();
+        assertEquals("Synthetic unsent draft", input.getText().toString());
+        attach("attachForwardToBar", syntheticMessage(16, "Forward"));
+        activity.findViewById(R.id.chat_context_cancel).performClick();
+        assertEquals("Synthetic unsent draft", input.getText().toString());
+        assertTrue(activity.findViewById(R.id.chat_send).isEnabled());
+    }
+
+    @Test public void cancelledEditRestoresOriginalUnsentDraft() {
+        open(42);
+        EditText input = activity.findViewById(R.id.chat_input);
+        input.setText("Earlier draft");
+        attach("startEditing", syntheticMessage(15, "Old message"));
+        input.setText("Edited message");
+        activity.findViewById(R.id.chat_context_cancel).performClick();
+        assertEquals("Earlier draft", input.getText().toString());
+        assertEquals(View.GONE, activity.findViewById(R.id.chat_context_bar).getVisibility());
+    }
+
+    @Test public void failedEditKeepsTextAndAllowsExplicitRetrySuccessfulEditRestoresDraft() throws Exception {
+        open(42);
+        deliver("{\"response\":{\"items\":[]}}");
+        activity.useRealSend = true;
+        EditText input = activity.findViewById(R.id.chat_input);
+        input.setText("Earlier draft");
+        attach("startEditing", syntheticMessage(15, "Old message"));
+        input.setText("Edited message");
+        View send = activity.findViewById(R.id.chat_send);
+        send.performClick();
+        assertEquals(1, activity.editCalls);
+        assertFalse(send.isEnabled());
+        assertEquals("Edited message", input.getText().toString());
+        activity.editing.failed();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals("Edited message", input.getText().toString());
+        assertTrue(send.isEnabled());
+        send.performClick();
+        assertEquals(2, activity.editCalls);
+        activity.editing.complete(new JSONObject("{\"response\":1}"));
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals("Earlier draft", input.getText().toString());
+        assertEquals(View.GONE, activity.findViewById(R.id.chat_context_bar).getVisibility());
+    }
+
+    @Test public void lateEditSuccessDoesNotEraseNewDraftOrNewContext() throws Exception {
+        open(42);
+        deliver("{\"response\":{\"items\":[]}}");
+        activity.useRealSend = true;
+        EditText input = activity.findViewById(R.id.chat_input);
+        input.setText("Earlier draft");
+        attach("startEditing", syntheticMessage(15, "Old message"));
+        input.setText("Edited message");
+        activity.findViewById(R.id.chat_send).performClick();
+        activity.findViewById(R.id.chat_context_cancel).performClick();
+        input.setText("Newer draft");
+        attach("attachReply", syntheticMessage(16, "Other message"));
+        activity.editing.complete(new JSONObject("{\"response\":1}"));
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals("Newer draft", input.getText().toString());
+        assertEquals(View.VISIBLE, activity.findViewById(R.id.chat_context_bar).getVisibility());
+    }
+
+    @Test public void tokenRefreshDoesNotLetAnOldEditResultEraseTheEditor() throws Exception {
+        Session.save(RuntimeEnvironment.getApplication(), "synthetic-token-a", "42");
+        shadowOf(Looper.getMainLooper()).idle();
+        try {
+            open(99);
+            deliver("{\"response\":{\"items\":[]}}");
+            activity.useRealSend = true;
+            EditText input = activity.findViewById(R.id.chat_input);
+            input.setText("Original draft");
+            attach("startEditing", syntheticMessage(15, "Old message"));
+            input.setText("Unconfirmed edit");
+            activity.findViewById(R.id.chat_send).performClick();
+            Session.save(activity, "synthetic-token-refreshed", "42");
+            shadowOf(Looper.getMainLooper()).idle();
+            activity.editing.complete(new JSONObject("{\"response\":1}"));
+            shadowOf(Looper.getMainLooper()).idle();
+            assertFalse(activity.isFinishing());
+            assertEquals("Unconfirmed edit", input.getText().toString());
+            assertTrue(activity.findViewById(R.id.chat_send).isEnabled());
+            assertEquals(View.VISIBLE, activity.findViewById(R.id.chat_context_bar).getVisibility());
+            activity.findViewById(R.id.chat_context_cancel).performClick();
+            assertEquals("Original draft", input.getText().toString());
+        } finally {
+            Session.clear(RuntimeEnvironment.getApplication());
+            shadowOf(Looper.getMainLooper()).idle();
+        }
+    }
+
+    @Test public void switchingAccountDuringEditClearsDraftAndIgnoresTheOldResult() throws Exception {
+        Session.save(RuntimeEnvironment.getApplication(), "synthetic-token-a", "42");
+        shadowOf(Looper.getMainLooper()).idle();
+        try {
+            open(99);
+            deliver("{\"response\":{\"items\":[]}}");
+            activity.useRealSend = true;
+            EditText input = activity.findViewById(R.id.chat_input);
+            input.setText("Private earlier draft");
+            attach("startEditing", syntheticMessage(15, "Old message"));
+            input.setText("Private edit");
+            activity.findViewById(R.id.chat_send).performClick();
+            Session.save(activity, "synthetic-token-b", "43");
+            shadowOf(Looper.getMainLooper()).idle();
+            assertTrue(activity.isFinishing());
+            assertEquals("", input.getText().toString());
+            activity.editing.complete(new JSONObject("{\"response\":1}"));
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals("", input.getText().toString());
+            assertEquals(View.GONE, activity.findViewById(R.id.chat_context_bar).getVisibility());
+        } finally {
+            Session.clear(RuntimeEnvironment.getApplication());
+            shadowOf(Looper.getMainLooper()).idle();
+        }
+    }
+
+    @Test public void forwardingWithoutTextToSelfUsesRealForwardTransport() throws Exception {
+        DialogsParser.setSelfId(42);
+        try {
+            open(42);
+            deliver("{\"response\":{\"items\":[]}}");
+            java.util.concurrent.atomic.AtomicReference<okhttp3.Request> captured =
+                    new java.util.concurrent.atomic.AtomicReference<>();
+            okhttp3.OkHttpClient client = new okhttp3.OkHttpClient.Builder().addInterceptor(chain -> {
+                captured.set(chain.request());
+                return new okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(200).message("Synthetic").body(okhttp3.ResponseBody.create(
+                                okhttp3.MediaType.get("application/json"), "{\"response\":99}")).build();
+            }).build();
+            activity.syntheticForwarder = new MessageForwarder(client,
+                    okhttp3.HttpUrl.get("https://synthetic.invalid/"),
+                    () -> new MessageForwarder.Credentials("synthetic-token", "", "42"));
+            activity.useRealSend = true;
+            activity.useRealTransport = true;
+            attach("attachForwardToBar", syntheticMessage(15, "Synthetic self forward"));
+            activity.findViewById(R.id.chat_send).performClick();
+            for (int i = 0; i < 300 && captured.get() == null; i++) {
+                Thread.sleep(10);
+                shadowOf(Looper.getMainLooper()).idle();
+            }
+            assertNotNull(captured.get());
+            assertEquals("/method/messages.send", captured.get().url().encodedPath());
+            okhttp3.FormBody body = (okhttp3.FormBody) captured.get().body();
+            java.util.Map<String, String> fields = new java.util.HashMap<>();
+            for (int i = 0; i < body.size(); i++) fields.put(body.name(i), body.value(i));
+            assertEquals("42", fields.get("peer_id"));
+            assertEquals("15", fields.get("forward_messages"));
+            assertFalse(fields.containsKey("message"));
+        } finally {
+            DialogsParser.setSelfId(0);
+        }
     }
 
     @Test public void longPressServerMessageOffersForwardActionWithoutSending() throws Exception {
@@ -324,17 +520,25 @@ public class ChatActivityTest {
         VKApi.Callback pending;
         VKApi.Callback sending;
         boolean useRealSend;
+        boolean useRealTransport;
+        MessageForwarder syntheticForwarder;
         int requests;
         int readCalls;
         int sendCalls;
         int requestSendCalls;
+        int editCalls;
         String sent;
+        String requestText;
+        java.util.List<Long> requestForwardIds;
+        MessageForwarder.Callback editing;
         @Override protected void requestHistory(VKApi.Callback callback) { requests++; pending = callback; }
         @Override protected void markRead() { readCalls++; }
         @Override protected void sendMessage(String text) {
             if (useRealSend) super.sendMessage(text);
             else { sendCalls++; sent = text; }
         }
-        @Override protected void requestSend(String text, long replyTo, java.util.List<Long> forwardIds, VKApi.Callback callback) { requestSendCalls++; sending = callback; }
+        @Override MessageForwarder createMessageForwarder() { return syntheticForwarder == null ? super.createMessageForwarder() : syntheticForwarder; }
+        @Override protected void requestSend(String text, long replyTo, java.util.List<Long> forwardIds, VKApi.Callback callback) { requestSendCalls++; requestText = text; requestForwardIds = new java.util.ArrayList<>(forwardIds); sending = callback; if (useRealTransport) super.requestSend(text, replyTo, forwardIds, callback); }
+        @Override protected void requestEdit(long target, String text, MessageForwarder.Callback callback) { editCalls++; editing = callback; }
     }
 }

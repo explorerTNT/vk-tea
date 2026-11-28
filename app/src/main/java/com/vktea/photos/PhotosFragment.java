@@ -44,6 +44,7 @@ public class PhotosFragment extends Fragment {
     @Nullable private PhotosModels.AlbumEntry openAlbum;
     private long sessionGeneration = -1;
     private int requestGeneration;
+    private final Runnable sessionListener = this::onSessionChanged;
 
     @Nullable @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup parent,
@@ -54,6 +55,9 @@ public class PhotosFragment extends Fragment {
     @Override public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         sessionGeneration = Session.generation();
+        albumsTab = false;
+        openAlbum = null;
+        Session.addChangeListener(sessionListener);
         list = view.findViewById(R.id.photos_list);
         refresh = view.findViewById(R.id.photos_refresh);
         stateView = view.findViewById(R.id.photos_state);
@@ -63,44 +67,71 @@ public class PhotosFragment extends Fragment {
         adapter = new PhotosAdapter(new PhotosAdapter.Listener() {
             @Override public void openPhoto(int index) { PhotosFragment.this.openViewer(index); }
             @Override public void openAlbum(PhotosModels.AlbumEntry album) {
+                if (sessionGeneration != Session.generation()) {
+                    onSessionChanged();
+                    return;
+                }
                 PhotosFragment.this.openAlbum = album;
-                nextOffset = 0;
-                hasMore = true;
-                load(true);
+                reload(true);
             }
         });
-        GridLayoutManager grid = new GridLayoutManager(requireContext(), 3);
+        GridLayoutManager grid = createGridLayoutManager();
         list.setLayoutManager(grid);
         list.setAdapter(adapter);
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
-                if (dy <= 0 || albumsTab || openAlbum != null && adapter.isAlbumMode()) return;
+                if (dy <= 0 || albumsTab && openAlbum == null) return;
                 int last = grid.findLastVisibleItemPosition();
                 if (last >= adapter.getItemCount() - 6 && hasMore && !loadingData) load(false);
             }
         });
-        refresh.setOnRefreshListener(this::reload);
-        retry.setOnClickListener(v -> reload());
+        refresh.setOnRefreshListener(() -> reload(false));
+        retry.setOnClickListener(v -> reload(false));
         view.<com.google.android.material.tabs.TabLayout>findViewById(R.id.photos_tabs)
                 .addOnTabSelectedListener(new com.google.android.material.tabs.TabLayout.OnTabSelectedListener() {
                     @Override public void onTabSelected(com.google.android.material.tabs.TabLayout.Tab tab) {
                         albumsTab = tab.getPosition() == 1;
                         openAlbum = null;
-                        reload();
+                        reload(true);
                     }
                     @Override public void onTabUnselected(com.google.android.material.tabs.TabLayout.Tab tab) { }
                     @Override public void onTabReselected(com.google.android.material.tabs.TabLayout.Tab tab) { }
                 });
-        reload();
+        reload(true);
     }
 
-    private void reload() {
+    private void reload(boolean clearVisible) {
+        requestGeneration++;
+        loadingData = false;
         nextOffset = 0;
         hasMore = true;
+        if (clearVisible) adapter.clear(albumsTab && openAlbum == null);
+        stateView.setVisibility(View.GONE);
+        retry.setVisibility(View.GONE);
+        loadingView.setVisibility(View.GONE);
         load(true);
+        if (!loadingData) refresh.setRefreshing(false);
+    }
+
+    private void onSessionChanged() {
+        if (!isAdded() || getView() == null || sessionGeneration == Session.generation()) return;
+        sessionGeneration = Session.generation();
+        openAlbum = null;
+        reload(true);
+    }
+
+    @Override public void onDestroyView() {
+        Session.removeChangeListener(sessionListener);
+        requestGeneration++;
+        loadingData = false;
+        super.onDestroyView();
     }
 
     private void openViewer(int index) {
+        if (sessionGeneration != Session.generation()) {
+            onSessionChanged();
+            return;
+        }
         List<PhotosModels.PhotoEntry> photos = adapter.currentPhotos();
         ArrayList<String> urls = new ArrayList<>(photos.size());
         ArrayList<com.vktea.feed.ViewerPhoto> metas = new ArrayList<>(photos.size());
@@ -112,12 +143,15 @@ public class PhotosFragment extends Fragment {
     }
 
     private void load(boolean restart) {
-        if (loadingData || !Session.isAuthorized(requireContext())) return;
-        if (restart && sessionGeneration != Session.generation()) {
-            sessionGeneration = Session.generation();
+        if (sessionGeneration != Session.generation()) {
+            onSessionChanged();
+            return;
         }
+        if (loadingData || !Session.isAuthorized(requireContext())) return;
         loadingData = true;
         final int generation = ++requestGeneration;
+        final long requestSession = Session.generation();
+        final int requestedOffset = nextOffset;
         if (restart) loadingView.setVisibility(adapter.getItemCount() == 0 ? View.VISIBLE : View.GONE);
         boolean wantAlbums = openAlbum == null && albumsTab;
         String method;
@@ -137,54 +171,66 @@ public class PhotosFragment extends Fragment {
             params = "owner_id=" + Session.getUserId(requireContext())
                     + "&extended=1&photo_sizes=1&count=" + PAGE_SIZE + "&offset=" + nextOffset;
         }
-        VKApi.get(requireContext(), method, params, new VKApi.Callback() {
+        requestPhotos(method, params, new VKApi.Callback() {
             @Override public void success(JSONObject response) {
-                if (generation != requestGeneration) return;
+                if (!isCurrentRequest(generation, requestSession)) return;
                 JSONObject data = response == null ? null : response.optJSONObject("response");
                 JSONArray items = data == null ? null : data.optJSONArray("items");
                 int total = data == null ? 0 : data.optInt("count", 0);
-                List<PhotosModels.PhotoEntry> photos =
-                        openAlbum != null || !albumsTab ? PhotosModels.parsePhotos(items)
-                                : java.util.Collections.emptyList();
-                List<PhotosModels.AlbumEntry> albums = PhotosModels.parseAlbums(items);
-                requireActivity().runOnUiThread(() -> {
-                    loadingData = false;
-                    loadingView.setVisibility(View.GONE);
-                    refresh.setRefreshing(false);
-                    if (openAlbum == null && albumsTab) {
-                        adapter.showAlbums(albums);
-                        stateText.setText(R.string.photos_empty_albums);
-                        stateView.setVisibility(albums.isEmpty() ? View.VISIBLE : View.GONE);
-                        return;
-                    }
-                    adapter.showPhotos(photos, nextOffset > 0);
-                    nextOffset += photos.size();
-                    hasMore = total <= 0 || nextOffset < total;
-                    if (photos.isEmpty() && adapter.photoCount() == 0) {
-                        stateText.setText(R.string.photos_empty_all);
-                        stateView.setVisibility(View.VISIBLE);
-                    } else {
-                        stateView.setVisibility(View.GONE);
-                    }
-                });
+                // VKApi delivers callbacks on the main thread. The request's target,
+                // offset and session are fixed when it starts, never read from the
+                // currently selected tab after a later navigation.
+                loadingData = false;
+                loadingView.setVisibility(View.GONE);
+                refresh.setRefreshing(false);
+                retry.setVisibility(View.GONE);
+                if (wantAlbums) {
+                    List<PhotosModels.AlbumEntry> albums = PhotosModels.parseAlbums(items);
+                    adapter.showAlbums(albums);
+                    stateText.setText(R.string.photos_empty_albums);
+                    stateView.setVisibility(albums.isEmpty() ? View.VISIBLE : View.GONE);
+                    return;
+                }
+                List<PhotosModels.PhotoEntry> photos = PhotosModels.parsePhotos(items);
+                adapter.showPhotos(photos, requestedOffset > 0);
+                int received = items == null ? 0 : items.length();
+                nextOffset = requestedOffset + received;
+                hasMore = received > 0 && (total <= 0 || nextOffset < total);
+                if (photos.isEmpty() && adapter.photoCount() == 0) {
+                    stateText.setText(R.string.photos_empty_all);
+                    stateView.setVisibility(View.VISIBLE);
+                } else {
+                    stateView.setVisibility(View.GONE);
+                }
             }
 
             @Override public void error(Exception e) {
-                if (generation != requestGeneration) return;
-                requireActivity().runOnUiThread(() -> {
-                    loadingData = false;
-                    loadingView.setVisibility(View.GONE);
-                    refresh.setRefreshing(false);
-                    if (adapter.getItemCount() == 0) {
-                        stateText.setText(R.string.photos_load_failed);
-                        retry.setVisibility(View.VISIBLE);
-                        stateView.setVisibility(View.VISIBLE);
-                    } else {
-                        Toast.makeText(requireContext(), R.string.photos_load_failed,
-                                Toast.LENGTH_SHORT).show();
-                    }
-                });
+                if (!isCurrentRequest(generation, requestSession)) return;
+                loadingData = false;
+                loadingView.setVisibility(View.GONE);
+                refresh.setRefreshing(false);
+                if (adapter.getItemCount() == 0) {
+                    stateText.setText(R.string.photos_load_failed);
+                    retry.setVisibility(View.VISIBLE);
+                    stateView.setVisibility(View.VISIBLE);
+                } else {
+                    Toast.makeText(requireContext(), R.string.photos_load_failed,
+                            Toast.LENGTH_SHORT).show();
+                }
             }
         });
+    }
+
+    protected void requestPhotos(String method, String params, VKApi.Callback callback) {
+        VKApi.get(requireContext(), method, params, callback);
+    }
+
+    protected GridLayoutManager createGridLayoutManager() {
+        return new GridLayoutManager(requireContext(), 3);
+    }
+
+    private boolean isCurrentRequest(int generation, long requestSession) {
+        return isAdded() && getView() != null && generation == requestGeneration
+                && requestSession == Session.generation();
     }
 }

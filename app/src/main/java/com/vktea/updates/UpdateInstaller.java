@@ -40,6 +40,9 @@ public class UpdateInstaller {
 
     /** Нотификация на время установки: приложение будет убито заменой пакета. */
     private static void showInstalling(Context context) {
+        if (Build.VERSION.SDK_INT >= 33 && androidx.core.content.ContextCompat.checkSelfPermission(
+                context, android.Manifest.permission.POST_NOTIFICATIONS)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
         android.app.NotificationManager manager = (android.app.NotificationManager)
                 context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager == null) return;
@@ -196,11 +199,8 @@ public class UpdateInstaller {
                     }
                 }
             };
-            if (Build.VERSION.SDK_INT >= 33) {
-                context.registerReceiver(verdict, filter, Context.RECEIVER_NOT_EXPORTED);
-            } else {
-                context.registerReceiver(verdict, filter);
-            }
+            androidx.core.content.ContextCompat.registerReceiver(context, verdict, filter,
+                    androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED);
             Intent result = new Intent("com.vktea.UPDATE_RESULT")
                     .setPackage(context.getPackageName());
             android.app.PendingIntent pending = android.app.PendingIntent.getBroadcast(

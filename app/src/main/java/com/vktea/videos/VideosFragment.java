@@ -48,6 +48,8 @@ public class VideosFragment extends Fragment {
     private int nextOffset;
     private boolean hasMore = true;
     private int requestGeneration;
+    private long sessionGeneration;
+    private final Runnable sessionChange = this::syncSession;
 
     @Nullable @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup parent,
@@ -56,6 +58,8 @@ public class VideosFragment extends Fragment {
     }
 
     @Override public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        sessionGeneration = Session.generation();
+        videos.clear();
         list = view.findViewById(R.id.videos_list);
         refresh = view.findViewById(R.id.videos_refresh);
         stateView = view.findViewById(R.id.videos_state);
@@ -89,6 +93,8 @@ public class VideosFragment extends Fragment {
     }
 
     private void reload() {
+        ++requestGeneration;
+        loadingData = false;
         nextOffset = 0;
         hasMore = true;
         load(true);
@@ -110,9 +116,9 @@ public class VideosFragment extends Fragment {
             params = "q=" + android.net.Uri.encode(query)
                     + "&extended=1&count=" + PAGE_SIZE + "&offset=" + nextOffset + "&hd=1";
         }
-        VKApi.get(requireContext(), method, params, new VKApi.Callback() {
+        request(method, params, new VKApi.Callback() {
             @Override public void success(JSONObject response) {
-                if (generation != requestGeneration) return;
+                if (generation != requestGeneration || !isAdded() || getView() == null) return;
                 JSONObject data = response == null ? null : response.optJSONObject("response");
                 JSONArray items = data == null ? null : data.optJSONArray("items");
                 int total = data == null ? 0 : data.optInt("count", 0);
@@ -124,7 +130,7 @@ public class VideosFragment extends Fragment {
                     if (nextOffset == 0) videos.clear();
                     videos.addAll(page);
                     nextOffset += page.size();
-                    hasMore = total <= 0 || nextOffset < total;
+                    hasMore = !page.isEmpty() && (total <= 0 || nextOffset < total);
                     list.getAdapter().notifyDataSetChanged();
                     if (videos.isEmpty()) {
                         stateText.setText(query.isEmpty() ? R.string.videos_empty : R.string.videos_search_empty);
@@ -136,7 +142,7 @@ public class VideosFragment extends Fragment {
             }
 
             @Override public void error(Exception e) {
-                if (generation != requestGeneration) return;
+                if (generation != requestGeneration || !isAdded() || getView() == null) return;
                 requireActivity().runOnUiThread(() -> {
                     loadingData = false;
                     loadingView.setVisibility(View.GONE);
@@ -152,6 +158,40 @@ public class VideosFragment extends Fragment {
                 });
             }
         });
+    }
+
+    protected void request(String method, String params, VKApi.Callback callback) {
+        VKApi.get(requireContext(), method, params, callback);
+    }
+
+    @Override public void onStart() {
+        super.onStart();
+        Session.addChangeListener(sessionChange);
+        syncSession();
+    }
+
+    @Override public void onStop() {
+        Session.removeChangeListener(sessionChange);
+        super.onStop();
+    }
+
+    @Override public void onDestroyView() {
+        ++requestGeneration;
+        loadingData = false;
+        super.onDestroyView();
+    }
+
+    private void syncSession() {
+        if (!isAdded() || getView() == null || sessionGeneration == Session.generation()) return;
+        sessionGeneration = Session.generation();
+        ++requestGeneration;
+        loadingData = false;
+        videos.clear();
+        list.getAdapter().notifyDataSetChanged();
+        loadingView.setVisibility(View.GONE);
+        refresh.setRefreshing(false);
+        stateView.setVisibility(View.GONE);
+        if (Session.isAuthorized(requireContext())) reload();
     }
 
     private final class Adapter extends RecyclerView.Adapter<Adapter.Holder> {
@@ -170,6 +210,7 @@ public class VideosFragment extends Fragment {
                     : "";
             holder.meta.setText(views);
             holder.itemView.setOnClickListener(v -> {
+                if (sessionGeneration != Session.generation()) return;
                 if (video.id == 0 || video.ownerId == 0) return;
                 startActivity(new android.content.Intent(requireContext(), VideoPlayerActivity.class)
                         .putExtra("owner_id", video.ownerId)

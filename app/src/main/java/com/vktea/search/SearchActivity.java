@@ -56,14 +56,16 @@ public class SearchActivity extends AppCompatActivity {
     private View loading;
     private final List<Result> results = new ArrayList<>();
     private int tab;
-    private boolean queryActive;
-    private String pendingQuery;
     private int requestGeneration;
     private final Handler debounce = new Handler();
+    private long sessionGeneration;
+    private boolean started;
+    private final Runnable sessionUpdates = this::onSessionChanged;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_search);
+        sessionGeneration = Session.generation();
         input = findViewById(R.id.search_input);
         list = findViewById(R.id.search_list);
         state = findViewById(R.id.search_state);
@@ -75,6 +77,7 @@ public class SearchActivity extends AppCompatActivity {
         tabs.addOnTabSelectedListener(new com.google.android.material.tabs.TabLayout.OnTabSelectedListener() {
             @Override public void onTabSelected(com.google.android.material.tabs.TabLayout.Tab t) {
                 tab = t.getPosition();
+                debounce.removeCallbacksAndMessages(null);
                 search(input.getText().toString().trim());
             }
             @Override public void onTabUnselected(com.google.android.material.tabs.TabLayout.Tab t) { }
@@ -84,6 +87,7 @@ public class SearchActivity extends AppCompatActivity {
             if (actionId == EditorInfo.IME_ACTION_SEARCH
                     || event != null && event.getAction() == KeyEvent.ACTION_DOWN
                     && event.getKeyCode() == KeyEvent.KEYCODE_ENTER) {
+                debounce.removeCallbacksAndMessages(null);
                 search(input.getText().toString().trim());
                 return true;
             }
@@ -94,16 +98,55 @@ public class SearchActivity extends AppCompatActivity {
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) { }
             @Override public void afterTextChanged(android.text.Editable s) {
                 debounce.removeCallbacksAndMessages(null);
-                pendingQuery = s.toString().trim();
-                if (pendingQuery.isEmpty()) {
+                ++requestGeneration;
+                String query = s.toString().trim();
+                if (query.isEmpty()) {
                     showEmpty(R.string.search_empty_query);
                     return;
                 }
-                debounce.postDelayed(() -> search(pendingQuery), 400);
+                results.clear();
+                list.getAdapter().notifyDataSetChanged();
+                state.setVisibility(View.GONE);
+                loading.setVisibility(View.GONE);
+                if (started) debounce.postDelayed(() -> search(query), 400);
             }
         });
         showEmpty(R.string.search_empty_query);
         input.requestFocus();
+    }
+
+    @Override protected void onStart() {
+        super.onStart();
+        if (started) return;
+        started = true;
+        Session.addChangeListener(sessionUpdates);
+        sessionGeneration = Session.generation();
+        debounce.removeCallbacksAndMessages(null);
+        if (!input.getText().toString().trim().isEmpty()) search(input.getText().toString().trim());
+    }
+
+    @Override protected void onStop() {
+        started = false;
+        Session.removeChangeListener(sessionUpdates);
+        debounce.removeCallbacksAndMessages(null);
+        ++requestGeneration;
+        super.onStop();
+    }
+
+    private void onSessionChanged() {
+        long current = Session.generation();
+        if (!started || current == sessionGeneration) return;
+        sessionGeneration = current;
+        debounce.removeCallbacksAndMessages(null);
+        ++requestGeneration;
+        String query = input.getText().toString().trim();
+        showEmpty(query.isEmpty() ? R.string.search_empty_query : R.string.search_failed);
+        if (!query.isEmpty() && Session.isAuthorized(this)) search(query);
+    }
+
+    private boolean isCurrent(int generation, long session) {
+        return started && !isFinishing() && !isDestroyed()
+                && generation == requestGeneration && session == Session.generation();
     }
 
     private void showEmpty(int res) {
@@ -115,6 +158,8 @@ public class SearchActivity extends AppCompatActivity {
     }
 
     private void search(String query) {
+        if (!started) return;
+        final int generation = ++requestGeneration;
         if (query.isEmpty()) {
             showEmpty(R.string.search_empty_query);
             return;
@@ -123,17 +168,16 @@ public class SearchActivity extends AppCompatActivity {
             showEmpty(R.string.search_failed);
             return;
         }
-        if (queryActive) return;
-        queryActive = true;
-        final int generation = ++requestGeneration;
+        final long requestSession = Session.generation();
+        final int requestTab = tab;
         final String encoded = android.net.Uri.encode(query);
         String method;
         String params;
-        if (tab == 0) {
+        if (requestTab == 0) {
             method = "search.getHints";
             params = "q=" + encoded
                     + "&fields=photo_100,screen_name&filters=users,groups&count=30";
-        } else if (tab == 1) {
+        } else if (requestTab == 1) {
             method = "users.search";
             params = "q=" + encoded
                     + "&count=30&fields=photo_100,online,last_seen";
@@ -142,12 +186,14 @@ public class SearchActivity extends AppCompatActivity {
             params = "q=" + encoded
                     + "&count=30&fields=photo_100,members_count";
         }
-        final boolean hints = tab == 0;
+        final boolean hints = requestTab == 0;
+        results.clear();
+        list.getAdapter().notifyDataSetChanged();
         loading.setVisibility(View.VISIBLE);
         state.setVisibility(View.GONE);
         VKApi.get(this, method, params, new VKApi.Callback() {
             @Override public void success(JSONObject response) {
-                if (generation != requestGeneration) return;
+                if (!isCurrent(generation, requestSession)) return;
                 JSONObject data = response == null ? null : response.optJSONObject("response");
                 JSONArray items;
                 if (hints) {
@@ -175,7 +221,7 @@ public class SearchActivity extends AppCompatActivity {
                                     getString(R.string.search_type_group),
                                     value.optString("photo_100", ""), true));
                         }
-                    } else if (tab == 1) {
+                    } else if (requestTab == 1) {
                         parsed.add(new Result(row.optLong("id", 0),
                                 row.optString("first_name", "") + " " + row.optString("last_name", ""),
                                 getString(R.string.search_type_user),
@@ -189,7 +235,7 @@ public class SearchActivity extends AppCompatActivity {
                     }
                 }
                 runOnUiThread(() -> {
-                    queryActive = false;
+                    if (!isCurrent(generation, requestSession)) return;
                     loading.setVisibility(View.GONE);
                     results.clear();
                     results.addAll(parsed);
@@ -199,9 +245,9 @@ public class SearchActivity extends AppCompatActivity {
             }
 
             @Override public void error(Exception e) {
-                if (generation != requestGeneration) return;
+                if (!isCurrent(generation, requestSession)) return;
                 runOnUiThread(() -> {
-                    queryActive = false;
+                    if (!isCurrent(generation, requestSession)) return;
                     showEmpty(R.string.search_failed);
                 });
             }
@@ -209,7 +255,7 @@ public class SearchActivity extends AppCompatActivity {
     }
 
     private void open(Result result) {
-        if (result.id == 0) return;
+        if (result.id == 0 || !started || sessionGeneration != Session.generation()) return;
         startActivity(new Intent(this, MainActivity.class)
                 .putExtra(MainActivity.EXTRA_OPEN_PROFILE, result.id));
     }
