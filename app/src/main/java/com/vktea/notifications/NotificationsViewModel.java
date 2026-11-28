@@ -19,12 +19,13 @@ public final class NotificationsViewModel extends ViewModel {
         public final List<NotificationEvent> items;
         public final boolean loaded, loading, refreshing, loadingMore;
         public final String nextFrom;
+        public final String filters;
         public final NotificationsError error;
         private State(NotificationsViewModel model) {
             items = model.items; loaded = model.loaded; loading = model.loading;
             loadingMore = model.loading && model.pageRequest;
             refreshing = model.loading && model.loaded && !model.pageRequest;
-            nextFrom = model.nextFrom; error = model.error;
+            nextFrom = model.nextFrom; filters = model.filters; error = model.error;
         }
     }
     public static final class Factory implements ViewModelProvider.Factory {
@@ -33,13 +34,16 @@ public final class NotificationsViewModel extends ViewModel {
         @NonNull @Override public <T extends ViewModel> T create(@NonNull Class<T> type) {
             if (!type.isAssignableFrom(NotificationsViewModel.class)) throw new IllegalArgumentException("Unsupported ViewModel");
             return type.cast(new NotificationsViewModel(NotificationsRepository.create(context), Session::generation,
-                    () -> { String token = Session.snapshot(context).token; return token != null && !token.isEmpty(); }));
+                    () -> { String token = Session.snapshot(context).token; return token != null && !token.isEmpty(); },
+                    (android.app.Application) context.getApplicationContext()));
         }
     }
     private final NotificationsRepository repository;
     private final MutableLiveData<State> state = new MutableLiveData<>();
     private List<NotificationEvent> items = Collections.emptyList();
     private String nextFrom = "";
+    private String filters = "";
+    private final android.app.Application application;
     private boolean loaded, loading, pageRequest, failedPage, cleared;
     private NotificationsError error;
     private long generation;
@@ -53,12 +57,18 @@ public final class NotificationsViewModel extends ViewModel {
         if (!cleared && state.hasActiveObservers() && canLoad.getAsBoolean()) ensureLoaded();
     }
 
-    public NotificationsViewModel(NotificationsRepository repository) { this(repository, Session::generation, () -> true); }
+    public NotificationsViewModel(NotificationsRepository repository) { this(repository, Session::generation, () -> true, null); }
     NotificationsViewModel(NotificationsRepository repository, LongSupplier sessionGeneration, BooleanSupplier canLoad) {
+        this(repository, sessionGeneration, canLoad, null);
+    }
+    NotificationsViewModel(NotificationsRepository repository, LongSupplier sessionGeneration, BooleanSupplier canLoad,
+                           android.app.Application application) {
         this.repository = repository;
+        this.application = application;
         this.sessionGeneration = sessionGeneration;
         this.canLoad = canLoad;
         this.currentSessionGeneration = sessionGeneration.getAsLong();
+        if (application != null) filters = NotificationFilters.read(application);
         Session.addChangeListener(sessionChangeListener);
         publish();
     }
@@ -69,12 +79,33 @@ public final class NotificationsViewModel extends ViewModel {
     public void loadMore() { synchronizeSession(); if (!cleared && canLoad.getAsBoolean() && loaded && !loading && error == null && !nextFrom.isEmpty()) load(true); }
     public void retry() { synchronizeSession(); if (!cleared && canLoad.getAsBoolean() && !loading && error != null) load(failedPage); }
 
+    /** A dialog opened under an older session must never alter the new account. */
+    public boolean setFilters(String selection, long expectedSession) {
+        synchronized (Session.class) {
+            synchronizeSession();
+            if (cleared || expectedSession != currentSessionGeneration || !canLoad.getAsBoolean()) return false;
+            String canonical = NotificationFilters.canonical(selection);
+            if (filters.equals(canonical)) return true;
+            generation++;
+            if (request != null) request.cancel();
+            request = null;
+            filters = canonical;
+            if (application != null) NotificationFilters.write(application, filters);
+            items = Collections.emptyList(); nextFrom = "";
+            loaded = loading = pageRequest = failedPage = false; error = null;
+            publish();
+            load(false);
+            return true;
+        }
+    }
+
     /** Clear the previous account before displaying or paging its retained snapshot. */
     public boolean synchronizeSession() {
         if (cleared) return false;
         long current = sessionGeneration.getAsLong();
         if (current == currentSessionGeneration) return false;
         currentSessionGeneration = current;
+        filters = application == null ? "" : NotificationFilters.read(application);
         generation++;
         NotificationsRepository.Request previous = request;
         request = null;
@@ -88,10 +119,12 @@ public final class NotificationsViewModel extends ViewModel {
     }
 
     private void load(boolean next) {
+        synchronized (Session.class) {
+        if (synchronizeSession() || !canLoad.getAsBoolean()) return;
         final String cursor = next ? nextFrom : "";
         final long current = ++generation;
         pageRequest = next; loading = true; error = null; publish();
-        NotificationsRepository.Request started = repository.load(cursor, new NotificationsRepository.Callback<EventPage>() {
+        NotificationsRepository.Request started = repository.load(cursor, filters, new NotificationsRepository.Callback<EventPage>() {
             @Override public void success(EventPage page) {
                 if (!isCurrent(current)) return;
                 request = null; loading = false; loaded = true;
@@ -113,6 +146,7 @@ public final class NotificationsViewModel extends ViewModel {
             }
         });
         if (isCurrent(current)) request = started;
+        }
     }
     private boolean isCurrent(long value) {
         if (synchronizeSession()) return false;

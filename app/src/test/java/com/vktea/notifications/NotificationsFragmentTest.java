@@ -11,6 +11,7 @@ import android.widget.FrameLayout;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AlertDialog;
 import androidx.lifecycle.ViewModel;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.RecyclerView;
@@ -25,6 +26,7 @@ import org.robolectric.RobolectricTestRunner;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.LooperMode;
+import org.robolectric.shadows.ShadowDialog;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -91,6 +93,49 @@ public class NotificationsFragmentTest {
         repository.requests.get(0).success(page("Ответ", "")); settle();
         assertEquals(1, list().getAdapter().getItemCount());
         assertEquals(View.GONE, view(R.id.notifications_loading).getVisibility());
+    }
+
+    @Test public void filterDialogFromPreviousSessionCannotStartRequest() {
+        fragment().showFilterDialog();
+        settle();
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertTrue(dialog.isShowing());
+        com.vktea.auth.Session.save(host.get(), "synthetic-token", "12345");
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        assertFalse(dialog.isShowing());
+        assertEquals(1, repository.requests.size());
+        host.get().getSharedPreferences("session", 0).edit().clear().commit();
+    }
+
+    @Test public void filterDialogRequiresSelectionAndAppliesOnlyChosenCategories() {
+        fragment().showFilterDialog();
+        settle();
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertTrue(dialog.getListView().isItemChecked(0));
+        dialog.getListView().performItemClick(null, 0, 0);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        assertTrue(dialog.isShowing());
+        assertEquals(1, repository.requests.size());
+        dialog.getListView().performItemClick(null, 4, 4);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        assertFalse(dialog.isShowing());
+        assertEquals(2, repository.requests.size());
+        assertEquals("likes", new ViewModelProvider(fragment()).get(NotificationsViewModel.class).getCurrentState().filters);
+    }
+
+    @Test public void selectingAllListedCategoriesIsNotVkDefault() {
+        fragment().showFilterDialog(); settle();
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        for (int i = 1; i <= NotificationFilters.KEYS.length; i++) dialog.getListView().performItemClick(null, i, i);
+        assertFalse(dialog.getListView().isItemChecked(0));
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        assertEquals(String.join(",", NotificationFilters.KEYS),
+                new ViewModelProvider(fragment()).get(NotificationsViewModel.class).getCurrentState().filters);
+        fragment().showFilterDialog(); settle();
+        dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        dialog.getListView().performItemClick(null, 0, 0);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        assertEquals("", new ViewModelProvider(fragment()).get(NotificationsViewModel.class).getCurrentState().filters);
     }
 
     @Test public void recycledRowsDropPriorContentAndOnlySafeVkTargetsOpen() {

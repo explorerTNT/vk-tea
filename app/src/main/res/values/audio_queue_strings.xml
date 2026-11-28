@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="queue_move_up">Переместить «%1$s» выше</string>
+    <string name="queue_move_down">Переместить «%1$s» ниже</string>
+    <string name="queue_remove">Удалить «%1$s» из очереди</string>
+    <string name="queue_remove_confirm">Удалить «%1$s» из очереди?</string>
+    <string name="queue_cannot_remove_current">Нельзя удалить текущую запись из очереди.</string>
+    <string name="queue_remove_button">Удалить</string>
+    <string name="queue_pending">Ожидание обновления очереди. Если оно не произошло, закройте и откройте её снова.</string>
+    <string name="queue_changed">Очередь изменилась. Выберите запись ещё раз.</string>
+</resources>

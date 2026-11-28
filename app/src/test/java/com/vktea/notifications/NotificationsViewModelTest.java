@@ -129,14 +129,45 @@ public class NotificationsViewModelTest {
         assertEquals("first", state().items.get(0).text);
     }
 
+    @Test public void changingFilterCancelsOldPageAndRestartsAtFirstCursor() {
+        model.ensureLoaded();
+        repository.requests.get(0).success(page("first", "cursor"));
+        model.loadMore();
+        Pending stale = repository.requests.get(1);
+        assertTrue(model.setFilters("likes,comments", com.vktea.auth.Session.generation()));
+        assertTrue(stale.canceled);
+        assertTrue(state().items.isEmpty());
+        assertEquals("", repository.requests.get(2).cursor);
+        assertEquals("comments,likes", repository.requests.get(2).filters);
+        stale.success(page("old", "old-cursor"));
+        assertTrue(state().items.isEmpty());
+        repository.requests.get(2).success(page("filtered", "filtered-next"));
+        model.loadMore();
+        assertEquals("filtered-next", repository.requests.get(3).cursor);
+        assertEquals("comments,likes", repository.requests.get(3).filters);
+    }
+
+    @Test public void staleFilterDialogCannotChangeCurrentSession() {
+        AtomicLong epoch = new AtomicLong(1);
+        FakeRepository isolated = new FakeRepository();
+        NotificationsViewModel subject = new NotificationsViewModel(isolated, epoch::get, () -> true);
+        try {
+            subject.ensureLoaded();
+            epoch.set(2);
+            assertFalse(subject.setFilters("likes", 1));
+            assertEquals("", subject.getCurrentState().filters);
+            assertEquals(1, isolated.requests.size());
+        } finally { subject.onCleared(); }
+    }
+
     private NotificationsViewModel.State state() { return model.getCurrentState(); }
     private static EventPage page(String text, String cursor) {
         NotificationEvent event = new NotificationEvent("comment_post", 1, "Author", "", text, "", "");
         return new EventPage(Collections.singletonList(event), cursor, 0);
     }
     private static final class Pending implements NotificationsRepository.Request {
-        final String cursor; final NotificationsRepository.Callback<EventPage> callback; boolean canceled;
-        Pending(String cursor, NotificationsRepository.Callback<EventPage> callback) { this.cursor = cursor; this.callback = callback; }
+        final String cursor, filters; final NotificationsRepository.Callback<EventPage> callback; boolean canceled;
+        Pending(String cursor, String filters, NotificationsRepository.Callback<EventPage> callback) { this.cursor = cursor; this.filters = filters; this.callback = callback; }
         void success(EventPage page) { callback.success(page); }
         void error(NotificationsError.Kind kind) { callback.error(new NotificationsError(kind)); }
         @Override public void cancel() { canceled = true; }
@@ -144,7 +175,10 @@ public class NotificationsViewModelTest {
     private static final class FakeRepository implements NotificationsRepository {
         final List<Pending> requests = new ArrayList<>(); boolean closed;
         @Override public Request load(String cursor, Callback<EventPage> callback) {
-            Pending pending = new Pending(cursor, callback); requests.add(pending); return pending;
+            return load(cursor, "", callback);
+        }
+        @Override public Request load(String cursor, String filters, Callback<EventPage> callback) {
+            Pending pending = new Pending(cursor, filters, callback); requests.add(pending); return pending;
         }
         @Override public void close() { closed = true; }
     }

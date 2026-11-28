@@ -56,8 +56,35 @@ public class VkNotificationsRepositoryTest {
         assertEquals("/method/notifications.get", requests.get(0).url().encodedPath());
         assertEquals("first/+?", requests.get(0).url().queryParameter("start_from"));
         assertEquals("synthetic-token", requests.get(0).url().queryParameter("access_token"));
+        assertNull(requests.get(0).url().queryParameter("filters"));
         assertTrue(result.main);
         shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3));
+        assertEquals(1, requests.size());
+    }
+
+    @Test public void selectedFilterIsCanonicalAndSignedAndInvalidSelectionMakesNoRequest() throws Exception {
+        create(chain -> response(chain, 200, "{\"response\":{\"items\":[],\"profiles\":[],\"groups\":[]}}"));
+        Result result = new Result();
+        repository.load("cursor", "likes,comments", result);
+        await(() -> result.calls == 1);
+        assertNull(result.error);
+        HttpUrl url = requests.get(0).url();
+        assertEquals("comments,likes", url.queryParameter("filters"));
+        java.util.TreeMap<String, String> parameters = new java.util.TreeMap<>();
+        for (String name : url.queryParameterNames()) if (!name.equals("sig")) parameters.put(name, url.queryParameter(name));
+        StringBuilder raw = new StringBuilder(url.encodedPath()).append('?');
+        for (java.util.Map.Entry<String, String> entry : parameters.entrySet()) {
+            if (raw.charAt(raw.length() - 1) != '?') raw.append('&');
+            raw.append(entry.getKey()).append('=').append(entry.getValue());
+        }
+        byte[] digest = java.security.MessageDigest.getInstance("MD5").digest((raw + "synthetic-secret").getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        StringBuilder expected = new StringBuilder();
+        for (byte b : digest) expected.append(String.format(java.util.Locale.ROOT, "%02x", b & 255));
+        assertEquals(expected.toString(), url.queryParameter("sig"));
+        Result invalid = new Result();
+        repository.load("", "likes,unknown", invalid);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(NotificationsError.Kind.MALFORMED, invalid.error.kind);
         assertEquals(1, requests.size());
     }
 

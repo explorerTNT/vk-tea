@@ -296,27 +296,7 @@ public final class AudioUi {
     }
 
     public static void showQueue(Activity activity, Player player) {
-        int count = player.getMediaItemCount();
-        if (count == 0) return;
-        String[] titles = new String[count];
-        String[] ids = new String[count];
-        for (int i = 0; i < count; i++) {
-            MediaItem item = player.getMediaItemAt(i);
-            titles[i] = title(activity, item) + "\n" + artist(activity, item);
-            ids[i] = item.mediaId;
-        }
-        new AlertDialog.Builder(activity).setTitle(R.string.audio_queue)
-                .setSingleChoiceItems(titles, player.getCurrentMediaItemIndex(), (dialog, index) -> {
-                    for (int i = 0; i < player.getMediaItemCount(); i++) {
-                        if (ids[index].equals(player.getMediaItemAt(i).mediaId)) {
-                            player.seekToDefaultPosition(i);
-                            player.prepare();
-                            player.play();
-                            break;
-                        }
-                    }
-                    dialog.dismiss();
-                }).setNegativeButton(android.R.string.cancel, null).show();
+        AudioQueueDialog.show(activity, player);
     }
 
     public static void export(Activity activity, MediaItem item) {

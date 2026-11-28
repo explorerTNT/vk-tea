@@ -4,6 +4,21 @@
     <string name="notifications_load_failed">Не удалось загрузить события</string>
     <string name="notifications_retry">Повторить</string>
     <string name="notifications_refresh">Обновить</string>
+    <string name="notifications_filters">Фильтр событий</string>
+    <string name="notifications_filters_selected">Фильтр событий: %1$d</string>
+    <string name="notifications_filter_apply">Применить</string>
+    <string name="notifications_filter_choose_one">Выберите хотя бы одну категорию</string>
+    <string-array name="notifications_filter_labels">
+        <item>По умолчанию VK</item>
+        <item>Записи на стене</item>
+        <item>Упоминания</item>
+        <item>Комментарии</item>
+        <item>Отметки «Нравится»</item>
+        <item>Репосты</item>
+        <item>Подписчики</item>
+        <item>Друзья</item>
+        <item>Маркет</item>
+    </string-array>
     <string name="notifications_more">Показать ещё</string>
     <string name="notifications_loading_more">Загружаем ещё…</string>
     <string name="notifications_error_network">Не удалось загрузить события. Проверьте подключение к интернету.</string>

@@ -8,5 +8,9 @@ public interface NotificationsRepository extends AutoCloseable {
     interface Callback<T> { void success(T value); void error(NotificationsError error); }
     static NotificationsRepository create(Context context) { return new VkNotificationsRepository(context.getApplicationContext()); }
     Request load(String startFrom, Callback<EventPage> callback);
+    /** Empty filter means VK's default; nonempty values are checked by the implementation. */
+    default Request load(String startFrom, String filters, Callback<EventPage> callback) {
+        return load(startFrom, callback);
+    }
     @Override void close();
 }

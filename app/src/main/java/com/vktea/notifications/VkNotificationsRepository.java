@@ -55,8 +55,18 @@ final class VkNotificationsRepository implements NotificationsRepository {
                 }).build();
     }
     @Override public Request load(String startFrom, Callback<EventPage> callback) {
+        return load(startFrom, "", callback);
+    }
+    @Override public Request load(String startFrom, String filters, Callback<EventPage> callback) {
         Snapshot current = sessions.get();
-        Load load = new Load(current == null ? new Snapshot("", "", "") : current, startFrom == null ? "" : startFrom, callback);
+        String selection;
+        try { selection = NotificationFilters.canonical(filters); }
+        catch (IllegalArgumentException invalid) {
+            java.util.concurrent.atomic.AtomicBoolean cancelled = new java.util.concurrent.atomic.AtomicBoolean();
+            main.post(() -> { if (!cancelled.get() && !closed) callback.error(new NotificationsError(NotificationsError.Kind.MALFORMED)); });
+            return () -> cancelled.set(true);
+        }
+        Load load = new Load(current == null ? new Snapshot("", "", "") : current, startFrom == null ? "" : startFrom, selection, callback);
         loads.add(load);
         if (closed) load.cancel(); else main.post(load::start);
         return load;
@@ -65,10 +75,11 @@ final class VkNotificationsRepository implements NotificationsRepository {
     private final class Load implements Request {
         final Snapshot snapshot;
         final String cursor;
+        final String filters;
         final Callback<EventPage> callback;
         volatile boolean canceled, finished;
         volatile Call call;
-        Load(Snapshot snapshot, String cursor, Callback<EventPage> callback) { this.snapshot = snapshot; this.cursor = cursor; this.callback = callback; }
+        Load(Snapshot snapshot, String cursor, String filters, Callback<EventPage> callback) { this.snapshot = snapshot; this.cursor = cursor; this.filters = filters; this.callback = callback; }
         boolean active() { return !canceled && !finished && !closed; }
         void start() {
             if (!active()) return;
@@ -79,9 +90,9 @@ final class VkNotificationsRepository implements NotificationsRepository {
             // VK сверяет sig с порядком параметров в запросе: шлём по алфавиту
             HttpUrl.Builder builder = endpoint.newBuilder().addPathSegments("method/notifications.get")
                     .addQueryParameter("access_token", snapshot.token)
-                    .addQueryParameter("count", "100")
-                    .addQueryParameter("https", "1")
-                    .addQueryParameter("lang", Locale.getDefault().getLanguage());
+                    .addQueryParameter("count", "100");
+            if (!filters.isEmpty()) builder.addQueryParameter("filters", filters);
+            builder.addQueryParameter("https", "1").addQueryParameter("lang", Locale.getDefault().getLanguage());
             if (!cursor.isEmpty()) builder.addQueryParameter("start_from", cursor);
             builder.addQueryParameter("start_time", "1")
                     .addQueryParameter("v", "5.82");

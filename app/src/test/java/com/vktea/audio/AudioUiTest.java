@@ -74,6 +74,7 @@ public class AudioUiTest {
         for (ExoPlayer timeline : timelines) timeline.release();
         if (activityController != null) activityController.close();
         context.getSharedPreferences("audio_marks", Context.MODE_PRIVATE).edit().clear().commit();
+        context.getSharedPreferences("session", Context.MODE_PRIVATE).edit().clear().commit();
     }
 
     @Test
@@ -192,6 +193,8 @@ public class AudioUiTest {
 
     @Test
     public void queueDialogResolvesSelectedIdentityAfterTimelinePositionsChange() {
+        context.getSharedPreferences("session", Context.MODE_PRIVATE).edit()
+                .putString("access_token", "synthetic-token").putString("user_id", "41").commit();
         RecordingPlayer player = newPlayer();
         MediaItem first = track("first", "Synthetic first");
         MediaItem selected = track("selected", "Synthetic selected");
@@ -199,9 +202,10 @@ public class AudioUiTest {
         player.setMediaItems(Arrays.asList(first, selected, last));
         AudioUi.showQueue(activity(), player);
         AlertDialog dialog = latestQueueDialog();
+        View selectedRow = dialog.getListView().getAdapter().getView(1, null, dialog.getListView());
 
         player.removeMediaItem(0);
-        dialog.getListView().performItemClick(null, 1, 1);
+        dialog.getListView().performItemClick(selectedRow, 1, 1);
 
         assertEquals(selected.mediaId, player.getCurrentMediaItem().mediaId);
         assertEquals(0, player.getCurrentMediaItemIndex());
@@ -211,19 +215,22 @@ public class AudioUiTest {
 
     @Test
     public void queueDialogDoesNotPlayAnotherItemWhenItsCapturedItemWasRemoved() {
+        context.getSharedPreferences("session", Context.MODE_PRIVATE).edit()
+                .putString("access_token", "synthetic-token").putString("user_id", "41").commit();
         RecordingPlayer player = newPlayer();
         MediaItem first = track("first", "Synthetic first");
         player.setMediaItems(Arrays.asList(first, track("removed", "Synthetic removed")));
         AudioUi.showQueue(activity(), player);
         AlertDialog dialog = latestQueueDialog();
+        View removedRow = dialog.getListView().getAdapter().getView(1, null, dialog.getListView());
 
         player.removeMediaItem(1);
-        dialog.getListView().performItemClick(null, 1, 1);
+        dialog.getListView().performItemClick(removedRow, 1, 1);
 
         assertEquals(first.mediaId, player.getCurrentMediaItem().mediaId);
         assertTrue(player.calls.isEmpty());
         assertFalse(player.getPlayWhenReady());
-        assertFalse(dialog.isShowing());
+        assertTrue(dialog.isShowing());
     }
 
     @Test

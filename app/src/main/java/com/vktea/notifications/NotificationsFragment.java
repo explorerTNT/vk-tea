@@ -12,6 +12,7 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.widget.PopupMenu;
+import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -28,6 +29,7 @@ public class NotificationsFragment extends Fragment {
     private View emptyState, loading, noticeRow, more;
     private TextView empty, notice;
     private PopupMenu menu;
+    private AlertDialog filterDialog;
 
     @Override public void onCreate(@Nullable Bundle saved) {
         super.onCreate(saved);
@@ -100,9 +102,64 @@ public class NotificationsFragment extends Fragment {
         if (!isAdded() || getView() == null) return;
         if (menu != null) menu.dismiss();
         menu = new PopupMenu(requireContext(), anchor);
-        menu.getMenu().add(R.string.notifications_refresh).setEnabled(!model.getCurrentState().loading);
-        menu.setOnMenuItemClickListener(item -> { model.refresh(); return true; });
+        menu.getMenu().add(0, 1, 0, R.string.notifications_refresh).setEnabled(!model.getCurrentState().loading);
+        String selection = model.getCurrentState().filters;
+        menu.getMenu().add(0, 2, 1, selection.isEmpty() ? getString(R.string.notifications_filters)
+                : getString(R.string.notifications_filters_selected, selection.split(",").length));
+        menu.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == 1) model.refresh();
+            else if (item.getItemId() == 2) showFilterDialog();
+            return true;
+        });
         menu.show();
+    }
+    void showFilterDialog() {
+        if (!isAdded() || getView() == null) return;
+        if (filterDialog != null) filterDialog.dismiss();
+        model.synchronizeSession();
+        final long session = Session.generation();
+        String value = model.getCurrentState().filters;
+        boolean[] checked = new boolean[NotificationFilters.KEYS.length + 1];
+        java.util.Set<String> selected = new java.util.HashSet<>(java.util.Arrays.asList(value.split(",")));
+        checked[0] = value.isEmpty();
+        for (int i = 0; i < NotificationFilters.KEYS.length; i++) checked[i + 1] = selected.contains(NotificationFilters.KEYS[i]);
+        filterDialog = new AlertDialog.Builder(requireContext())
+                .setTitle(R.string.notifications_filters)
+                .setMultiChoiceItems(R.array.notifications_filter_labels, checked, (dialog, which, isChecked) -> {
+                    checked[which] = isChecked;
+                    if (which == 0 && isChecked) {
+                        for (int i = 1; i < checked.length; i++) {
+                            checked[i] = false;
+                            ((AlertDialog) dialog).getListView().setItemChecked(i, false);
+                        }
+                    } else if (which > 0 && isChecked && checked[0]) {
+                        checked[0] = false;
+                        ((AlertDialog) dialog).getListView().setItemChecked(0, false);
+                    }
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.notifications_filter_apply, null)
+                .create();
+        AlertDialog shown = filterDialog;
+        shown.setOnShowListener(ignored -> shown.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (!isAdded() || getView() == null || session != Session.generation()) {
+                shown.dismiss();
+                return;
+            }
+            StringBuilder selection = new StringBuilder();
+            int count = 0;
+            for (int i = 0; i < NotificationFilters.KEYS.length; i++) if (checked[i + 1]) {
+                if (count++ > 0) selection.append(',');
+                selection.append(NotificationFilters.KEYS[i]);
+            }
+            if (!checked[0] && count == 0) {
+                Toast.makeText(requireContext(), R.string.notifications_filter_choose_one, Toast.LENGTH_SHORT).show();
+                return;
+            }
+            model.setFilters(checked[0] ? "" : selection.toString(), session);
+            shown.dismiss();
+        }));
+        shown.show();
     }
     protected void openEvent(NotificationEvent event) {
         if (!isAdded() || event.url == null || event.url.isEmpty()) return;
@@ -126,6 +183,8 @@ public class NotificationsFragment extends Fragment {
     }
     @Override public void onDestroyView() {
         if (menu != null) menu.dismiss();
+        if (filterDialog != null) filterDialog.dismiss();
+        filterDialog = null;
         menu = null;
         if (list != null) list.setAdapter(null);
         list = null; adapter = null; refresh = null; empty = notice = null;
