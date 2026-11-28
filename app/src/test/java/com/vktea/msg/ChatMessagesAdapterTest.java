@@ -45,6 +45,39 @@ public class ChatMessagesAdapterTest {
         @Override public void onAuthorClicked(long fromId) { authorClicks.add(fromId); }
     }, images);
 
+    @Test public void appendingHistoryKeepsExistingRowsInsteadOfRemovingThem() {
+        List<ChatMessage> history = new ArrayList<>();
+        for (int i = 1; i <= 40; i++) history.add(message(false, i, "Сообщение " + i));
+        adapter.replaceAll(history);
+        final int[] removed = {0};
+        final int[] inserted = {0};
+        adapter.registerAdapterDataObserver(new RecyclerView.AdapterDataObserver() {
+            @Override public void onItemRangeRemoved(int start, int count) { removed[0] += count; }
+            @Override public void onItemRangeInserted(int start, int count) { inserted[0] += count; }
+        });
+        List<ChatMessage> refreshed = new ArrayList<>(history);
+        refreshed.add(message(false, 41, "Новое сообщение"));
+        adapter.replaceAll(refreshed);
+        assertEquals(0, removed[0]);
+        assertEquals(1, inserted[0]);
+        assertEquals(41, adapter.getItemCount());
+        assertEquals(19, adapter.findMessagePosition(20));
+    }
+
+    @Test public void zeroIdAndChangedDirectionDoNotReuseOldRows() {
+        adapter.replaceAll(Arrays.asList(message(false, 0, "без id"), message(false, 5, "входящее")));
+        final int[] removed = {0};
+        final int[] inserted = {0};
+        adapter.registerAdapterDataObserver(new RecyclerView.AdapterDataObserver() {
+            @Override public void onItemRangeRemoved(int start, int count) { removed[0] += count; }
+            @Override public void onItemRangeInserted(int start, int count) { inserted[0] += count; }
+        });
+        adapter.replaceAll(Arrays.asList(message(false, 0, "другое без id"), message(true, 5, "исходящее")));
+        assertEquals(2, removed[0]);
+        assertEquals(2, inserted[0]);
+        assertEquals(1, adapter.getItemViewType(1));
+    }
+
     @Test public void quoteWithOriginalIdTapsToMessageInsteadOfProfile() {
         ChatMessage quoted = new ChatMessage(982880, false, 42, "Автор", "", "Текст цитаты", 100,
                 Collections.emptyList(), -1, Collections.emptyList(), null);

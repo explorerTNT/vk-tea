@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="drawable" name="audio_player_shuffle">@drawable/audio_list_shuffle</item>
+    <item type="drawable" name="ic_menu_friends">@drawable/ic_menu_followers</item>
+    <item type="drawable" name="ic_menu_photos">@drawable/ic_camera_24dp</item>
+    <item type="drawable" name="ic_menu_copy">@drawable/share_sheet_copy</item>
+</resources>

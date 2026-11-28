@@ -20,7 +20,29 @@ final class NotificationsAdapter extends RecyclerView.Adapter<NotificationsAdapt
     NotificationsAdapter(Listener listener) { this.listener = listener; setStateRestorationPolicy(StateRestorationPolicy.PREVENT_WHEN_EMPTY); }
     void submit(List<NotificationEvent> value) {
         if (items == value) return;
-        items = value; notifyDataSetChanged();
+        List<NotificationEvent> previous = items;
+        if (previous.size() + value.size() > 1500) {
+            items = Collections.emptyList();
+            if (!previous.isEmpty()) notifyItemRangeRemoved(0, previous.size());
+            items = value;
+            if (!items.isEmpty()) notifyItemRangeInserted(0, items.size());
+            return;
+        }
+        androidx.recyclerview.widget.DiffUtil.DiffResult diff = androidx.recyclerview.widget.DiffUtil.calculateDiff(
+                new androidx.recyclerview.widget.DiffUtil.Callback() {
+                    @Override public int getOldListSize() { return previous.size(); }
+                    @Override public int getNewListSize() { return value.size(); }
+                    @Override public boolean areItemsTheSame(int oldPos, int newPos) {
+                        NotificationEvent a = previous.get(oldPos), b = value.get(newPos);
+                        return a.date == b.date && java.util.Objects.equals(a.type, b.type)
+                                && java.util.Objects.equals(a.actorName, b.actorName)
+                                && java.util.Objects.equals(a.url, b.url)
+                                && java.util.Objects.equals(a.text, b.text);
+                    }
+                    @Override public boolean areContentsTheSame(int oldPos, int newPos) { return false; }
+                }, false);
+        items = value;
+        diff.dispatchUpdatesTo(this);
     }
     @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int type) {
         return new Holder(LayoutInflater.from(parent.getContext()).inflate(R.layout.item_notification, parent, false));

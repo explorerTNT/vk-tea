@@ -65,6 +65,29 @@ public class FriendsFragmentTest {
         assertEquals(1, repository.calls);
     }
 
+    @Test public void updatingFriendListKeepsExistingRowsAndHandlesLargeSnapshots() {
+        FriendsAdapter adapter = new FriendsAdapter(new FriendsAdapter.Listener() {
+            @Override public void openProfile(Friend friend) { }
+            @Override public void openChat(Friend friend) { }
+        });
+        adapter.submit(Arrays.asList(friend(11, "Один", false), friend(22, "Два", true)));
+        int[] removed = {0};
+        int[] inserted = {0};
+        adapter.registerAdapterDataObserver(new RecyclerView.AdapterDataObserver() {
+            @Override public void onItemRangeRemoved(int start, int count) { removed[0] += count; }
+            @Override public void onItemRangeInserted(int start, int count) { inserted[0] += count; }
+        });
+        adapter.submit(Arrays.asList(friend(11, "Один", true), friend(22, "Два", true), friend(33, "Три", false)));
+        assertEquals(0, removed[0]);
+        assertEquals(1, inserted[0]);
+        assertEquals(11, adapter.getItemId(0));
+        java.util.ArrayList<Friend> large = new java.util.ArrayList<>();
+        for (int i = 1; i <= 1600; i++) large.add(friend(i, "Участник", false));
+        adapter.submit(large);
+        assertEquals(1600, adapter.getItemCount());
+        assertEquals(1600, adapter.getItemId(1599));
+    }
+
     @Test public void refreshFailureKeepsRowsStopsSpinnerAndExplicitRetryReplacesSnapshot() {
         repository.succeed(fixtures()); settle();
         FriendsViewModel model = new ViewModelProvider(fragment()).get(FriendsViewModel.class);

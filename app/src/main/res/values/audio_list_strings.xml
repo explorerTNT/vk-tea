@@ -12,7 +12,6 @@
     <string name="audio_list_no_results">Аудиозаписи не найдены.</string>
     <string name="audio_list_search_title">Поиск музыки</string>
     <string name="audio_list_search_hint">Название или исполнитель</string>
-    <string name="audio_list_search_done">Готово</string>
     <string name="audio_list_search_clear">Сбросить</string>
     <string name="audio_list_current_track">Текущая аудиозапись</string>
     <string name="audio_list_local_file">Файл на устройстве</string>

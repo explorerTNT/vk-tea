@@ -33,8 +33,28 @@ public final class FriendsAdapter extends RecyclerView.Adapter<FriendsAdapter.Ho
     }
 
     public void submit(List<Friend> items) {
-        this.items = Collections.unmodifiableList(new ArrayList<>(items));
-        notifyDataSetChanged();
+        List<Friend> previous = this.items;
+        List<Friend> next = Collections.unmodifiableList(new ArrayList<>(items));
+        // DiffUtil's worst case can be quadratic for very large changes. VK can
+        // return very large friend lists, so bound work on the UI thread.
+        if (previous.size() + next.size() > 1500) {
+            this.items = Collections.emptyList();
+            if (!previous.isEmpty()) notifyItemRangeRemoved(0, previous.size());
+            this.items = next;
+            if (!next.isEmpty()) notifyItemRangeInserted(0, next.size());
+            return;
+        }
+        androidx.recyclerview.widget.DiffUtil.DiffResult diff = androidx.recyclerview.widget.DiffUtil.calculateDiff(
+                new androidx.recyclerview.widget.DiffUtil.Callback() {
+                    @Override public int getOldListSize() { return previous.size(); }
+                    @Override public int getNewListSize() { return next.size(); }
+                    @Override public boolean areItemsTheSame(int oldPos, int newPos) {
+                        return previous.get(oldPos).id == next.get(newPos).id;
+                    }
+                    @Override public boolean areContentsTheSame(int oldPos, int newPos) { return false; }
+                }, false);
+        this.items = next;
+        diff.dispatchUpdatesTo(this);
     }
 
     @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int type) {

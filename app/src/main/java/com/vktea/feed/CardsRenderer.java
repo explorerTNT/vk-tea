@@ -103,7 +103,9 @@ public class CardsRenderer {
                 row.setLayoutParams(rowLp);
 
                 TextView label = new TextView(ctx);
-                label.setText(option.text + "  " + (option.rate > 0 ? Math.round(option.rate * 100) + "%" : ""));
+                label.setText(option.rate > 0
+                        ? ctx.getString(R.string.card_poll_option_rate, option.text, Math.round(option.rate * 100))
+                        : ctx.getString(R.string.card_poll_option, option.text));
                 label.setTextSize(15);
                 label.setTextColor(option.id == card.pollAnswerId ? 0xFF4774A8 : 0xFF2E3033);
                 row.addView(label);
@@ -121,15 +123,17 @@ public class CardsRenderer {
                 optionView.setTextSize(15);
                 optionView.setTextColor(0xFF2E3033);
                 optionView.setPadding(0, dp(ctx, 8), 0, dp(ctx, 8));
-                optionView.setBackground(ctx.getDrawable(android.R.drawable.list_selector_background));
+                optionView.setBackground(androidx.appcompat.content.res.AppCompatResources.getDrawable(ctx, android.R.drawable.list_selector_background));
                 optionView.setOnClickListener(v -> vote(post, card, option.id, container));
                 box.addView(optionView);
             }
         }
 
         TextView meta = new TextView(ctx);
-        meta.setText(card.pollTotal + " " + ctx.getString(R.string.poll_voted_suffix)
-                + (card.pollAnonymous ? " · " + ctx.getString(R.string.poll_anonymous) : ""));
+        meta.setText(card.pollAnonymous
+                ? ctx.getString(R.string.card_poll_votes_anonymous, card.pollTotal,
+                        ctx.getString(R.string.poll_voted_suffix), ctx.getString(R.string.poll_anonymous))
+                : ctx.getString(R.string.card_poll_votes, card.pollTotal, ctx.getString(R.string.poll_voted_suffix)));
         meta.setTextSize(13);
         meta.setTextColor(0xFF909499);
         LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
@@ -194,7 +198,8 @@ public class CardsRenderer {
         texts.addView(title);
 
         TextView sub = new TextView(ctx);
-        sub.setText(card.subtitle + (card.duration > 0 ? " · " + card.duration / 60 + ":" + String.format("%02d", card.duration % 60) : ""));
+        sub.setText(card.duration > 0 ? ctx.getString(R.string.card_audio_subtitle_duration,
+                card.subtitle, card.duration / 60, card.duration % 60) : card.subtitle);
         sub.setTextColor(0xFF909499);
         sub.setTextSize(14);
         texts.addView(sub);
@@ -252,7 +257,8 @@ public class CardsRenderer {
     private static void renderRow(LinearLayout container, Post.Card card, int iconTitle, String title, String sub, Context ctx) {
         LinearLayout row = cardBg(ctx);
         TextView t = new TextView(ctx);
-        t.setText("📎 " + ctx.getString(iconTitle) + ": " + title + (sub.isEmpty() ? "" : " (" + sub + ")"));
+        t.setText(sub.isEmpty() ? ctx.getString(R.string.card_attachment_title, ctx.getString(iconTitle), title)
+                : ctx.getString(R.string.card_attachment_title_subtitle, ctx.getString(iconTitle), title, sub));
         t.setTextColor(0xFF2E3033);
         t.setTextSize(15);
         row.addView(t);
@@ -280,7 +286,7 @@ public class CardsRenderer {
     private static void renderAlbum(LinearLayout container, Post.Card card, Context ctx) {
         LinearLayout box = cardBg(ctx);
         TextView title = new TextView(ctx);
-        title.setText("🖼 " + card.title);
+        title.setText(ctx.getString(R.string.card_album_title, card.title));
         title.setTextColor(0xFF4774A8);
         title.setTextSize(15);
         title.setTypeface(null, android.graphics.Typeface.BOLD);

@@ -51,7 +51,7 @@ public final class AudioOfflineCache {
     public interface Callback { void onComplete(boolean success, String error); }
 
     public static void download(Context context, MediaItem item, Callback callback) {
-        Context app = context.getApplicationContext();
+        android.app.Application app = (android.app.Application) context.getApplicationContext();
         String account = Session.getUserId(app);
         String token = Session.getToken(app);
         if (!VkAudioIds.isVk(item) || account == null || account.isEmpty() || token == null || token.isEmpty() || !Session.isAuthorized(app)) {
@@ -88,7 +88,7 @@ public final class AudioOfflineCache {
             File[] stale = dir.listFiles((d, name) -> name.endsWith(".part") && !name.endsWith(".backup.part"));
             if (stale != null) for (File partial : stale) deleteTree(partial);
             temp = File.createTempFile("download-", ".part", dir);
-            Call call = HTTP.newCall(new Request.Builder().url(url).header("User-Agent", VKApi.USER_AGENT).build());
+            Call call = HTTP.newCall(new Request.Builder().url(url).header("User-Agent", VKApi.userAgent()).build());
             synchronized (LOCK) { if (!active(task)) throw new Exception(); task.call = call; }
             try (Response response = call.execute()) {
                 if (response.code() != 200 || response.body() == null) throw new Exception();
@@ -222,7 +222,7 @@ public final class AudioOfflineCache {
     }
 
     private static long fetchHls(Job task, String address, File destination, long remaining) throws Exception {
-        Call call = HTTP.newCall(new Request.Builder().url(address).header("User-Agent", VKApi.USER_AGENT).build());
+        Call call = HTTP.newCall(new Request.Builder().url(address).header("User-Agent", VKApi.userAgent()).build());
         synchronized (LOCK) { if (!active(task)) throw new Exception(); task.call = call; }
         try (Response response = call.execute()) { return copyResponse(task, response, destination, remaining); }
     }
@@ -363,8 +363,8 @@ public final class AudioOfflineCache {
         } catch (Exception impossible) { throw new IllegalStateException(impossible); }
     }
     private static final class Job {
-        final Context app; final MediaItem item; final String account, token; final Callback callback;
+        final android.app.Application app; final MediaItem item; final String account, token; final Callback callback;
         boolean cancelled; @Nullable VkAudioRepository repository; @Nullable VkAudioRepository.Request request; @Nullable Call call;
-        Job(Context app, MediaItem item, String account, String token, Callback callback) { this.app = app; this.item = item; this.account = account; this.token = token; this.callback = callback; }
+        Job(android.app.Application app, MediaItem item, String account, String token, Callback callback) { this.app = app; this.item = item; this.account = account; this.token = token; this.callback = callback; }
     }
 }

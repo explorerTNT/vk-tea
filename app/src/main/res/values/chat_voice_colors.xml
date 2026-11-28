@@ -1,3 +1,4 @@
 <resources>
     <color name="chat_voice_play_foreground">#FFFFFFFF</color>
+    <color name="chat_attachment_title">#FF384A5C</color>
 </resources>

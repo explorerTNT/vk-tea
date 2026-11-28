@@ -204,7 +204,7 @@ public class ChatActivity extends AppCompatActivity {
             input.setEnabled(false);
         } else {
             loadHistory();
-            markRead();
+            markReadIfAllowed();
             loadPinnedMessage();
         }
         ViewCompat.requestApplyInsets(root);
@@ -250,7 +250,12 @@ public class ChatActivity extends AppCompatActivity {
                 callback, "5.92");
     }
 
+    private void markReadIfAllowed() {
+        if (!ChatPrivacyPreferences.hideReadReceipts(this)) markRead();
+    }
+
     protected void markRead() {
+        if (ChatPrivacyPreferences.hideReadReceipts(this)) return;
         VKApi.get(this, "messages.markAsRead", "peer_id=" + peerId, new VKApi.Callback() {
             @Override public void success(JSONObject response) { }
             @Override public void error(Exception e) { }
@@ -422,7 +427,7 @@ public class ChatActivity extends AppCompatActivity {
                             stateView.setVisibility(View.GONE);
                             if (!silent || atEnd) list.scrollToPosition(adapter.getItemCount() - 1);
                         }
-                        if (newIncoming && liveStarted) markRead();
+                        if (newIncoming && liveStarted) markReadIfAllowed();
                         if (livePending && liveStarted) { livePending = false; loadHistory(true); }
                     });
                 } catch (Exception ignored) {

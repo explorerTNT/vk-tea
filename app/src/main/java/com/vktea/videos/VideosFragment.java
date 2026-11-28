@@ -127,11 +127,12 @@ public class VideosFragment extends Fragment {
                     loadingData = false;
                     loadingView.setVisibility(View.GONE);
                     refresh.setRefreshing(false);
-                    if (nextOffset == 0) videos.clear();
+                    if (nextOffset == 0) clearVideos();
+                    int start = videos.size();
                     videos.addAll(page);
                     nextOffset += page.size();
                     hasMore = !page.isEmpty() && (total <= 0 || nextOffset < total);
-                    list.getAdapter().notifyDataSetChanged();
+                    if (!page.isEmpty()) list.getAdapter().notifyItemRangeInserted(start, page.size());
                     if (videos.isEmpty()) {
                         stateText.setText(query.isEmpty() ? R.string.videos_empty : R.string.videos_search_empty);
                         stateView.setVisibility(View.VISIBLE);
@@ -186,12 +187,17 @@ public class VideosFragment extends Fragment {
         sessionGeneration = Session.generation();
         ++requestGeneration;
         loadingData = false;
-        videos.clear();
-        list.getAdapter().notifyDataSetChanged();
+        clearVideos();
         loadingView.setVisibility(View.GONE);
         refresh.setRefreshing(false);
         stateView.setVisibility(View.GONE);
         if (Session.isAuthorized(requireContext())) reload();
+    }
+
+    private void clearVideos() {
+        int oldCount = videos.size();
+        videos.clear();
+        if (oldCount > 0) list.getAdapter().notifyItemRangeRemoved(0, oldCount);
     }
 
     private final class Adapter extends RecyclerView.Adapter<Adapter.Holder> {

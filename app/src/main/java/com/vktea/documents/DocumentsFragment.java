@@ -142,7 +142,29 @@ public class DocumentsFragment extends Fragment {
         private List<DocumentItem> items = Collections.emptyList();
         private final Click click;
         DocumentsAdapter(Click click) { this.click = click; }
-        void replace(List<DocumentItem> values) { if (items != values) { items = values; notifyDataSetChanged(); } }
+        void replace(List<DocumentItem> values) {
+            if (items == values) return;
+            List<DocumentItem> previous = items;
+            if (previous.size() + values.size() > 1500) {
+                items = Collections.emptyList();
+                if (!previous.isEmpty()) notifyItemRangeRemoved(0, previous.size());
+                items = values;
+                if (!items.isEmpty()) notifyItemRangeInserted(0, items.size());
+                return;
+            }
+            androidx.recyclerview.widget.DiffUtil.DiffResult diff = androidx.recyclerview.widget.DiffUtil.calculateDiff(
+                    new androidx.recyclerview.widget.DiffUtil.Callback() {
+                        @Override public int getOldListSize() { return previous.size(); }
+                        @Override public int getNewListSize() { return values.size(); }
+                        @Override public boolean areItemsTheSame(int oldPos, int newPos) {
+                            DocumentItem a = previous.get(oldPos), b = values.get(newPos);
+                            return a.id == b.id && a.ownerId == b.ownerId;
+                        }
+                        @Override public boolean areContentsTheSame(int oldPos, int newPos) { return false; }
+                    }, false);
+            items = values;
+            diff.dispatchUpdatesTo(this);
+        }
         @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             return new Holder(LayoutInflater.from(parent.getContext()).inflate(R.layout.item_document, parent, false));
         }

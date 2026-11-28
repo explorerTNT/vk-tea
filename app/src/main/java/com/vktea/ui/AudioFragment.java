@@ -134,7 +134,7 @@ public class AudioFragment extends Fragment {
             @Override public void onTrackClick(int index) { playLibrary(index, false); }
             @Override public void onTrackLongClick(View anchor, int index) {
                 if (index >= 0 && index < libraryItems.size()) {
-                    if (offlineMode) AudioUi.showCatalogActions(requireActivity(), anchor, libraryItems.get(index), AudioFragment.this::render);
+                    if (offlineMode) AudioUi.showCatalogActions(requireActivity(), anchor, libraryItems.get(index), weakRender(AudioFragment.this));
                     else showTrackActions(anchor, libraryState.items.get(index));
                 }
             }
@@ -405,6 +405,14 @@ public class AudioFragment extends Fragment {
         loading = null;
         loadMore = null;
         super.onDestroyView();
+    }
+
+    private static Runnable weakRender(AudioFragment fragment) {
+        java.lang.ref.WeakReference<AudioFragment> reference = new java.lang.ref.WeakReference<>(fragment);
+        return () -> {
+            AudioFragment current = reference.get();
+            if (current != null && current.isAdded() && current.getView() != null) current.render();
+        };
     }
 
     private void render() {

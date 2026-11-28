@@ -95,6 +95,18 @@ public class AuthWebViewActivity extends AppCompatActivity {
                 return shouldOverrideUrlLoading(view, request.getUrl().toString());
             }
 
+            @Override
+            public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                if (view.getParent() instanceof android.view.ViewGroup) {
+                    ((android.view.ViewGroup) view.getParent()).removeView(view);
+                }
+                view.destroy();
+                if (webView == view) webView = null;
+                Toast.makeText(AuthWebViewActivity.this, R.string.web_renderer_unavailable, Toast.LENGTH_LONG).show();
+                finish();
+                return true;
+            }
+
         });
 
         Uri data = getIntent().getData();

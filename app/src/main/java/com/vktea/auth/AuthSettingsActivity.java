@@ -8,7 +8,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
-import android.widget.Switch;
+import androidx.appcompat.widget.SwitchCompat;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -41,7 +41,7 @@ public class AuthSettingsActivity extends AppCompatActivity {
 
         findViewById(R.id.auth_settings_log).setOnClickListener(v -> showLog());
 
-        Switch proxySwitch = findViewById(R.id.proxy_enabled);
+        SwitchCompat proxySwitch = findViewById(R.id.proxy_enabled);
         EditText host = findViewById(R.id.proxy_host);
         EditText port = findViewById(R.id.proxy_port);
 

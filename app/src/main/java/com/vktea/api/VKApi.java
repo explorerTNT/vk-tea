@@ -33,7 +33,8 @@ public class VKApi {
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final okhttp3.OkHttpClient CLIENT = new okhttp3.OkHttpClient();
 
-    public static final String USER_AGENT = String.format(Locale.US,
+    public static String userAgent() {
+        return String.format(Locale.US,
             "VKAndroidApp/%s (Android %s; SDK %d; %s; %s %s; %s)",
             OFFICIAL_APP_VERSION,
             Build.VERSION.RELEASE,
@@ -42,6 +43,7 @@ public class VKApi {
             Build.MANUFACTURER,
             Build.MODEL,
             Locale.getDefault().getLanguage());
+    }
 
     public static void get(Context context, String method, String params, Callback callback) {
         get(context, method, params, callback, CLIENT);
@@ -85,7 +87,7 @@ public class VKApi {
                 }
                 okhttp3.Request request = new okhttp3.Request.Builder()
                         .url(url)
-                        .header("User-Agent", USER_AGENT)
+                        .header("User-Agent", userAgent())
                         .build();
                 if (snapshot.generation != Session.generation()) {
                     dispatch(snapshot.generation, callback, null, new SessionChangedException());

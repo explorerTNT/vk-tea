@@ -106,11 +106,12 @@ public class FaveFragment extends Fragment {
                             loadingData = false;
                             loadingView.setVisibility(View.GONE);
                             refresh.setRefreshing(false);
-                            if (nextOffset == 0) entries.clear();
+                            if (nextOffset == 0) clearEntries();
+                            int start = entries.size();
                             entries.addAll(page);
                             nextOffset += page.size();
                             hasMore = !page.isEmpty() && (total <= 0 || nextOffset < total);
-                            list.getAdapter().notifyDataSetChanged();
+                            if (!page.isEmpty()) list.getAdapter().notifyItemRangeInserted(start, page.size());
                             if (entries.isEmpty()) {
                                 stateText.setText(R.string.fave_empty);
                                 stateView.setVisibility(View.VISIBLE);
@@ -165,12 +166,17 @@ public class FaveFragment extends Fragment {
         sessionGeneration = Session.generation();
         ++requestGeneration;
         loadingData = false;
-        entries.clear();
-        list.getAdapter().notifyDataSetChanged();
+        clearEntries();
         loadingView.setVisibility(View.GONE);
         refresh.setRefreshing(false);
         stateView.setVisibility(View.GONE);
         if (Session.isAuthorized(requireContext())) reload();
+    }
+
+    private void clearEntries() {
+        int oldCount = entries.size();
+        entries.clear();
+        if (oldCount > 0) list.getAdapter().notifyItemRangeRemoved(0, oldCount);
     }
 
     private void open(FaveModels.FaveEntry entry) {

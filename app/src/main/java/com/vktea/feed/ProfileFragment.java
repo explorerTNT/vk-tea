@@ -265,9 +265,14 @@ public class ProfileFragment extends Fragment {
         }
 
         void setWall(List<Post> posts) {
+            int previous = wall.size();
+            int start = profile == null ? 0 : 1;
             wall.clear();
             wall.addAll(posts);
-            notifyDataSetChanged();
+            int common = Math.min(previous, wall.size());
+            if (common > 0) notifyItemRangeChanged(start, common);
+            if (previous > common) notifyItemRangeRemoved(start + common, previous - common);
+            if (wall.size() > common) notifyItemRangeInserted(start + common, wall.size() - common);
         }
 
         @NonNull
@@ -308,7 +313,7 @@ public class ProfileFragment extends Fragment {
                     int color = ContextCompat.getColor(h.likes.getContext(),
                             post.userLikes ? R.color.vk_blue : R.color.post_icons);
                     h.likes.setTextColor(color);
-                    h.likes.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(color));
+                    androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(h.likes, android.content.res.ColorStateList.valueOf(color));
                     h.likes.setOnClickListener(v -> {
                         String method = post.userLikes ? "likes.delete" : "likes.add";
                         post.userLikes = !post.userLikes;
@@ -378,7 +383,7 @@ public class ProfileFragment extends Fragment {
             h.buttons.setVisibility(View.VISIBLE);
             h.messageBtn.setVisibility(View.VISIBLE);
             h.friendBtn.setVisibility(View.VISIBLE);
-            h.name.setText(profile.optString("first_name") + " " + profile.optString("last_name"));
+            h.name.setText(getString(R.string.profile_full_name, profile.optString("first_name"), profile.optString("last_name")));
             String avatarUrl = profile.optString("photo_max_orig",
                     profile.optString("photo_200", ""));
             if (!avatarUrl.isEmpty()) {

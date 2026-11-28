@@ -69,7 +69,7 @@ final class VoiceLinkResolver {
         FormBody.Builder form = new FormBody.Builder();
         for (Map.Entry<String, String> field : fields.entrySet()) form.add(field.getKey(), field.getValue());
         Request request = new Request.Builder().url("https://api.vk.com/method/docs.getById")
-                .header("User-Agent", VKApi.USER_AGENT).post(form.build()).build();
+                .header("User-Agent", VKApi.userAgent()).post(form.build()).build();
         Call call = client.newCall(request);
         call.enqueue(new Callback() {
             @Override public void onFailure(Call ignored, java.io.IOException error) {

@@ -11,6 +11,7 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
@@ -93,9 +94,32 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
     }
 
     public void replaceAll(List<ChatMessage> rows) {
+        List<ChatMessage> before = new ArrayList<>(messages);
+        List<ChatMessage> after = rows == null ? new ArrayList<>() : new ArrayList<>(rows);
+        if (before.size() + after.size() > 1500) {
+            messages.clear();
+            if (!before.isEmpty()) notifyItemRangeRemoved(0, before.size());
+            messages.addAll(after);
+            if (!after.isEmpty()) notifyItemRangeInserted(0, after.size());
+            return;
+        }
+        DiffUtil.DiffResult changes = DiffUtil.calculateDiff(new DiffUtil.Callback() {
+            @Override public int getOldListSize() { return before.size(); }
+            @Override public int getNewListSize() { return after.size(); }
+            @Override public boolean areItemsTheSame(int oldPosition, int newPosition) {
+                ChatMessage old = before.get(oldPosition);
+                ChatMessage updated = after.get(newPosition);
+                return old.id != 0 && old.id == updated.id && old.out == updated.out;
+            }
+            @Override public boolean areContentsTheSame(int oldPosition, int newPosition) {
+                // The row also depends on its neighbours, read cursor and attachment state.
+                // Rebind matched rows while retaining their identity and scroll position.
+                return false;
+            }
+        }, false);
         messages.clear();
-        if (rows != null) messages.addAll(rows);
-        notifyDataSetChanged();
+        messages.addAll(after);
+        changes.dispatchUpdatesTo(this);
     }
 
     public void add(ChatMessage message) {
@@ -127,19 +151,19 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
     public void setSelectionMode(boolean active) {
         if (selectionMode == active) return;
         selectionMode = active;
-        notifyDataSetChanged();
+        notifyItemRangeChanged(0, getItemCount());
     }
 
     public void setSelectedIds(@Nullable Set<Long> ids) {
         selectedIds = ids;
-        notifyDataSetChanged();
+        notifyItemRangeChanged(0, getItemCount());
     }
 
     /** Coffee/официальный клиент: исходящее прочитано, когда id <= conversation.out_read. */
     public void setReadCursor(long outRead) {
         if (readCursor == outRead) return;
         readCursor = outRead;
-        notifyDataSetChanged();
+        notifyItemRangeChanged(0, getItemCount());
     }
 
     @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
@@ -249,7 +273,7 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
     }
 
     private android.graphics.drawable.Drawable statusDrawable(Holder holder, int res) {
-        android.graphics.drawable.Drawable drawable = holder.time.getContext().getDrawable(res);
+        android.graphics.drawable.Drawable drawable = androidx.appcompat.content.res.AppCompatResources.getDrawable(holder.time.getContext(), res);
         if (drawable == null) return null;
         drawable = drawable.mutate();
         drawable.setColorFilter(new android.graphics.PorterDuffColorFilter(

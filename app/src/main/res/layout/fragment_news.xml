@@ -26,8 +26,8 @@
             android:layout_height="wrap_content"
             android:background="@color/bg_card"
             android:clipToPadding="false"
-            android:paddingLeft="8dp"
-            android:paddingRight="8dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
             android:visibility="gone" />
 
         <include layout="@layout/view_news_panel" />

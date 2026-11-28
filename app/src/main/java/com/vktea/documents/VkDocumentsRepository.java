@@ -89,7 +89,7 @@ final class VkDocumentsRepository implements DocumentsRepository {
         for (Map.Entry<String, String> item : params.entrySet()) form.add(item.getKey(), item.getValue());
         okhttp3.Request request = new okhttp3.Request.Builder()
                 .url(endpoint.newBuilder().addPathSegments("method/" + method).build())
-                .header("User-Agent", VKApi.USER_AGENT).post(form.build()).build();
+                .header("User-Agent", VKApi.userAgent()).post(form.build()).build();
         Call call = client.newCall(request); load.call = call;
         if (!load.active()) { call.cancel(); return load; }
         call.enqueue(new okhttp3.Callback() {

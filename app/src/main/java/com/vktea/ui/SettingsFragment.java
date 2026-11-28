@@ -43,7 +43,8 @@ public class SettingsFragment extends Fragment {
                 try {
                     org.json.JSONObject u = response.getJSONArray("response").getJSONObject(0);
                     requireActivity().runOnUiThread(() -> {
-                        name.setText(u.optString("first_name") + " " + u.optString("last_name"));
+                        name.setText(getString(R.string.settings_profile_full_name,
+                                u.optString("first_name"), u.optString("last_name")));
                         status.setText(u.optString("status", "в сети"));
                         String url = u.optString("photo_100", "");
                         if (!url.isEmpty()) {
@@ -73,8 +74,12 @@ public class SettingsFragment extends Fragment {
                         .setNegativeButton(android.R.string.cancel, null)
                         .show());
 
-        android.widget.Switch darkSwitch = view.findViewById(R.id.settings_dark_theme_switch);
+        androidx.appcompat.widget.SwitchCompat darkSwitch = view.findViewById(R.id.settings_dark_theme_switch);
         android.content.SharedPreferences prefs = requireContext().getSharedPreferences("settings", Context.MODE_PRIVATE);
+        androidx.appcompat.widget.SwitchCompat hideRead = view.findViewById(R.id.settings_hide_read_receipts);
+        hideRead.setChecked(com.vktea.msg.ChatPrivacyPreferences.hideReadReceipts(requireContext()));
+        hideRead.setOnCheckedChangeListener((button, checked) ->
+                com.vktea.msg.ChatPrivacyPreferences.setHideReadReceipts(button.getContext(), checked));
         darkSwitch.setChecked(prefs.getBoolean("dark_theme", false));
         darkSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             prefs.edit().putBoolean("dark_theme", isChecked).apply();
@@ -98,7 +103,7 @@ public class SettingsFragment extends Fragment {
         });
 
         TextView version = view.findViewById(R.id.settings_version);
-        version.setText(getString(R.string.settings_version) + " " + BuildConfig.VERSION_NAME
-                + " (" + BuildConfig.VERSION_CODE + ")");
+        version.setText(getString(R.string.settings_version_details, getString(R.string.settings_version),
+                BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE));
     }
 }

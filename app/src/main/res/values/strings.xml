@@ -1,6 +1,4 @@
 <resources>
-    <string name="status_wip">Проект в ранней разработке. Чай заваривается…</string>
-    <string name="credits_original">Идейный наследник клиента VK Coffee\nот OPERATOR_555 (Reversing Solutions)</string>
 
     <string name="section_news">Новости</string>
     <string name="section_feedback">Ответы</string>
@@ -21,16 +19,13 @@
     <string name="menu_user_name">VK Tea</string>
     <string name="menu_user_status">Завариваем чай…</string>
 
-    <string name="auth_vk_id_hint">Вход через VK ID —\nсовременная и безопасная авторизация</string>
     <string name="log_in">Войти</string>
-    <string name="register">Регистрация</string>
     <string name="forgot_pass_button">Забыли пароль?</string>
     <string name="auth_failed">Не удалось войти. Попробуйте ещё раз.</string>
     <string name="mail_or_login">Телефон или e-mail</string>
     <string name="password">Пароль</string>
     <string name="captcha_title">Введите код с картинки</string>
     <string name="ok">ОК</string>
-    <string name="log_in_vk_id">Войти через VK ID</string>
     <string name="log_in_token">Войти по токену</string>
     <string name="token_title">Резервный вход</string>
     <string name="token_hint">Вставьте access token (например, из Kate Token или настроек VK Coffee)</string>
@@ -44,17 +39,12 @@
     <string name="settings_account">Аккаунт</string>
     <string name="settings_logout">Выйти из аккаунта</string>
     <string name="settings_logout_confirm">Точно выйти?</string>
-    <string name="message_hint">Написать сообщение…</string>
     <string name="send_failed">Не отправилось</string>
     <string name="profile_title">Профиль</string>
     <string name="panel_story">История</string>
     <string name="panel_post">Запись</string>
-    <string name="comments_title">Комментарии</string>
     <string name="post_title">Запись</string>
     <string name="comment_hint">Написать комментарий…</string>
-    <string name="repost_done">Репост добавлен</string>
-    <string name="repost_failed">Не удалось сделать репост</string>
-    <string name="repost_photo_unsupported">Репост фото пока не поддерживается</string>
     <string name="menu_copy_link">Копировать ссылку</string>
     <string name="menu_show_original">Показать исходную запись</string>
     <string name="menu_hide_from_feed">Скрыть новости сообщества</string>
@@ -80,7 +70,6 @@
     <string name="audio_unavailable">Аудио недоступно в этой записи</string>
     <string name="offline_mode">Офлайн-режим: показана сохранённая лента</string>
     <string name="new_posts_fmt">↑ %1$d новых записей</string>
-    <string name="stories_title">Истории</string>
     <string name="message">Написать</string>
     <string name="add_friend">Добавить в друзья</string>
     <string name="is_friend">У вас в друзьях</string>
@@ -106,18 +95,13 @@
     <string name="proxy_note">Прокси применяется к запросам входа и API. Используйте при блокировках провайдера.</string>
     <string name="sort_interesting">Сначала интересные</string>
     <string name="sort_recent">Сначала свежие</string>
-    <string name="settings_section">Настройки</string>
-    <string name="settings_theme">Тема оформления</string>
     <string name="settings_dark_theme">Тёмная тема</string>
-    <string name="settings_notifications">Уведомления</string>
-    <string name="settings_cache">Кеш</string>
     <string name="settings_clear_cache">Очистить кеш изображений</string>
     <string name="settings_about">О приложении</string>
     <string name="settings_version">Версия</string>
     <string name="cache_cleared">Кеш очищен</string>
     <string name="settings_appearance">Оформление</string>
     <string name="settings_storage">Хранилище</string>
-    <string name="vk_id_not_configured">VK ID не настроен: добавьте id приложения в local.properties (vk.clientId)</string>
     <string name="update_available">Доступно обновление</string>
     <string name="update_version_line">Версия %1$s уже вышла. Обновить сейчас или напомнить позже?</string>
     <string name="update_now">Обновить</string>

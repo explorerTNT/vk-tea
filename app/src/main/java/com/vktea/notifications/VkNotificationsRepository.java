@@ -87,7 +87,7 @@ final class VkNotificationsRepository implements NotificationsRepository {
                     .addQueryParameter("v", "5.82");
             HttpUrl unsigned = builder.build();
             if (!snapshot.secret.isEmpty()) builder.addQueryParameter("sig", sortedSignature(unsigned, snapshot.secret));
-            call = client.newCall(new okhttp3.Request.Builder().url(builder.build()).header("User-Agent", VKApi.USER_AGENT).get().build());
+            call = client.newCall(new okhttp3.Request.Builder().url(builder.build()).header("User-Agent", VKApi.userAgent()).get().build());
             if (!active()) { call.cancel(); return; }
             call.enqueue(new okhttp3.Callback() {
                 @Override public void onFailure(Call failed, IOException ignored) { deliver(null, new NotificationsError(NotificationsError.Kind.NETWORK)); }

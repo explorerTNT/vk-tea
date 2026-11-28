@@ -196,7 +196,7 @@ final class MessageForwarder implements AutoCloseable {
             if (post) form.add(entry.getKey(), entry.getValue());
             else url.addQueryParameter(entry.getKey(), entry.getValue());
         }
-        okhttp3.Request.Builder request = new okhttp3.Request.Builder().url(url.build()).header("User-Agent", VKApi.USER_AGENT);
+        okhttp3.Request.Builder request = new okhttp3.Request.Builder().url(url.build()).header("User-Agent", VKApi.userAgent());
         if (post) request.post(form.build());
         Call call = client.newCall(request.build());
         active = call;

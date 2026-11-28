@@ -46,7 +46,7 @@ final class VkAudioMediaSourceFactory implements MediaSource.Factory {
 
     VkAudioMediaSourceFactory(Context context, VkAudioRepository repository, BooleanSupplier authorized) {
         this(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(context,
-                new DefaultHttpDataSource.Factory().setUserAgent(VKApi.USER_AGENT)
+                new DefaultHttpDataSource.Factory().setUserAgent(VKApi.userAgent())
                         .setConnectTimeoutMs(15_000).setReadTimeoutMs(20_000)
                         .setAllowCrossProtocolRedirects(false))), repository, authorized,
                 context.getApplicationContext(), id -> AudioSources.apiId(context.getApplicationContext(), id));

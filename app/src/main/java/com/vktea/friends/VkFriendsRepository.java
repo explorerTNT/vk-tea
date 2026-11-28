@@ -103,7 +103,7 @@ final class VkFriendsRepository implements FriendsRepository {
             HttpUrl.Builder url = endpoint.newBuilder().addPathSegments("method/friends.get");
             for (Map.Entry<String, String> field : params.entrySet()) url.addQueryParameter(field.getKey(), field.getValue());
             if (!snapshot.secret.isEmpty()) url.addQueryParameter("sig", signature(params, snapshot.secret));
-            call = client.newCall(new okhttp3.Request.Builder().url(url.build()).header("User-Agent", VKApi.USER_AGENT).get().build());
+            call = client.newCall(new okhttp3.Request.Builder().url(url.build()).header("User-Agent", VKApi.userAgent()).get().build());
             if (!active()) { call.cancel(); return; }
             call.enqueue(new okhttp3.Callback() {
                 @Override public void onFailure(Call failed, IOException ignored) { deliver(null, new FriendsError(FriendsError.Kind.NETWORK)); }

@@ -70,7 +70,7 @@ public class ShareActivity extends AppCompatActivity {
         moreVisible = state != null && state.getBoolean("share_more", false);
         expandedForInput = state != null && state.getBoolean("share_expanded", false);
         sheet = new BottomSheetDialog(this, R.style.Theme_VKTea_PhotoShare);
-        content = getLayoutInflater().inflate(R.layout.activity_share, null, false);
+        content = getLayoutInflater().inflate(R.layout.activity_share, new android.widget.FrameLayout(this), false);
         sheet.setContentView(content);
         destinations = content.findViewById(R.id.share_destinations);
         morePanel = content.findViewById(R.id.share_more_panel);

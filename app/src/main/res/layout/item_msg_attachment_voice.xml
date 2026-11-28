@@ -24,7 +24,7 @@
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:textColor="#384A5C"
+            android:textColor="@color/chat_attachment_title"
             android:textSize="14sp" />
         <SeekBar
             android:id="@+id/chat_voice_progress"

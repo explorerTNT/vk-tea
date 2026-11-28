@@ -220,9 +220,11 @@ public class PostActivity extends AppCompatActivity {
                             }
 
                             runOnUiThread(() -> {
+                                int previousCount = adapter == null ? 0 : adapter.getItemCount();
                                 post = loaded;
                                 if (adapter != null) {
-                                    adapter.notifyDataSetChanged();
+                                    if (previousCount == 0) adapter.notifyItemRangeInserted(0, adapter.getItemCount());
+                                    else adapter.notifyItemChanged(0);
                                 }
                                 loadComments();
                             });
@@ -375,9 +377,14 @@ public class PostActivity extends AppCompatActivity {
         private final List<Comment> comments = new ArrayList<>();
 
         void setComments(List<Comment> newComments) {
+            int previous = comments.size();
             comments.clear();
             comments.addAll(newComments);
-            notifyDataSetChanged();
+            if (post == null) return;
+            int common = Math.min(previous, comments.size());
+            if (common > 0) notifyItemRangeChanged(1, common);
+            if (previous > common) notifyItemRangeRemoved(1 + common, previous - common);
+            if (comments.size() > common) notifyItemRangeInserted(1 + common, comments.size() - common);
         }
 
         @NonNull
@@ -407,13 +414,13 @@ public class PostActivity extends AppCompatActivity {
                 int color = ContextCompat.getColor(ch.likes.getContext(),
                         c.liked ? R.color.vk_blue : R.color.post_icons);
                 ch.likes.setTextColor(color);
-                ch.likes.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(color));
+                androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(ch.likes, android.content.res.ColorStateList.valueOf(color));
                 ch.likes.setOnClickListener(v -> toggleCommentLike(c, ch));
                 ch.itemView.setOnClickListener(v -> {
                     replyToComment = c.id;
                     replyToName = c.author;
                     EditText input = findViewById(R.id.post_input);
-                    input.setText(c.author.split(" ")[0] + ", " + input.getText().toString());
+                    input.setText(getString(R.string.post_reply_mention, c.author.split(" ")[0], input.getText().toString()));
                     input.requestFocus();
                 });
                 if (!c.avatar.isEmpty()) {
@@ -500,7 +507,7 @@ public class PostActivity extends AppCompatActivity {
             int color = ContextCompat.getColor(PostActivity.this,
                     post.userLikes ? R.color.vk_blue : R.color.post_icons);
             holder.likes.setTextColor(color);
-            holder.likes.setCompoundDrawableTintList(android.content.res.ColorStateList.valueOf(color));
+            androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(holder.likes, android.content.res.ColorStateList.valueOf(color));
             holder.likes.setText(post.likes > 0 ? FeedAdapter.formatCount(post.likes) : "");
             holder.likes.setOnClickListener(v -> {
                 String typeStr = post.likeType == Post.TYPE_PHOTO ? "photo" : "post";

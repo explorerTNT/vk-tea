@@ -404,7 +404,7 @@ final class DefaultVkAudioRepository implements VkAudioRepository {
         if (!current.secret.isEmpty()) url.addQueryParameter("sig", signature(method, query, current.secret));
         // Reuse only the existing client identity, never VKApi's request or logging path.
         okhttp3.Request.Builder requestBuilder = new okhttp3.Request.Builder().url(url.build())
-                .header("User-Agent", VKApi.USER_AGENT);
+                .header("User-Agent", VKApi.userAgent());
         boolean mutation = method.equals("audio.add") || method.equals("audio.delete")
                 || method.equals("audio.createPlaylist") || method.equals("audio.addToPlaylist")
                 || method.equals("audio.removeFromPlaylist") || method.equals("audio.deletePlaylist")

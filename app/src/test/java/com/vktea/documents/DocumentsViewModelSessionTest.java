@@ -41,6 +41,18 @@ public class DocumentsViewModelSessionTest {
     private DocumentsViewModel.State state() { return model.state().getValue(); }
     private static DocumentItem item(long id) { return new DocumentItem(id, 101, "Synthetic", "pdf", 5, "https://vk.com/doc"); }
 
+    @Test public void wrappedActivityContextUsesApplicationForSession() {
+        Context wrapper = new android.content.ContextWrapper(context);
+        FakeRepository other = new FakeRepository();
+        DocumentsViewModel wrapped = new DocumentsViewModel(other, wrapper);
+        try {
+            wrapped.ensureLoaded();
+            assertEquals(1, other.callbacks.size());
+        } finally {
+            wrapped.onCleared();
+        }
+    }
+
     @Test public void accountChangeClearsRowsSearchAndOffsetAndLoadsNewAccount() {
         model.setQuery("private search"); shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(350));
         repository.callbacks.get(0).success(new DocumentsRepository.Page(Collections.singletonList(item(1)), 2, 1));

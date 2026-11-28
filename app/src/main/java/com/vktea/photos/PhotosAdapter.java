@@ -37,24 +37,67 @@ final class PhotosAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
     }
 
     void clear(boolean showAlbums) {
+        int oldCount = getItemCount();
         photos.clear();
         albums.clear();
         albumMode = showAlbums;
-        notifyDataSetChanged();
+        if (oldCount > 0) notifyItemRangeRemoved(0, oldCount);
     }
 
     void showPhotos(List<PhotosModels.PhotoEntry> rows, boolean append) {
-        albumMode = false;
-        if (!append) photos.clear();
-        photos.addAll(rows);
-        notifyDataSetChanged();
+        if (albumMode) clear(false);
+        if (append) {
+            int start = photos.size();
+            photos.addAll(rows);
+            if (!rows.isEmpty()) notifyItemRangeInserted(start, rows.size());
+            return;
+        }
+        List<PhotosModels.PhotoEntry> previous = new ArrayList<>(photos);
+        List<PhotosModels.PhotoEntry> next = new ArrayList<>(rows);
+        if (previous.size() + next.size() > 1500) {
+            clear(false);
+            photos.addAll(next);
+            if (!next.isEmpty()) notifyItemRangeInserted(0, next.size());
+            return;
+        }
+        androidx.recyclerview.widget.DiffUtil.DiffResult diff = androidx.recyclerview.widget.DiffUtil.calculateDiff(
+                new androidx.recyclerview.widget.DiffUtil.Callback() {
+                    @Override public int getOldListSize() { return previous.size(); }
+                    @Override public int getNewListSize() { return next.size(); }
+                    @Override public boolean areItemsTheSame(int oldPos, int newPos) {
+                        PhotosModels.PhotoEntry a = previous.get(oldPos), b = next.get(newPos);
+                        return a.meta.hasIdentity() && b.meta.hasIdentity()
+                                && a.meta.id == b.meta.id && a.meta.ownerId == b.meta.ownerId;
+                    }
+                    @Override public boolean areContentsTheSame(int oldPos, int newPos) { return false; }
+                }, false);
+        photos.clear();
+        photos.addAll(next);
+        diff.dispatchUpdatesTo(this);
     }
 
     void showAlbums(List<PhotosModels.AlbumEntry> rows) {
-        albumMode = true;
+        if (!albumMode) clear(true);
+        List<PhotosModels.AlbumEntry> previous = new ArrayList<>(albums);
+        List<PhotosModels.AlbumEntry> next = new ArrayList<>(rows);
+        if (previous.size() + next.size() > 1500) {
+            clear(true);
+            albums.addAll(next);
+            if (!next.isEmpty()) notifyItemRangeInserted(0, next.size());
+            return;
+        }
+        androidx.recyclerview.widget.DiffUtil.DiffResult diff = androidx.recyclerview.widget.DiffUtil.calculateDiff(
+                new androidx.recyclerview.widget.DiffUtil.Callback() {
+                    @Override public int getOldListSize() { return previous.size(); }
+                    @Override public int getNewListSize() { return next.size(); }
+                    @Override public boolean areItemsTheSame(int oldPos, int newPos) {
+                        return previous.get(oldPos).id != 0 && previous.get(oldPos).id == next.get(newPos).id;
+                    }
+                    @Override public boolean areContentsTheSame(int oldPos, int newPos) { return false; }
+                }, false);
         albums.clear();
-        albums.addAll(rows);
-        notifyDataSetChanged();
+        albums.addAll(next);
+        diff.dispatchUpdatesTo(this);
     }
 
     List<PhotosModels.PhotoEntry> currentPhotos() { return new ArrayList<>(photos); }

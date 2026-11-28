@@ -1,0 +1,12 @@
+<resources>
+    <string name="card_poll_option">%1$s</string>
+    <string name="card_poll_option_rate">%1$s  %2$d%%</string>
+    <string name="card_poll_votes">%1$d %2$s</string>
+    <string name="card_poll_votes_anonymous">%1$d %2$s · %3$s</string>
+    <string name="card_audio_subtitle_duration">%1$s · %2$d:%3$02d</string>
+    <string name="card_attachment_title">📎 %1$s: %2$s</string>
+    <string name="card_attachment_title_subtitle">📎 %1$s: %2$s (%3$s)</string>
+    <string name="card_album_title">🖼 %1$s</string>
+    <string name="post_reply_mention">%1$s, %2$s</string>
+    <string name="profile_full_name">%1$s %2$s</string>
+</resources>

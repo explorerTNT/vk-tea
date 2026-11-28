@@ -224,7 +224,7 @@ final class VkPhotoShareRepository implements PhotoShareRepository {
         for (Map.Entry<String, String> param : params.entrySet()) {
             if (post) form.add(param.getKey(), param.getValue()); else url.addQueryParameter(param.getKey(), param.getValue());
         }
-        okhttp3.Request.Builder request = new okhttp3.Request.Builder().url(url.build()).header("User-Agent", VKApi.USER_AGENT);
+        okhttp3.Request.Builder request = new okhttp3.Request.Builder().url(url.build()).header("User-Agent", VKApi.userAgent());
         if (post) request.post(form.build()); else request.get();
         operation.call = client.newCall(request.build());
         if (closed || operation.canceled) { operation.cancel(); return operation; }

@@ -35,7 +35,7 @@ public final class DocumentsViewModel extends ViewModel {
         }
     }
     private final DocumentsRepository repository;
-    private final Context sessionContext;
+    private final android.app.Application sessionContext;
     private final MutableLiveData<State> state = new MutableLiveData<>();
     private final Handler main = new Handler(Looper.getMainLooper());
     private boolean searchScheduled;
@@ -54,7 +54,7 @@ public final class DocumentsViewModel extends ViewModel {
     public DocumentsViewModel(DocumentsRepository repository) { this(repository, null); }
     DocumentsViewModel(DocumentsRepository repository, Context context) {
         this.repository = repository;
-        this.sessionContext = context == null ? null : context.getApplicationContext();
+        this.sessionContext = context == null ? null : (android.app.Application) context.getApplicationContext();
         if (sessionContext != null) {
             Session.Snapshot snapshot = Session.snapshot(sessionContext);
             accountGeneration = snapshot.generation;

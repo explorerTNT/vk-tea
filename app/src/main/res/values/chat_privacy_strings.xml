@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_chat_privacy">Сообщения</string>
+    <string name="settings_hide_read_receipts">Не отмечать сообщения прочитанными</string>
+    <string name="settings_hide_read_receipts_details">При включении VK Tea не отправляет подтверждения прочтения. VK и другие приложения могут изменить статус независимо.</string>
+    <string name="settings_typing_notice">VK Tea сейчас не отправляет статус набора сообщения.</string>
+    <string name="settings_profile_full_name">%1$s %2$s</string>
+    <string name="settings_version_details">%1$s %2$s (%3$d)</string>
+</resources>

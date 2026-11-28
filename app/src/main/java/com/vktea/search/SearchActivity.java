@@ -104,8 +104,7 @@ public class SearchActivity extends AppCompatActivity {
                     showEmpty(R.string.search_empty_query);
                     return;
                 }
-                results.clear();
-                list.getAdapter().notifyDataSetChanged();
+                clearResults();
                 state.setVisibility(View.GONE);
                 loading.setVisibility(View.GONE);
                 if (started) debounce.postDelayed(() -> search(query), 400);
@@ -150,8 +149,7 @@ public class SearchActivity extends AppCompatActivity {
     }
 
     private void showEmpty(int res) {
-        results.clear();
-        list.getAdapter().notifyDataSetChanged();
+        clearResults();
         state.setText(res);
         state.setVisibility(View.VISIBLE);
         loading.setVisibility(View.GONE);
@@ -187,8 +185,7 @@ public class SearchActivity extends AppCompatActivity {
                     + "&count=30&fields=photo_100,members_count";
         }
         final boolean hints = requestTab == 0;
-        results.clear();
-        list.getAdapter().notifyDataSetChanged();
+        clearResults();
         loading.setVisibility(View.VISIBLE);
         state.setVisibility(View.GONE);
         VKApi.get(this, method, params, new VKApi.Callback() {
@@ -237,9 +234,9 @@ public class SearchActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (!isCurrent(generation, requestSession)) return;
                     loading.setVisibility(View.GONE);
-                    results.clear();
+                    clearResults();
                     results.addAll(parsed);
-                    list.getAdapter().notifyDataSetChanged();
+                    if (!results.isEmpty()) list.getAdapter().notifyItemRangeInserted(0, results.size());
                     if (results.isEmpty()) showEmpty(R.string.search_nothing);
                 });
             }
@@ -252,6 +249,12 @@ public class SearchActivity extends AppCompatActivity {
                 });
             }
         });
+    }
+
+    private void clearResults() {
+        int oldCount = results.size();
+        results.clear();
+        if (oldCount > 0) list.getAdapter().notifyItemRangeRemoved(0, oldCount);
     }
 
     private void open(Result result) {

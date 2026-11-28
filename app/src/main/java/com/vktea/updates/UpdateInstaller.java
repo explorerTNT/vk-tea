@@ -137,6 +137,7 @@ public class UpdateInstaller {
         }, "update-download").start();
     }
 
+    @androidx.annotation.RequiresApi(26)
     private static void requestInstallPermission(Activity activity) {
         try {
             Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,

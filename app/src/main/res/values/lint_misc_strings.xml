@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="audio_repeat_one_indicator" translatable="false">1</string>
+    <string name="web_renderer_unavailable">Не удалось открыть страницу. Попробуйте ещё раз.</string>
+</resources>

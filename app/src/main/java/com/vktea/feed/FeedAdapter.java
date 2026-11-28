@@ -358,7 +358,7 @@ public class FeedAdapter extends RecyclerView.Adapter<FeedAdapter.PostViewHolder
         int color = ContextCompat.getColor(view.getContext(),
                 post.userLikes ? R.color.vk_blue : R.color.post_icons);
         view.setTextColor(color);
-        view.setCompoundDrawableTintList(ColorStateList.valueOf(color));
+        androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(view, ColorStateList.valueOf(color));
     }
 
     private void toggleLike(Post post, int position, View view) {

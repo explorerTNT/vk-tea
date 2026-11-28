@@ -155,7 +155,7 @@ public final class MessageLongPoll {
                     .addQueryParameter("key", key).addQueryParameter("ts", ts)
                     .addQueryParameter("wait", "25").addQueryParameter("mode", "10")
                     .addQueryParameter("version", "3").build();
-            Call request = client.newCall(new Request.Builder().url(url).header("User-Agent", VKApi.USER_AGENT).build());
+            Call request = client.newCall(new Request.Builder().url(url).header("User-Agent", VKApi.userAgent()).build());
             request.enqueue(new Callback() {
                 @Override public void onFailure(Call ignored, IOException error) { callback.failure(); }
                 @Override public void onResponse(Call ignored, Response response) {

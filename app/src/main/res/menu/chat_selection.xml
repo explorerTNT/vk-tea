@@ -5,15 +5,15 @@
         android:id="@+id/selection_copy"
         android:icon="@drawable/ic_menu_copy"
         android:title="@string/chat_action_copy"
-        app:showAsAction="always" />
+        app:showAsAction="ifRoom" />
     <item
         android:id="@+id/selection_forward"
         android:icon="@drawable/ic_ab_forward"
         android:title="@string/chat_forward_action"
-        app:showAsAction="always" />
+        app:showAsAction="ifRoom" />
     <item
         android:id="@+id/selection_delete"
         android:icon="@drawable/ic_ab_delete"
         android:title="@string/chat_action_delete"
-        app:showAsAction="always" />
+        app:showAsAction="ifRoom" />
 </menu>

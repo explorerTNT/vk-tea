@@ -203,7 +203,7 @@ public final class ChatFileSender {
         FormBody.Builder form = new FormBody.Builder();
         for (Map.Entry<String, String> field : fields.entrySet()) form.add(field.getKey(), field.getValue());
         JSONObject root = executeRequest(op, new Request.Builder().url("https://api.vk.com/method/" + method)
-                .header("User-Agent", VKApi.USER_AGENT).post(form.build()).build());
+                .header("User-Agent", VKApi.userAgent()).post(form.build()).build());
         if (!root.has("response")) throw new IllegalStateException();
         return root;
     }
