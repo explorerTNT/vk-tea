@@ -30,6 +30,7 @@ public class VideoPlayerActivity extends AppCompatActivity {
     private long videoId;
     private ExoPlayer player;
     private PlayerView playerView;
+    private VideoScreenAwake screenAwake;
     private CircularProgressIndicator progress;
 
     @OptIn(markerClass = UnstableApi.class)
@@ -46,6 +47,7 @@ public class VideoPlayerActivity extends AppCompatActivity {
 
         player = new ExoPlayer.Builder(this).build();
         playerView.setPlayer(player);
+        screenAwake = new VideoScreenAwake(playerView, player);
         player.addListener(new androidx.media3.common.Player.Listener() {
             @Override
             public void onPlaybackStateChanged(int state) {
@@ -123,7 +125,14 @@ public class VideoPlayerActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        if (screenAwake != null) screenAwake.start();
+    }
+
+    @Override
     protected void onStop() {
+        if (screenAwake != null) screenAwake.stop();
         super.onStop();
         if (player != null) {
             player.pause();
@@ -132,6 +141,10 @@ public class VideoPlayerActivity extends AppCompatActivity {
 
     @Override
     protected void onDestroy() {
+        if (screenAwake != null) {
+            screenAwake.close();
+            screenAwake = null;
+        }
         super.onDestroy();
         if (player != null) {
             player.release();
