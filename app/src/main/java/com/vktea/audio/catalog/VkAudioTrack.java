@@ -23,9 +23,15 @@ public final class VkAudioTrack {
     public final String url;
     public final String accessKey;
     public final boolean available;
+    public final long lyricsId;
 
     public VkAudioTrack(long id, long ownerId, String artist, String title,
                         long durationSeconds, String url, String accessKey, boolean available) {
+        this(id, ownerId, artist, title, durationSeconds, url, accessKey, available, 0);
+    }
+
+    public VkAudioTrack(long id, long ownerId, String artist, String title,
+                        long durationSeconds, String url, String accessKey, boolean available, long lyricsId) {
         if (id <= 0 || ownerId == 0) throw new IllegalArgumentException("Invalid VK audio identity");
         this.id = id;
         this.ownerId = ownerId;
@@ -35,6 +41,7 @@ public final class VkAudioTrack {
         this.url = isSafeHttps(url) ? url : "";
         this.accessKey = accessKey != null && accessKey.matches("[A-Za-z0-9_-]{1,256}") ? accessKey : "";
         this.available = available;
+        this.lyricsId = Math.max(0, lyricsId);
     }
 
     public String mediaId() {
@@ -78,12 +85,12 @@ public final class VkAudioTrack {
         if (!(other instanceof VkAudioTrack)) return false;
         VkAudioTrack track = (VkAudioTrack) other;
         return id == track.id && ownerId == track.ownerId && durationSeconds == track.durationSeconds
-                && available == track.available && artist.equals(track.artist) && title.equals(track.title)
+                && available == track.available && lyricsId == track.lyricsId && artist.equals(track.artist) && title.equals(track.title)
                 && url.equals(track.url) && accessKey.equals(track.accessKey);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(id, ownerId, artist, title, durationSeconds, url, accessKey, available);
+        return Objects.hash(id, ownerId, artist, title, durationSeconds, url, accessKey, available, lyricsId);
     }
 }

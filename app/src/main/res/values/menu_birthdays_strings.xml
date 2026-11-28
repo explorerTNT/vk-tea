@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="menu_birthdays_today">Сегодня день рождения</string>
+    <string name="menu_birthdays_tomorrow">Завтра день рождения</string>
+    <string name="menu_birthdays_retry">Не удалось загрузить дни рождения. Повторить</string>
+    <string name="menu_birthday_profile">Открыть профиль: %1$s</string>
+</resources>

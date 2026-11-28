@@ -11,6 +11,10 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.ArrayAdapter;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -39,6 +43,7 @@ import com.vktea.audio.AudioUi;
 import com.vktea.audio.catalog.VkAudioError;
 import com.vktea.audio.catalog.VkAudioTrack;
 import com.vktea.audio.catalog.VkAudioPlaylist;
+import com.vktea.audio.catalog.VkAudioPlaylistPager;
 import com.vktea.audio.catalog.VkAudioRepository;
 import com.vktea.audio.catalog.VkAudioViewModel;
 
@@ -485,40 +490,106 @@ public class AudioFragment extends Fragment {
     }
 
     private void showPlaylists(@Nullable VkAudioTrack track) {
-        if (actionPending) return;
-        actionPending = true;
-        catalog.getPlaylists(new VkAudioRepository.Callback<List<VkAudioPlaylist>>() {
-            @Override public void onSuccess(List<VkAudioPlaylist> playlists) {
-                actionPending = false;
-                if (!isAdded() || getView() == null) return;
-                String[] titles = new String[playlists.size()];
-                for (int i = 0; i < playlists.size(); i++) titles[i] = playlists.get(i).title;
-                new AlertDialog.Builder(audioTheme()).setTitle(track == null ? R.string.audio_playlists : R.string.audio_add_playlist)
-                        .setItems(titles, (dialog, which) -> {
-                            VkAudioPlaylist selected = playlists.get(which);
-                            if (track != null) mutatePlaylist(selected, track, true);
-                            else {
-                                offlineMode = false;
-                                setSearchQuery("");
-                                catalog.showPlaylist(selected);
-                                list.scrollToPosition(0);
-                            }
-                        }).setPositiveButton(R.string.audio_create_playlist, (dialog, which) -> createPlaylist())
-                        .setNegativeButton(android.R.string.cancel, null).show();
-            }
-            @Override public void onError(VkAudioError error) { actionFailed(error); }
+        if (actionPending || !isAdded() || getView() == null || (playlistDialog != null && playlistDialog.isShowing())) return;
+        Context themed = audioTheme();
+        LinearLayout container = new LinearLayout(themed);
+        container.setOrientation(LinearLayout.VERTICAL);
+        int pad = Math.round(16 * getResources().getDisplayMetrics().density);
+        TextView stateText = new TextView(themed);
+        stateText.setPadding(pad, pad, pad, pad / 2);
+        stateText.setTextColor(ContextCompat.getColor(themed, R.color.almost_black));
+        container.addView(stateText);
+        ListView choices = new ListView(themed);
+        choices.setId(R.id.audio_playlists_choices);
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(themed, android.R.layout.simple_list_item_1, new ArrayList<>());
+        adapter.setNotifyOnChange(false);
+        choices.setAdapter(adapter);
+        int height = Math.min(Math.round(400 * getResources().getDisplayMetrics().density),
+                Math.round(getResources().getDisplayMetrics().heightPixels * 0.45f));
+        container.addView(choices, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height));
+        Button more = new Button(themed);
+        more.setId(R.id.audio_playlists_more_button);
+        container.addView(more, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        AlertDialog dialog = new AlertDialog.Builder(themed)
+                .setTitle(track == null ? R.string.audio_playlists : R.string.audio_add_playlist)
+                .setView(container)
+                .setPositiveButton(R.string.audio_create_playlist, null)
+                .setNegativeButton(android.R.string.cancel, null).create();
+        final long pickerGeneration = Session.generation();
+        VkAudioPlaylistPager pager = new VkAudioPlaylistPager(catalog::getPlaylistsPage, Session::generation, state -> {
+            int first = choices.getFirstVisiblePosition();
+            View firstChild = choices.getChildAt(0);
+            int top = firstChild == null ? 0 : firstChild.getTop();
+            adapter.clear();
+            for (VkAudioPlaylist row : state.items) adapter.add(row.title);
+            adapter.notifyDataSetChanged();
+            if (!state.items.isEmpty()) choices.setSelectionFromTop(Math.min(first, state.items.size() - 1), top);
+            int status = state.sessionChanged ? R.string.audio_playlists_session_changed
+                    : state.loading ? R.string.audio_list_loading
+                    : state.error != null ? errorMessage(state.error)
+                    : state.items.isEmpty() && !state.hasMore ? R.string.audio_playlists_empty : 0;
+            stateText.setVisibility(status == 0 ? View.GONE : View.VISIBLE);
+            if (status != 0) stateText.setText(status);
+            more.setVisibility(state.hasMore && !state.sessionChanged ? View.VISIBLE : View.GONE);
+            more.setEnabled(!state.loading);
+            more.setText(state.error == null ? R.string.audio_playlists_more : R.string.audio_playlists_retry);
+            if (dialog.getButton(AlertDialog.BUTTON_POSITIVE) != null)
+                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(!state.sessionChanged);
         });
+        Runnable sessionChanged = () -> {
+            if (!pager.isCurrentSession() || Session.generation() != pickerGeneration) pager.invalidateSession();
+        };
+        choices.setOnItemClickListener((parent, view, position, id) -> {
+            // Session.save/clear use this same lock; do not resolve the mutation's
+            // credentials in a different account after the selection check.
+            synchronized (Session.class) {
+                if (!pager.isCurrentSession() || Session.generation() != pickerGeneration) { pager.invalidateSession(); return; }
+                List<VkAudioPlaylist> rows = pager.state().items;
+                if (position < 0 || position >= rows.size()) return;
+                VkAudioPlaylist selected = rows.get(position);
+                dialog.dismiss();
+                if (track != null) mutatePlaylist(selected, track, true);
+                else {
+                    offlineMode = false;
+                    setSearchQuery("");
+                    catalog.showPlaylist(selected);
+                    list.scrollToPosition(0);
+                }
+            }
+        });
+        more.setOnClickListener(v -> pager.loadNext());
+        dialog.setOnDismissListener(ignored -> {
+            Session.removeChangeListener(sessionChanged);
+            pager.close();
+            if (playlistDialog == dialog) playlistDialog = null;
+        });
+        playlistDialog = dialog;
+        Session.addChangeListener(sessionChanged);
+        dialog.show();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+            if (!pager.isCurrentSession() || Session.generation() != pickerGeneration) { pager.invalidateSession(); return; }
+            dialog.dismiss();
+            createPlaylist(pickerGeneration);
+        });
+        if (Session.generation() != pickerGeneration) pager.invalidateSession(); else pager.loadNext();
     }
 
-    private void createPlaylist() {
+    private void createPlaylist(long pickerGeneration) {
         EditText input = new EditText(audioTheme());
         input.setSingleLine(true);
         new AlertDialog.Builder(audioTheme()).setTitle(R.string.audio_create_playlist).setView(input)
                 .setPositiveButton(R.string.audio_create_playlist, (dialog, which) -> {
                     String title = input.getText().toString().trim();
-                    if (title.isEmpty() || actionPending) return;
-                    actionPending = true;
-                    catalog.createPlaylist(title, mutationCallback(false));
+                    synchronized (Session.class) {
+                        if (Session.generation() != pickerGeneration) {
+                            android.widget.Toast.makeText(requireContext(), R.string.audio_playlists_session_changed,
+                                    android.widget.Toast.LENGTH_LONG).show();
+                            return;
+                        }
+                        if (title.isEmpty() || actionPending) return;
+                        actionPending = true;
+                        catalog.createPlaylist(title, mutationCallback(false));
+                    }
                 }).setNegativeButton(android.R.string.cancel, null).show();
     }
 

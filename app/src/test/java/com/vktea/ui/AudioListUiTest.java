@@ -14,7 +14,9 @@ import android.os.Looper;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.EditText;
+import android.widget.Button;
 import android.widget.FrameLayout;
+import android.widget.ListView;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
@@ -32,6 +34,7 @@ import com.vktea.audio.AudioPlaybackService;
 import com.vktea.audio.catalog.VkAudioError;
 import com.vktea.audio.catalog.VkAudioPage;
 import com.vktea.audio.catalog.VkAudioPlaylist;
+import com.vktea.audio.catalog.VkAudioPlaylistPage;
 import com.vktea.audio.catalog.VkAudioRepository;
 import com.vktea.audio.catalog.VkAudioTrack;
 import com.vktea.audio.catalog.VkAudioViewModel;
@@ -164,6 +167,71 @@ public class AudioListUiTest {
         assertNull(shadowOf(activity).getNextStartedActivity());
         int obsoleteImportId = activity.getResources().getIdentifier("audio_list_import", "id", activity.getPackageName());
         assertTrue(obsoleteImportId == 0 || root().findViewById(obsoleteImportId) == null);
+    }
+
+    @Test
+    public void playlistPickerLoadsNextPageForOpeningAndAddingTrack() throws Exception {
+        java.lang.reflect.Method show = AudioFragment.class.getDeclaredMethod("showPlaylists", VkAudioTrack.class);
+        show.setAccessible(true);
+        show.invoke(fragment, new Object[]{null});
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertEquals(Arrays.asList(0), repository.playlistOffsets);
+        repository.playlistCallbacks.get(0).onSuccess(new VkAudioPlaylistPage(101, 100,
+                Collections.singletonList(new VkAudioPlaylist(1, 7, "First", ""))));
+        Button more = dialog.findViewById(R.id.audio_playlists_more_button);
+        assertNotNull(more);
+        more.performClick();
+        assertEquals(Arrays.asList(0, 100), repository.playlistOffsets);
+        repository.playlistCallbacks.get(1).onSuccess(new VkAudioPlaylistPage(101, 1,
+                Collections.singletonList(new VkAudioPlaylist(1, 8, "Second", ""))));
+        ListView choices = dialog.findViewById(R.id.audio_playlists_choices);
+        assertEquals(2, choices.getCount());
+        choices.performItemClick(null, 1, 1);
+        assertEquals(8, model.getPlaylist().id);
+        shadowOf(Looper.getMainLooper()).idle();
+
+        VkAudioTrack track = track(3, "Synthetic", "Artist");
+        show.invoke(fragment, track);
+        dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        repository.playlistCallbacks.get(2).onSuccess(new VkAudioPlaylistPage(101, 100,
+                Collections.singletonList(new VkAudioPlaylist(1, 7, "First", ""))));
+        ((Button) dialog.findViewById(R.id.audio_playlists_more_button)).performClick();
+        repository.playlistCallbacks.get(3).onSuccess(new VkAudioPlaylistPage(101, 1,
+                Collections.singletonList(new VkAudioPlaylist(1, 8, "Second", ""))));
+        ((ListView) dialog.findViewById(R.id.audio_playlists_choices)).performItemClick(null, 1, 1);
+        assertEquals(1, repository.playlistChanges);
+        assertEquals(8, repository.changedPlaylist.id);
+        assertEquals(0, playback.replacements);
+    }
+
+    @Test
+    public void playlistPickerRejectsSelectionAfterAccountChanges() throws Exception {
+        java.lang.reflect.Method show = AudioFragment.class.getDeclaredMethod("showPlaylists", VkAudioTrack.class);
+        show.setAccessible(true);
+        show.invoke(fragment, track(3, "Synthetic", "Artist"));
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        repository.playlistCallbacks.get(0).onSuccess(new VkAudioPlaylistPage(1, 1,
+                Collections.singletonList(new VkAudioPlaylist(1, 7, "Old account playlist", ""))));
+        Session.save(RuntimeEnvironment.getApplication(), "another-synthetic-token", "2");
+        ((ListView) dialog.findViewById(R.id.audio_playlists_choices)).performItemClick(null, 0, 0);
+        assertEquals(0, repository.playlistChanges);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(0, ((ListView) dialog.findViewById(R.id.audio_playlists_choices)).getCount());
+    }
+
+    @Test
+    public void createPlaylistConfirmationRejectsChangedAccount() throws Exception {
+        java.lang.reflect.Method show = AudioFragment.class.getDeclaredMethod("showPlaylists", VkAudioTrack.class);
+        show.setAccessible(true);
+        show.invoke(fragment, new Object[]{null});
+        AlertDialog picker = (AlertDialog) ShadowDialog.getLatestDialog();
+        picker.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        AlertDialog create = (AlertDialog) ShadowDialog.getLatestDialog();
+        findInput(create.getWindow().getDecorView()).setText("Synthetic name");
+        Session.save(RuntimeEnvironment.getApplication(), "another-synthetic-token", "2");
+        create.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(0, repository.createdPlaylists);
     }
 
     @Test
@@ -517,8 +585,27 @@ public class AudioListUiTest {
 
     static class FakeRepository implements VkAudioRepository {
         final List<Call> calls = new ArrayList<>();
+        final List<Integer> playlistOffsets = new ArrayList<>();
+        final List<Callback<VkAudioPlaylistPage>> playlistCallbacks = new ArrayList<>();
+        int playlistChanges;
+        int createdPlaylists;
+        VkAudioPlaylist changedPlaylist;
         int mutations;
         Callback<Boolean> mutation;
+        @Override public Request getPlaylistsPage(int offset, int count, Callback<VkAudioPlaylistPage> callback) {
+            playlistOffsets.add(offset);
+            playlistCallbacks.add(callback);
+            return new Call(offset, null);
+        }
+        @Override public Request changePlaylist(VkAudioPlaylist playlist, VkAudioTrack track, boolean add, Callback<Boolean> callback) {
+            playlistChanges++;
+            changedPlaylist = playlist;
+            return new Call(0, null);
+        }
+        @Override public Request createPlaylist(String title, Callback<Boolean> callback) {
+            createdPlaylists++;
+            return new Call(0, null);
+        }
         @Override public Request getPlaylistAudio(VkAudioPlaylist playlist, int offset, int count, Callback<VkAudioPage> callback) {
             return getMyAudio(offset, count, callback);
         }

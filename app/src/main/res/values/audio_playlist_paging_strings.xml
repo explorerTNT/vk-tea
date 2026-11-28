@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="audio_playlists_choices" type="id" />
+    <item name="audio_playlists_more_button" type="id" />
+    <string name="audio_playlists_more">Загрузить ещё</string>
+    <string name="audio_playlists_retry">Повторить загрузку</string>
+    <string name="audio_playlists_empty">Плейлистов пока нет</string>
+    <string name="audio_playlists_session_changed">Аккаунт изменился. Откройте список заново.</string>
+</resources>

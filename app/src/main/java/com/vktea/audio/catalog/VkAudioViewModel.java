@@ -106,6 +106,10 @@ public final class VkAudioViewModel extends ViewModel {
         // VK ограничивает count <= 100 (error 100 при больших значениях)
         repository.getPlaylists(0, 100, callback);
     }
+    public VkAudioRepository.Request getPlaylistsPage(int offset, int count,
+            VkAudioRepository.Callback<VkAudioPlaylistPage> callback) {
+        return repository.getPlaylistsPage(offset, count, callback);
+    }
     public void createPlaylist(String title, VkAudioRepository.Callback<Boolean> callback) {
         repository.createPlaylist(title, callback);
     }

@@ -1,8 +1,14 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
-<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
-    android:layout_height="230dp">
+    android:layout_height="wrap_content"
+    android:orientation="vertical">
+
+    <RelativeLayout
+        android:id="@+id/menu_header_profile"
+        android:layout_width="match_parent"
+        android:layout_height="230dp">
 
     <ImageView
         android:id="@+id/menu_header_cover"
@@ -69,4 +75,47 @@
         android:scaleType="centerInside"
         android:src="@drawable/ic_menu_multi"
         app:tint="@color/bg_card" />
-</RelativeLayout>
+    </RelativeLayout>
+
+    <LinearLayout
+        android:id="@+id/menu_birthdays"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/menu_bg"
+        android:orientation="vertical"
+        android:paddingTop="8dp"
+        android:visibility="gone">
+        <TextView
+            android:id="@+id/menu_birthdays_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:textColor="@color/almost_black"
+            android:textSize="14sp" />
+        <HorizontalScrollView
+            android:id="@+id/menu_birthdays_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fillViewport="false"
+            android:scrollbars="none">
+            <LinearLayout
+                android:id="@+id/menu_birthdays_people"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+        <TextView
+            android:id="@+id/menu_birthdays_retry"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:gravity="center_vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:background="?attr/selectableItemBackground"
+            android:text="@string/menu_birthdays_retry"
+            android:textColor="@color/almost_black"
+            android:visibility="gone" />
+    </LinearLayout>
+</LinearLayout>

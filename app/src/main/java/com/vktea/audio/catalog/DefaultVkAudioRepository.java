@@ -134,6 +134,21 @@ final class DefaultVkAudioRepository implements VkAudioRepository {
     }
 
     @Override
+    public Request getLyrics(long lyricsId, Callback<String> callback) {
+        Credentials current = credentials.get();
+        if (lyricsId <= 0) return fail(callback, current, new VkAudioError(VkAudioError.Kind.INVALID_REQUEST));
+        LinkedHashMap<String, String> params = new LinkedHashMap<>();
+        params.put("lyrics_id", Long.toString(lyricsId));
+        return execute("audio.getLyrics", params, current, callback, response -> {
+            Object value = response.getJSONObject("response").opt("text");
+            if (!(value instanceof String)) throw new JSONException("Missing lyrics");
+            String text = (String) value;
+            if (text.length() > 100_000) throw new JSONException("Lyrics too long");
+            return text;
+        });
+    }
+
+    @Override
     public Request search(String query, int offset, int count, Callback<VkAudioPage> callback) {
         Credentials current = credentials.get();
         if (query == null || query.trim().isEmpty() || query.length() > 256 || !validPage(offset, count))
@@ -147,6 +162,14 @@ final class DefaultVkAudioRepository implements VkAudioRepository {
 
     @Override
     public Request getPlaylists(int offset, int count, Callback<List<VkAudioPlaylist>> callback) {
+        return getPlaylistsPage(offset, count, new Callback<VkAudioPlaylistPage>() {
+            @Override public void onSuccess(VkAudioPlaylistPage page) { callback.onSuccess(page.items); }
+            @Override public void onError(VkAudioError error) { callback.onError(error); }
+        });
+    }
+
+    @Override
+    public Request getPlaylistsPage(int offset, int count, Callback<VkAudioPlaylistPage> callback) {
         Credentials current = credentials.get();
         if (!validPage(offset, count) || !validOwner(current.userId))
             return fail(callback, current, new VkAudioError(validPage(offset, count) ? VkAudioError.Kind.AUTH_REQUIRED : VkAudioError.Kind.INVALID_REQUEST));
@@ -155,7 +178,8 @@ final class DefaultVkAudioRepository implements VkAudioRepository {
         params.put("offset", Integer.toString(offset));
         params.put("count", Integer.toString(count));
         return execute("audio.getPlaylists", params, current, callback, response -> {
-            JSONArray items = response.getJSONObject("response").getJSONArray("items");
+            JSONObject page = response.getJSONObject("response");
+            JSONArray items = page.getJSONArray("items");
             List<VkAudioPlaylist> playlists = new ArrayList<>();
             for (int i = 0; i < items.length(); i++) {
                 JSONObject row = items.optJSONObject(i);
@@ -169,7 +193,10 @@ final class DefaultVkAudioRepository implements VkAudioRepository {
                         optionalBoolean(permissions, "edit"), optionalBoolean(permissions, "delete"),
                         optionalBoolean(row, "no_discover")));
             }
-            return Collections.unmodifiableList(playlists);
+            Object total = page.opt("count");
+            int totalCount = total instanceof Number && ((Number) total).longValue() >= 0
+                    && ((Number) total).longValue() <= Integer.MAX_VALUE ? ((Number) total).intValue() : -1;
+            return new VkAudioPlaylistPage(totalCount, items.length(), playlists);
         });
     }
 
@@ -504,7 +531,8 @@ final class DefaultVkAudioRepository implements VkAudioRepository {
                     && !row.optBoolean("is_restricted", false)
                     && row.optBoolean("is_available", true);
             tracks.add(new VkAudioTrack(id, owner, row.optString("artist", ""), row.optString("title", ""),
-                    row.optLong("duration", 0), row.optString("url", ""), row.optString("access_key", ""), available));
+                    row.optLong("duration", 0), row.optString("url", ""), row.optString("access_key", ""),
+                    available, row.optLong("lyrics_id", 0)));
         }
         return tracks;
     }

@@ -35,7 +35,7 @@ final class VkFriendsRepository implements FriendsRepository {
     private static final long MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
     private static final long MAX_LOAD_MILLIS = 120_000;
     private static final int MAX_RAW_ITEMS = 100_000;
-    private static final String FIELDS = "photo_200,photo_100,photo_50,online,online_app,last_seen,status";
+    private static final String FIELDS = "photo_200,photo_100,photo_50,online,online_app,last_seen,status,bdate";
     interface Sessions { Snapshot get(); }
     static final class Snapshot {
         final String token, secret, user;

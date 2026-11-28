@@ -17,6 +17,7 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.Player;
 
 import com.vktea.R;
+import com.vktea.auth.Session;
 import com.vktea.ui.AudioPlayerActivity;
 
 import java.nio.charset.StandardCharsets;
@@ -197,13 +198,17 @@ public final class AudioUi {
 
     private static void showItemActions(Activity activity, View anchor, Player player, MediaItem selected,
                                         Runnable onChanged) {
+        long menuSessionGeneration = Session.generation();
         PopupMenu popup = new PopupMenu(new ContextThemeWrapper(activity, R.style.Theme_VKTea_AudioPlayer), anchor);
         popup.getMenu().add(0, 1, 0, R.string.audio_save).setCheckable(true)
                 .setChecked(isSaved(activity, selected)).setEnabled(canToggleSaved(selected));
         int offlineAction = canManageOffline(selected) ? offlineActionLabel(activity, selected) : R.string.audio_download;
         popup.getMenu().add(0, 2, 1, offlineAction)
                 .setEnabled(canManageOffline(selected) || canExport(selected));
-        popup.getMenu().add(0, 3, 2, R.string.audio_lyrics).setEnabled(false);
+        MediaItem current = player == null ? null : player.getCurrentMediaItem();
+        popup.getMenu().add(0, 3, 2, R.string.audio_lyrics)
+                .setEnabled(VkAudioIds.isVk(selected) && current != null
+                        && selected.mediaId.equals(current.mediaId));
         popup.getMenu().add(0, 4, 3, R.string.audio_similar).setEnabled(false);
         popup.getMenu().add(0, 5, 4, R.string.audio_copy_title);
         popup.getMenu().add(0, 6, 5, VkAudioIds.isVk(selected)
@@ -215,6 +220,14 @@ public final class AudioUi {
             switch (action.getItemId()) {
                 case 1: toggleSaved(activity, selected); return true;
                 case 2: manageOffline(activity, selected, onChanged); return true;
+                case 3:
+                    if (player == null || !VkAudioIds.isVk(selected)) return false;
+                    if (Session.generation() != menuSessionGeneration) {
+                        Toast.makeText(activity, R.string.audio_lyrics_session_changed, Toast.LENGTH_SHORT).show();
+                        return true;
+                    }
+                    AudioLyricsDialog.show(activity, player, selected, menuSessionGeneration);
+                    return true;
                 case 5:
                     ClipboardManager clipboard = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);
                     clipboard.setPrimaryClip(ClipData.newPlainText(activity.getString(R.string.audio_copy_title),

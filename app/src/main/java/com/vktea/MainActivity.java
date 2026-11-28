@@ -53,6 +53,15 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
     private long headerSessionGeneration = -1;
     private String headerAccountId, counterAccountId;
     private boolean authoritativeCountersLoaded;
+    private com.vktea.menu.BirthdayController birthdays;
+    private boolean dateReceiverRegistered;
+    private final android.content.BroadcastReceiver dateUpdates = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(android.content.Context context, Intent intent) {
+            if (birthdays != null && drawer != null && drawer.isDrawerOpen(findViewById(R.id.left_menu_drawer))) {
+                birthdays.opened();
+            }
+        }
+    };
     private final com.vktea.msg.MessageLongPoll.Listener messageUpdates = this::refreshCounters;
     private final Runnable sessionUpdates = this::onSessionChanged;
 
@@ -102,6 +111,11 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
             public void onDrawerSlide(View drawerView, float slideOffset) {
                 super.onDrawerSlide(drawerView, Math.min(slideOffset, 0.02f));
             }
+
+            @Override public void onDrawerOpened(View drawerView) {
+                super.onDrawerOpened(drawerView);
+                openBirthdayMenu();
+            }
         };
         drawer.addDrawerListener(toggle);
         toggle.syncState();
@@ -112,6 +126,9 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
         currentId = savedInstanceState != null
                 ? savedInstanceState.getInt(STATE_SECTION, R.id.menu_news) : R.id.menu_news;
         menuAdapter = new LeftMenuAdapter(menu, this, currentId);
+        menuAdapter.setBirthdayActions(this::openBirthdayProfile, () -> {
+            if (birthdays != null) birthdays.retry();
+        });
         menuView.setAdapter(menuAdapter);
         ViewCompat.setOnApplyWindowInsetsListener(menuView, (v, insets) -> {
             Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
@@ -247,6 +264,17 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
         if (menuAdapter != null) {
             Session.addChangeListener(sessionUpdates);
             onSessionChanged();
+            android.content.IntentFilter dateFilter = new android.content.IntentFilter(Intent.ACTION_DATE_CHANGED);
+            dateFilter.addAction(Intent.ACTION_TIME_CHANGED);
+            dateFilter.addAction(Intent.ACTION_TIMEZONE_CHANGED);
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+                registerReceiver(dateUpdates, dateFilter, android.content.Context.RECEIVER_NOT_EXPORTED);
+            } else {
+                // The filter contains only protected system date/time broadcasts.
+                registerReceiver(dateUpdates, dateFilter);
+            }
+            dateReceiverRegistered = true;
+            if (drawer.isDrawerOpen(findViewById(R.id.left_menu_drawer))) openBirthdayMenu();
         }
         if (miniPlayer != null) miniPlayer.start();
         if (!countersStarted && Session.isAuthorized(this) && toolbarBadge != null) {
@@ -259,6 +287,7 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
 
     @Override protected void onStop() {
         Session.removeChangeListener(sessionUpdates);
+        if (dateReceiverRegistered) { unregisterReceiver(dateUpdates); dateReceiverRegistered = false; }
         if (miniPlayer != null) miniPlayer.stop();
         countersStarted = false;
         countersLifecycleGeneration++;
@@ -267,6 +296,31 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
         countersPending = false;
         unsubscribeCounterUpdates();
         super.onStop();
+    }
+
+    @Override protected void onDestroy() {
+        if (birthdays != null) { birthdays.close(); birthdays = null; }
+        super.onDestroy();
+    }
+
+    protected com.vktea.friends.FriendsRepository createBirthdayRepository() {
+        return com.vktea.friends.FriendsRepository.create(this);
+    }
+
+    private void openBirthdayMenu() {
+        if (isFinishing() || isDestroyed() || menuAdapter == null) return;
+        if (birthdays == null) {
+            birthdays = new com.vktea.menu.BirthdayController(this, createBirthdayRepository(),
+                    java.util.Calendar::getInstance, (result, failed) -> {
+                        if (!isFinishing() && !isDestroyed()) menuAdapter.setBirthdays(result, failed);
+                    });
+        }
+        birthdays.opened();
+    }
+
+    private void openBirthdayProfile(long id) {
+        if (id <= 0 || headerSessionGeneration != Session.generation() || !Session.isAuthorized(this)) return;
+        openFragment(com.vktea.feed.ProfileFragment.newInstance(id), R.string.profile_title);
     }
 
     protected void subscribeCounterUpdates() { com.vktea.msg.MessageLongPoll.get(this).addListener(messageUpdates); }
@@ -284,6 +338,10 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
                 && headerAccountId.equals(session.userId) && session.token != null && !session.token.isEmpty();
         headerSessionGeneration = session.generation;
         headerAccountId = session.userId;
+        if (birthdays != null) {
+            birthdays.sessionChanged();
+            if (drawer.isDrawerOpen(findViewById(R.id.left_menu_drawer))) birthdays.opened();
+        }
         if (!sameAccount) {
             menuAdapter.setHeaderUser(null);
             userFeedLists.clear();

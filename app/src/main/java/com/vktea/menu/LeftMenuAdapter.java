@@ -13,6 +13,8 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.vktea.R;
 
 import java.util.List;
+import java.util.Collections;
+import java.util.function.Consumer;
 
 public class LeftMenuAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
@@ -27,11 +29,27 @@ public class LeftMenuAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
     private int topInset;
     private int bottomInset;
     private com.vktea.api.User user;
+    private List<com.vktea.friends.Friend> birthdays = Collections.emptyList();
+    private boolean birthdaysTomorrow, birthdaysFailed;
+    private Consumer<Long> birthdayProfile;
+    private Runnable birthdayRetry;
 
     public LeftMenuAdapter(List<MenuEntry> entries, MenuEntry.Callback callback, int selectedId) {
         this.entries = entries;
         this.callback = callback;
         this.selectedId = selectedId;
+    }
+
+    public void setBirthdayActions(Consumer<Long> openProfile, Runnable retry) {
+        birthdayProfile = openProfile;
+        birthdayRetry = retry;
+    }
+
+    public void setBirthdays(BirthdayDates.Result result, boolean failed) {
+        birthdays = result.friends;
+        birthdaysTomorrow = result.tomorrow;
+        birthdaysFailed = failed;
+        notifyItemChanged(1);
     }
 
     public void setHeaderUser(com.vktea.api.User user) {
@@ -115,7 +133,7 @@ public class LeftMenuAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
         }
         if (viewType == TYPE_HEADER) {
             HeaderViewHolder h = new HeaderViewHolder(inflater.inflate(R.layout.item_menu_header, parent, false));
-            h.itemView.setOnClickListener(v -> {
+            h.profile.setOnClickListener(v -> {
                 if (callback instanceof com.vktea.MainActivity) {
                     ((com.vktea.MainActivity) callback).onMenuHeaderClick();
                 }
@@ -137,7 +155,9 @@ public class LeftMenuAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
             MenuEntry e = entries.get(position - 2);
             ((ItemViewHolder) holder).bind(e, e.id == selectedId);
         } else if (type == TYPE_HEADER) {
-            ((HeaderViewHolder) holder).bind(user);
+            HeaderViewHolder header = (HeaderViewHolder) holder;
+            header.bind(user);
+            header.bindBirthdays(birthdays, birthdaysTomorrow, birthdaysFailed, birthdayProfile, birthdayRetry);
         }
     }
 
@@ -171,6 +191,10 @@ public class LeftMenuAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
         private final android.widget.TextView status;
         private final android.widget.ImageView avatar;
         private final android.widget.ImageView cover;
+        final View profile;
+        private final View birthdayContainer, birthdayScroll;
+        private final TextView birthdayTitle, birthdayRetry;
+        private final android.widget.LinearLayout birthdayPeople;
 
         HeaderViewHolder(@NonNull View itemView) {
             super(itemView);
@@ -178,6 +202,62 @@ public class LeftMenuAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
             status = itemView.findViewById(R.id.menu_header_status);
             avatar = itemView.findViewById(R.id.menu_header_avatar);
             cover = itemView.findViewById(R.id.menu_header_cover);
+            profile = itemView.findViewById(R.id.menu_header_profile);
+            birthdayContainer = itemView.findViewById(R.id.menu_birthdays);
+            birthdayScroll = itemView.findViewById(R.id.menu_birthdays_scroll);
+            birthdayTitle = itemView.findViewById(R.id.menu_birthdays_title);
+            birthdayRetry = itemView.findViewById(R.id.menu_birthdays_retry);
+            birthdayPeople = itemView.findViewById(R.id.menu_birthdays_people);
+        }
+
+        void bindBirthdays(List<com.vktea.friends.Friend> friends, boolean tomorrow, boolean failed,
+                           Consumer<Long> openProfile, Runnable retry) {
+            birthdayContainer.setVisibility(failed || !friends.isEmpty() ? View.VISIBLE : View.GONE);
+            birthdayTitle.setVisibility(failed ? View.GONE : View.VISIBLE);
+            birthdayScroll.setVisibility(failed ? View.GONE : View.VISIBLE);
+            birthdayRetry.setVisibility(failed ? View.VISIBLE : View.GONE);
+            birthdayRetry.setOnClickListener(failed && retry != null ? v -> retry.run() : null);
+            for (int i = 0; i < birthdayPeople.getChildCount(); i++) {
+                View old = birthdayPeople.getChildAt(i);
+                if (old instanceof android.widget.LinearLayout) {
+                    View avatar = ((android.widget.LinearLayout) old).getChildAt(0);
+                    if (avatar instanceof ImageView) com.vktea.msg.MessageAvatars.clear((ImageView) avatar);
+                }
+            }
+            birthdayPeople.removeAllViews();
+            if (failed || friends.isEmpty()) return;
+            birthdayTitle.setText(tomorrow ? R.string.menu_birthdays_tomorrow : R.string.menu_birthdays_today);
+            android.content.Context context = itemView.getContext();
+            int padding = Math.round(16 * context.getResources().getDisplayMetrics().density);
+            int minHeight = Math.round(48 * context.getResources().getDisplayMetrics().density);
+            android.util.TypedValue background = new android.util.TypedValue();
+            context.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, background, true);
+            for (com.vktea.friends.Friend friend : friends) {
+                android.widget.LinearLayout person = new android.widget.LinearLayout(context);
+                person.setOrientation(android.widget.LinearLayout.VERTICAL);
+                person.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
+                person.setPaddingRelative(padding, 4, padding, 4);
+                person.setMinimumHeight(minHeight);
+                person.setContentDescription(context.getString(R.string.menu_birthday_profile, friend.name));
+                if (background.resourceId != 0) person.setBackgroundResource(background.resourceId);
+                person.setOnClickListener(openProfile == null ? null : v -> openProfile.accept(friend.id));
+                ImageView avatar = new ImageView(context);
+                int avatarSize = Math.round(40 * context.getResources().getDisplayMetrics().density);
+                avatar.setLayoutParams(new android.widget.LinearLayout.LayoutParams(avatarSize, avatarSize));
+                avatar.setContentDescription(null);
+                com.vktea.msg.MessageAvatars.bind(avatar, friend.photo, false);
+                TextView name = new TextView(context);
+                name.setText(friend.name);
+                name.setTextColor(ContextCompat.getColor(context, R.color.almost_black));
+                name.setTextSize(12);
+                name.setMaxWidth(Math.round(100 * context.getResources().getDisplayMetrics().density));
+                name.setSingleLine(true);
+                name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                name.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                person.addView(avatar);
+                person.addView(name);
+                birthdayPeople.addView(person);
+            }
         }
 
         void bind(com.vktea.api.User user) {

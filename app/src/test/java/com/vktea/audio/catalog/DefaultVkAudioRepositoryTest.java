@@ -70,6 +70,36 @@ public class DefaultVkAudioRepositoryTest {
     }
 
     @Test
+    public void lyricsUsesCoffeeMethodAndValidatesIdentity() throws Exception {
+        create(chain -> response(chain, 200, "{\"response\":{\"text\":\"Synthetic lyrics\"}}"));
+        Result<String> result = new Result<>();
+        repository.getLyrics(73, result);
+        await(result);
+        assertNull(result.error);
+        assertEquals("Synthetic lyrics", result.value);
+        assertEquals("/method/audio.getLyrics", captured.get().url().encodedPath());
+        assertEquals("73", captured.get().url().queryParameter("lyrics_id"));
+        assertEquals(1, calls.get());
+        Result<String> invalid = new Result<>();
+        repository.getLyrics(0, invalid);
+        await(invalid);
+        assertEquals(VkAudioError.Kind.INVALID_REQUEST, invalid.error.kind);
+        assertEquals(1, calls.get());
+    }
+
+    @Test
+    public void getByIdParsesOptionalLyricsId() throws Exception {
+        create(chain -> response(chain, 200, "{\"response\":[{\"id\":8,\"owner_id\":41,\"lyrics_id\":71},"
+                + "{\"id\":9,\"owner_id\":41},{\"id\":10,\"owner_id\":41,\"lyrics_id\":-4}]}"));
+        Result<List<VkAudioTrack>> result = new Result<>();
+        repository.getById(Collections.singletonList("41_8"), result);
+        await(result);
+        assertEquals(71, result.value.get(0).lyricsId);
+        assertEquals(0, result.value.get(1).lyricsId);
+        assertEquals(0, result.value.get(2).lyricsId);
+    }
+
+    @Test
     public void signedGetUsesOwnLibraryAndRawConsumedCountWithoutDroppingUrlLessRows() throws Exception {
         create(chain -> response(chain, 200, "{\"response\":{\"count\":7,\"items\":["
                 + "{\"id\":9,\"owner_id\":41,\"artist\":\"Synthetic artist\",\"title\":\"Synthetic title\",\"duration\":180,\"url\":\"\"},"
@@ -291,6 +321,20 @@ public class DefaultVkAudioRepositoryTest {
         assertEquals(2, result.value.consumedCount);
         assertEquals(1, result.value.items.size());
         assertEquals(1, calls.get());
+    }
+
+    @Test
+    public void playlistPageAdvancesByRawRowsAndReadsOptionalTotal() throws Exception {
+        create(chain -> response(chain, 200, "{\"response\":{\"count\":250,\"items\":["
+                + "{\"id\":7,\"owner_id\":41,\"title\":\"Valid\"},{\"id\":0},null]}}"));
+        Result<VkAudioPlaylistPage> result = new Result<>();
+        repository.getPlaylistsPage(100, 100, result);
+        await(result);
+        assertNull(result.error);
+        assertEquals("100", captured.get().url().queryParameter("offset"));
+        assertEquals(250, result.value.totalCount);
+        assertEquals(3, result.value.consumedCount);
+        assertEquals(1, result.value.items.size());
     }
 
     @Test

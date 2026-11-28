@@ -26,6 +26,7 @@ import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.ExoPlayer;
 
 import com.vktea.R;
+import com.vktea.auth.Session;
 
 import org.junit.After;
 import org.junit.Before;
@@ -39,6 +40,7 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.LooperMode;
 import org.robolectric.shadows.ShadowDialog;
 import org.robolectric.shadows.ShadowPopupMenu;
+import org.robolectric.shadows.ShadowToast;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -264,6 +266,40 @@ public class AudioUiTest {
         android.content.Intent last = intents.get(intents.size() - 1);
         assertEquals(AudioSleepTimer.ACTION_SET, last.getAction());
         assertEquals(15 * 60_000L, last.getLongExtra(AudioSleepTimer.EXTRA_DURATION, 0));
+    }
+
+    @Test
+    public void lyricsActionIsAvailableOnlyForCurrentVkItem() {
+        RecordingPlayer player = newPlayer();
+        player.setMediaItems(Arrays.asList(new MediaItem.Builder().setMediaId("vk-audio:41_9").setUri("content://synthetic.audio/9").build(),
+                new MediaItem.Builder().setMediaId("vk-audio:41_10").setUri("content://synthetic.audio/10").build()));
+        AppCompatActivity activity = activity();
+        View anchor = new View(activity);
+        activity.setContentView(anchor);
+        activityController.visible();
+        AudioUi.showActions(activity, anchor, player, 1);
+        assertFalse(ShadowPopupMenu.getLatestPopupMenu().getMenu().findItem(3).isEnabled());
+        AudioUi.showActions(activity, anchor, player, 0);
+        assertTrue(ShadowPopupMenu.getLatestPopupMenu().getMenu().findItem(3).isEnabled());
+    }
+
+    @Test
+    public void lyricsActionRejectsMenuFromPreviousSession() {
+        context.getSharedPreferences("session", Context.MODE_PRIVATE).edit()
+                .putString("access_token", "synthetic-token").putString("user_id", "41").commit();
+        RecordingPlayer player = newPlayer();
+        player.setMediaItem(new MediaItem.Builder().setMediaId("vk-audio:41_9").setUri("content://synthetic.audio/9").build());
+        AppCompatActivity activity = activity();
+        View anchor = new View(activity);
+        activity.setContentView(anchor);
+        activityController.visible();
+        AudioUi.showActions(activity, anchor, player);
+        PopupMenu popup = ShadowPopupMenu.getLatestPopupMenu();
+        Session.save(context, "another-synthetic-token", "41");
+        assertTrue(shadowOf(popup).getOnMenuItemClickListener()
+                .onMenuItemClick(popup.getMenu().findItem(3)));
+        assertEquals(context.getString(R.string.audio_lyrics_session_changed), ShadowToast.getTextOfLatestToast());
+        context.getSharedPreferences("session", Context.MODE_PRIVATE).edit().clear().commit();
     }
 
     private AppCompatActivity activity() {

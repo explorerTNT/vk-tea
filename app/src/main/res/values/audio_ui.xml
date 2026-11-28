@@ -11,6 +11,12 @@
     <string name="audio_save">Сохранить</string>
     <string name="audio_download">Скачать аудиозапись</string>
     <string name="audio_lyrics">Текст песни</string>
+    <string name="audio_lyrics_loading">Загружаем текст песни…</string>
+    <string name="audio_lyrics_unavailable">Текст этой песни недоступен.</string>
+    <string name="audio_lyrics_error">Не удалось загрузить текст песни. Проверьте соединение и доступ к музыке.</string>
+    <string name="audio_lyrics_rate_limited">VK ограничил количество запросов. Попробуйте позже.</string>
+    <string name="audio_lyrics_track_changed">Трек изменился. Откройте текст для текущей записи.</string>
+    <string name="audio_lyrics_session_changed">Аккаунт изменился. Откройте меню записи заново.</string>
     <string name="audio_similar">Показать похожие</string>
     <string name="audio_copy_title">Копировать название</string>
     <string name="audio_remove">Удалить</string>

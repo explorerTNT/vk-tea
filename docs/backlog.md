@@ -15,7 +15,7 @@
 - [x] P1 **Мини-плеер в меню** (закреплён над пунктами) - layout `menu_audio_player.xml`, логика в `ui/widget/MenuListView` (~строка 900: play/pause, прогресс, обложка) — готово: `AudioMiniPlayerView` в боковом меню (у Coffee закреплён над пунктами, у нас под списком - суть та же)
 - [x] P1 **Пользовательская сортировка меню** - `MenuListData` сохраняет позиции пунктов под стабильными именами и поддерживает сброс. В VK Tea собственная реализация: в настройках можно перетаскивать пункты или перемещать их стрелками, сохранять и сбрасывать порядок. Порядок хранится локально; реальная проверка TalkBack остаётся.
 - [ ] P1 **Друзья/группы в меню** - раскрытые секции с онлайн-статусами - `MenuListView$UserViewHolder`, `left_menu_item2.xml`
-- [ ] P1 **Дни рождения в меню** - `left_menu_item_birthdays.xml`, `BirthdayViewHolder`
+- [x] P1 **Дни рождения в меню** - `left_menu_item_birthdays.xml`, `BirthdayViewHolder`: сегодня, иначе завтра, с переходом в профиль; данные загружаются при открытии меню и изолируются по сессии. Ограничения и референс — [menu-birthdays.md](menu-birthdays.md).
 - [ ] P2 **Иконки приложения на выбор** - activity-aliases `.VKCoffee*` в манифесте
 - [ ] P2 **Полноэкранный свайп открытия меню** (fullSwipe) - `slidingmenu/` + `CoffeeSimpleGestureFilter` + настройки скорости свайпа
 
@@ -33,7 +33,7 @@
 - [x] P0 **DataSource-слой**: `player/exo/AudioOkHttpDataSource` (сеть), `AudioFileDataSource` (локальный кеш), `AudioCacheHelper` - переносится на Media3 почти 1:1 — готово своим вариантом: `VkAudioMediaSourceFactory` + `AudioSources` (сеть) и `AudioOfflineCache` (локальный кеш), архитектура Coffee не копировалась
 - [ ] P0 **Локальный прокси** (обход истекающих URL + кеш) - `player/proxy/PlayerProxy`, `ClientThread`, `LockFile`, `QueryData`
 - [x] P0 **Фоновое воспроизведение + MediaSession** - foreground-сервис, системное управление, audio focus и пауза при отключении проводной гарнитуры через Media3. Эмуляторная проверка описана в [audio-playback.md](audio-playback.md); физическая гарнитура и локскрин телефона требуют отдельной проверки.
-- [x] P1 **Полноэкранный плеер** — `AudioPlayerActivity` + layouts (`audio_player_*`): обложка-заглушка, перемотка, основные кнопки и меню по скриншотам Coffee; общий мини-плеер закреплён снизу основного экрана. Действия библиотеки доступны в каталоге; lyrics/similar/artist остаются недоступны; см. [audio-playback.md](audio-playback.md).
+- [x] P1 **Полноэкранный плеер** — `AudioPlayerActivity` + layouts (`audio_player_*`): обложка-заглушка, перемотка, основные кнопки и меню по скриншотам Coffee; общий мини-плеер закреплён снизу основного экрана. Текст текущей VK-аудиозаписи запрашивается по нажатию при наличии `lyrics_id`, similar/artist остаются недоступны; см. [audio-playback.md](audio-playback.md).
 - [x] P1 **Скачивание треков / оффлайн** — прямые файлы и поддерживаемые HLS VOD сохраняются в ограниченный приватный кеш (`AudioOfflineCache` + `HlsOfflineDownloader`); live, DRM и отдельные audio renditions не поддерживаются.
 - [x] P1 **Плейлисты** — просмотр, создание, изменение состава, переименование и удаление собственных плейлистов; контракт сверён с APK VK 8.201, живое изменение аккаунта не проверено.
 - [x] P2 **Голосовые сообщения (плеер)** - `VoiceMessagePlayer`: прямая CDN-ссылка из истории играет сразу, `docs.getById` (алфавитная сигнатура) - фолбэк; проверено на реальном аккаунте

@@ -45,7 +45,7 @@ public class VkFriendsRepositoryTest {
     @Test public void signedReadUsesOwnAccountAndPublishesImmutableRichRowsOnMain() throws Exception {
         create(chain -> response(chain, 200, "{\"response\":{\"count\":2,\"items\":["
                 + "{\"id\":7,\"first_name\":\"Synthetic\",\"last_name\":\"Friend\",\"online\":1,\"online_mobile\":1,"
-                + "\"photo_200\":\" \",\"photo_100\":\"file:///avatar\",\"last_seen\":{\"time\":1700000000,\"platform\":4},\"status\":\"Synthetic status\"},"
+                + "\"photo_200\":\" \",\"photo_100\":\"file:///avatar\",\"last_seen\":{\"time\":1700000000,\"platform\":4},\"status\":\"Synthetic status\",\"bdate\":\"29.2\"},"
                 + "{\"id\":8,\"deactivated\":\"deleted\"}]}}"));
         Result result = new Result(); repository.load(result); await(() -> result.callbacks == 1);
         okhttp3.Request request = requests.get(0);
@@ -53,7 +53,7 @@ public class VkFriendsRepositoryTest {
         assertEquals("41", request.url().queryParameter("user_id"));
         assertEquals("1000", request.url().queryParameter("count")); assertEquals("0", request.url().queryParameter("offset"));
         assertEquals("hints", request.url().queryParameter("order"));
-        assertEquals("photo_200,photo_100,photo_50,online,online_app,last_seen,status", request.url().queryParameter("fields"));
+        assertEquals("photo_200,photo_100,photo_50,online,online_app,last_seen,status,bdate", request.url().queryParameter("fields"));
         LinkedHashMap<String, String> params = new LinkedHashMap<>();
         for (int index = 0; index < request.url().querySize(); index++) params.put(request.url().queryParameterName(index), request.url().queryParameterValue(index));
         String signature = params.remove("sig");
@@ -62,6 +62,7 @@ public class VkFriendsRepositoryTest {
         assertEquals(md5(raw + "synthetic-secret"), signature);
         assertTrue(result.main); assertEquals(1, result.rows.size());
         assertEquals("Synthetic Friend", result.rows.get(0).name); assertEquals("file:///avatar", result.rows.get(0).photo);
+        assertEquals("29.2", result.rows.get(0).birthDate);
         assertTrue(result.rows.get(0).online && result.rows.get(0).onlineMobile);
         assertEquals(4, result.rows.get(0).platform);
         try { result.rows.clear(); fail("Repository result must be immutable"); } catch (UnsupportedOperationException expected) { }

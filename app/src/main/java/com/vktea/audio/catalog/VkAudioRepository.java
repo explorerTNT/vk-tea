@@ -25,9 +25,14 @@ public interface VkAudioRepository extends AutoCloseable {
     /** audios are validated owner_id_id[_access_key] identities, never media URLs. */
     Request getById(List<String> audios, Callback<List<VkAudioTrack>> callback);
 
+    /** Fetches lyrics only after an explicit user action. */
+    default Request getLyrics(long lyricsId, Callback<String> callback) { throw new UnsupportedOperationException(); }
+
     // Defaults preserve compatibility with offline repositories that only implement the catalog.
     default Request search(String query, int offset, int count, Callback<VkAudioPage> callback) { throw new UnsupportedOperationException(); }
     default Request getPlaylists(int offset, int count, Callback<List<VkAudioPlaylist>> callback) { throw new UnsupportedOperationException(); }
+    /** Preserves server row count, even if invalid rows cannot be displayed. */
+    default Request getPlaylistsPage(int offset, int count, Callback<VkAudioPlaylistPage> callback) { throw new UnsupportedOperationException(); }
     default Request getPlaylistAudio(VkAudioPlaylist playlist, int offset, int count, Callback<VkAudioPage> callback) { throw new UnsupportedOperationException(); }
     default Request createPlaylist(String title, Callback<Boolean> callback) { throw new UnsupportedOperationException(); }
     default Request renamePlaylist(VkAudioPlaylist playlist, String title, Callback<Boolean> callback) { throw new UnsupportedOperationException(); }
