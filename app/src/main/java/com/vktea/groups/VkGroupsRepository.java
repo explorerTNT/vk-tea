@@ -67,8 +67,14 @@ final class VkGroupsRepository implements GroupsRepository {
                 }).build();
     }
     @Override public Request load(Callback<List<Group>> callback) {
+        return load(callback, false);
+    }
+    @Override public Request loadPreview(Callback<List<Group>> callback) {
+        return load(callback, true);
+    }
+    private Request load(Callback<List<Group>> callback, boolean preview) {
         Snapshot current = sessions.get();
-        Load load = new Load(callback, current == null ? new Snapshot("", "", "") : current);
+        Load load = new Load(callback, current == null ? new Snapshot("", "", "") : current, preview);
         loads.add(load);
         if (closed) load.cancel(); else main.post(load.next);
         return load;
@@ -78,13 +84,16 @@ final class VkGroupsRepository implements GroupsRepository {
     private final class Load implements Request {
         final Callback<List<Group>> callback;
         final Snapshot snapshot;
+        final boolean preview;
         final LinkedHashMap<Long, Group> items = new LinkedHashMap<>();
         final long started = SystemClock.elapsedRealtime();
         final Runnable next = this::page;
         volatile boolean canceled, finished;
         volatile Call call;
         int offset;
-        Load(Callback<List<Group>> callback, Snapshot snapshot) { this.callback = callback; this.snapshot = snapshot; }
+        Load(Callback<List<Group>> callback, Snapshot snapshot, boolean preview) {
+            this.callback = callback; this.snapshot = snapshot; this.preview = preview;
+        }
         private boolean active() { return !canceled && !finished && !closed; }
         void page() {
             if (!active()) return;
@@ -99,7 +108,7 @@ final class VkGroupsRepository implements GroupsRepository {
             params.put("v", "5.82"); params.put("lang", Locale.getDefault().getLanguage()); params.put("https", "1");
             params.put("access_token", snapshot.token); params.put("user_id", Long.toString(userId));
             params.put("extended", "1"); params.put("fields", FIELDS);
-            params.put("count", Integer.toString(PAGE_SIZE)); params.put("offset", Integer.toString(offset));
+            params.put("count", Integer.toString(preview ? 5 : PAGE_SIZE)); params.put("offset", Integer.toString(offset));
             HttpUrl.Builder url = endpoint.newBuilder().addPathSegments("method/groups.get");
             for (Map.Entry<String, String> field : params.entrySet()) url.addQueryParameter(field.getKey(), field.getValue());
             if (!snapshot.secret.isEmpty()) url.addQueryParameter("sig", signature(params, snapshot.secret));
@@ -121,7 +130,7 @@ final class VkGroupsRepository implements GroupsRepository {
                         JSONObject root = new JSONObject(body.string());
                         JSONObject error = root.optJSONObject("error");
                         if (error != null) deliver(null, apiError(error.optInt("error_code", 0)));
-                        else deliver(parse(root), null);
+                        else deliver(parse(root, preview ? 5 : PAGE_SIZE), null);
                     } catch (IOException ignored) { deliver(null, new GroupsError(GroupsError.Kind.NETWORK)); }
                     catch (JSONException | RuntimeException ignored) { deliver(null, new GroupsError(GroupsError.Kind.MALFORMED)); }
                 }
@@ -139,7 +148,7 @@ final class VkGroupsRepository implements GroupsRepository {
                 }
                 for (Group group : page.items) items.putIfAbsent(group.id, group);
                 offset += page.consumed;
-                if (offset >= page.total) finish(Collections.unmodifiableList(new ArrayList<>(items.values())), null);
+                if (preview || offset >= page.total) finish(Collections.unmodifiableList(new ArrayList<>(items.values())), null);
                 else main.postDelayed(next, 350);
             });
         }
@@ -159,11 +168,11 @@ final class VkGroupsRepository implements GroupsRepository {
         final List<Group> items;
         Page(int total, int consumed, List<Group> items) { this.total = total; this.consumed = consumed; this.items = items; }
     }
-    private static Page parse(JSONObject root) throws JSONException {
+    private static Page parse(JSONObject root, int maxRows) throws JSONException {
         JSONObject response = root.getJSONObject("response");
         long count = response.optLong("count", -1);
         JSONArray rows = response.getJSONArray("items");
-        if (count < 0 || count > MAX_RAW_ITEMS || rows.length() > PAGE_SIZE) throw new JSONException("Invalid page");
+        if (count < 0 || count > MAX_RAW_ITEMS || rows.length() > maxRows || rows.length() > count) throw new JSONException("Invalid page");
         List<Group> items = new ArrayList<>();
         for (int index = 0; index < rows.length(); index++) { Group row = Group.parse(rows.optJSONObject(index)); if (row != null) items.add(row); }
         return new Page((int) count, rows.length(), items);

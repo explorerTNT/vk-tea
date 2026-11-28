@@ -12,7 +12,11 @@ import java.util.List;
 /** Lazy, session-scoped menu data. A failed request is retried only by an explicit action. */
 public final class BirthdayController implements AutoCloseable {
     public interface Clock { Calendar now(); }
-    public interface View { void render(BirthdayDates.Result birthdays, boolean failed); }
+    public interface View {
+        void render(BirthdayDates.Result birthdays, boolean failed);
+        /** Fresh network snapshot, never the persisted friends cache. */
+        default void renderFriends(List<Friend> friends, boolean loading, boolean failed) { }
+    }
 
     private final Context context;
     private final FriendsRepository repository;
@@ -72,6 +76,7 @@ public final class BirthdayController implements AutoCloseable {
         final String requestedAccount = accountId, requestedDay = dayKey;
         loading = true;
         attempted = true;
+        render(false);
         FriendsRepository.Request started = repository.load(new FriendsRepository.Callback<List<Friend>>() {
             @Override public void success(List<Friend> result) {
                 if (!current(generation, requestedSession, requestedAccount, requestedDay)) return;
@@ -101,7 +106,10 @@ public final class BirthdayController implements AutoCloseable {
     private static String dayKey(Calendar day) {
         return day.get(Calendar.ERA) + ":" + day.get(Calendar.YEAR) + ":" + day.get(Calendar.DAY_OF_YEAR);
     }
-    private void render(boolean failed) { view.render(BirthdayDates.select(friends, clock.now()), failed); }
+    private void render(boolean failed) {
+        view.render(BirthdayDates.select(friends, clock.now()), failed);
+        view.renderFriends(friends, loading, failed);
+    }
     private void cancel() {
         requestGeneration++;
         loading = false;

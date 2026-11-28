@@ -84,6 +84,51 @@ public class VkGroupsRepoTest {
         assertEquals("First", result.rows.get(0).name); assertEquals(8, result.rows.get(1).id); assertEquals(9, result.rows.get(2).id);
     }
 
+    @Test public void previewSignsOneBoundedPageAndNeverLoadsRemainingPages() throws Exception {
+        create(chain -> response(chain, 200, "{\"response\":{\"count\":100,\"items\":["
+                + "{\"id\":1,\"name\":\"First\"},{\"id\":2},{\"id\":2},"
+                + "{\"id\":3,\"deactivated\":\"deleted\"},{\"id\":4}]}}"));
+        Result result = new Result(); repository.loadPreview(result); await(() -> result.callbacks == 1);
+        okhttp3.Request request = requests.get(0);
+        assertEquals("5", request.url().queryParameter("count"));
+        assertEquals("0", request.url().queryParameter("offset"));
+        assertEquals("41", request.url().queryParameter("user_id"));
+        LinkedHashMap<String, String> params = new LinkedHashMap<>();
+        for (int i = 0; i < request.url().querySize(); i++) params.put(request.url().queryParameterName(i), request.url().queryParameterValue(i));
+        String signature = params.remove("sig");
+        StringBuilder raw = new StringBuilder("/method/groups.get?");
+        for (Map.Entry<String, String> field : params.entrySet()) {
+            if (raw.charAt(raw.length() - 1) != '?') raw.append('&');
+            raw.append(field.getKey()).append('=').append(field.getValue());
+        }
+        assertEquals(md5(raw + "synthetic-secret"), signature);
+        assertEquals(3, result.rows.size());
+        assertEquals(1, result.rows.get(0).id); assertEquals(4, result.rows.get(2).id);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2));
+        assertEquals(1, calls.get());
+    }
+
+    @Test public void previewRejectsOversizedPageAndOldSession() throws Exception {
+        create(chain -> response(chain, 200, "{\"response\":{\"count\":20,\"items\":["
+                + "{\"id\":1},{\"id\":2},{\"id\":3},{\"id\":4},{\"id\":5},{\"id\":6}]}}"));
+        Result malformed = new Result(); repository.loadPreview(malformed); await(() -> malformed.callbacks == 1);
+        assertEquals(GroupsError.Kind.MALFORMED, malformed.error.kind);
+        repository.close();
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        create(chain -> {
+            entered.countDown();
+            try { if (!release.await(3, TimeUnit.SECONDS)) throw new IOException("Synthetic timeout"); }
+            catch (InterruptedException ignored) { throw new IOException("Synthetic interruption"); }
+            return response(chain, 200, "{\"response\":{\"count\":1,\"items\":[{\"id\":7}]}}");
+        });
+        Result stale = new Result(); repository.loadPreview(stale); shadowOf(Looper.getMainLooper()).idle();
+        assertTrue(entered.await(3, TimeUnit.SECONDS));
+        session.set(new VkGroupsRepository.Snapshot("other-synthetic-token", "", "42"));
+        release.countDown(); await(() -> stale.callbacks == 1);
+        assertEquals(GroupsError.Kind.AUTH, stale.error.kind); assertNull(stale.rows);
+        assertEquals(2, calls.get());
+    }
+
     @Test public void pageFailurePublishesErrorInsteadOfAnIncompleteCommunityList() throws Exception {
         create(chain -> {
             if (chain.request().url().queryParameter("offset").equals("0"))

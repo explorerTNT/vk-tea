@@ -84,6 +84,31 @@ public class BirthdayControllerTest {
         assertEquals(43, visible.friends.get(0).id);
     }
 
+    @Test public void friendPreviewUsesSameRequestAndNeverAcceptsOldSession() {
+        controller.close();
+        List<List<Friend>> snapshots = new ArrayList<>();
+        List<Boolean> pending = new ArrayList<>();
+        controller = new BirthdayController(context, repository, () -> (Calendar) now.clone(),
+                new BirthdayController.View() {
+                    @Override public void render(BirthdayDates.Result result, boolean error) { }
+                    @Override public void renderFriends(List<Friend> friends, boolean loading, boolean error) {
+                        snapshots.add(new ArrayList<>(friends)); pending.add(loading);
+                    }
+                });
+        controller.opened(); controller.opened();
+        assertEquals(1, repository.callbacks.size());
+        assertTrue(pending.get(pending.size() - 1));
+        repository.callbacks.get(0).success(Collections.singletonList(synthetic(42, "1.1")));
+        assertEquals(42, snapshots.get(snapshots.size() - 1).get(0).id);
+        controller.retry(); controller.retry();
+        assertEquals(2, repository.callbacks.size());
+        Session.save(context, "synthetic-other-token", "102");
+        controller.sessionChanged();
+        assertTrue(repository.requests.get(1).cancelled);
+        repository.callbacks.get(1).success(Collections.singletonList(synthetic(99, "1.1")));
+        assertTrue(snapshots.get(snapshots.size() - 1).isEmpty());
+    }
+
     private static final class FakeRepository implements FriendsRepository {
         final List<Callback<List<Friend>>> callbacks = new ArrayList<>();
         final List<FakeRequest> requests = new ArrayList<>();

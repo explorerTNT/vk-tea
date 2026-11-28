@@ -14,7 +14,9 @@ import com.vktea.R;
 
 import java.util.List;
 import java.util.Collections;
+import java.util.ArrayList;
 import java.util.function.Consumer;
+import java.util.function.BooleanSupplier;
 
 public class LeftMenuAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
 
@@ -33,19 +35,75 @@ public class LeftMenuAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
     private boolean birthdaysTomorrow, birthdaysFailed;
     private Consumer<Long> birthdayProfile;
     private Runnable birthdayRetry;
+    private Runnable expandFriends, expandGroups, retryFriends, retryGroups;
+    private Consumer<Long> openFriend, openGroup;
+    private boolean friendsExpanded, friendsLoading, friendsFailed;
+    private boolean groupsExpanded, groupsLoading, groupsFailed;
+    private List<com.vktea.friends.Friend> friends = Collections.emptyList();
+    private List<com.vktea.groups.Group> groups = Collections.emptyList();
+    private long birthdayGeneration = -1, friendsGeneration = -1, groupsGeneration = -1;
+    private long birthdayEpoch, friendsEpoch, groupsEpoch;
 
     public LeftMenuAdapter(List<MenuEntry> entries, MenuEntry.Callback callback, int selectedId) {
         this.entries = entries;
         this.callback = callback;
         this.selectedId = selectedId;
+        birthdayGeneration = friendsGeneration = groupsGeneration = com.vktea.auth.Session.generation();
     }
 
     public void setBirthdayActions(Consumer<Long> openProfile, Runnable retry) {
         birthdayProfile = openProfile;
         birthdayRetry = retry;
+        birthdayEpoch++;
+    }
+
+    public void setExpandableActions(Runnable expandFriends, Runnable expandGroups,
+                                     Runnable retryFriends, Runnable retryGroups,
+                                     Consumer<Long> openFriend, Consumer<Long> openGroup) {
+        this.expandFriends = expandFriends; this.expandGroups = expandGroups;
+        this.retryFriends = retryFriends; this.retryGroups = retryGroups;
+        this.openFriend = openFriend; this.openGroup = openGroup;
+        friendsEpoch++; groupsEpoch++;
+        notifySection(R.id.menu_friends); notifySection(R.id.menu_groups);
+    }
+
+    public void setFriendsSection(boolean expanded, boolean loading, boolean failed,
+                                  List<com.vktea.friends.Friend> items) {
+        setFriendsSection(expanded, loading, failed, items, com.vktea.auth.Session.generation());
+    }
+
+    public void setFriendsSection(boolean expanded, boolean loading, boolean failed,
+                                  List<com.vktea.friends.Friend> items, long sourceGeneration) {
+        friendsGeneration = sourceGeneration; friendsEpoch++;
+        friendsExpanded = expanded; friendsLoading = loading; friendsFailed = failed;
+        friends = items == null ? Collections.emptyList() : new ArrayList<>(items.subList(0, Math.min(5, items.size())));
+        notifySection(R.id.menu_friends);
+    }
+
+    public void setGroupsSection(boolean expanded, boolean loading, boolean failed,
+                                 List<com.vktea.groups.Group> items) {
+        setGroupsSection(expanded, loading, failed, items, com.vktea.auth.Session.generation());
+    }
+
+    public void setGroupsSection(boolean expanded, boolean loading, boolean failed,
+                                 List<com.vktea.groups.Group> items, long sourceGeneration) {
+        groupsGeneration = sourceGeneration; groupsEpoch++;
+        groupsExpanded = expanded; groupsLoading = loading; groupsFailed = failed;
+        groups = items == null ? Collections.emptyList() : new ArrayList<>(items.subList(0, Math.min(5, items.size())));
+        notifySection(R.id.menu_groups);
+    }
+
+    private void notifySection(int id) {
+        int position = entryPosition(id);
+        if (position >= 0) notifyItemChanged(position);
     }
 
     public void setBirthdays(BirthdayDates.Result result, boolean failed) {
+        setBirthdays(result, failed, com.vktea.auth.Session.generation());
+    }
+
+    public void setBirthdays(BirthdayDates.Result result, boolean failed, long sourceGeneration) {
+        birthdayGeneration = sourceGeneration; birthdayEpoch++;
         birthdays = result.friends;
         birthdaysTomorrow = result.tomorrow;
         birthdaysFailed = failed;
@@ -157,7 +215,9 @@ public class LeftMenuAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
         } else if (type == TYPE_HEADER) {
             HeaderViewHolder header = (HeaderViewHolder) holder;
             header.bind(user);
-            header.bindBirthdays(birthdays, birthdaysTomorrow, birthdaysFailed, birthdayProfile, birthdayRetry);
+            long generation = birthdayGeneration, epoch = birthdayEpoch;
+            header.bindBirthdays(birthdays, birthdaysTomorrow, birthdaysFailed, birthdayProfile, birthdayRetry,
+                    () -> birthdayEpoch == epoch && com.vktea.auth.Session.generation() == generation);
         }
     }
 
@@ -175,6 +235,11 @@ public class LeftMenuAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
             return TYPE_FOOTER_SPACER;
         }
         return position == 1 ? TYPE_HEADER : TYPE_ITEM;
+    }
+
+    @Override public void onViewRecycled(@NonNull RecyclerView.ViewHolder holder) {
+        if (holder instanceof ItemViewHolder) ((ItemViewHolder) holder).clearRows();
+        super.onViewRecycled(holder);
     }
 
     static class SpacerViewHolder extends RecyclerView.ViewHolder {
@@ -211,12 +276,12 @@ public class LeftMenuAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
         }
 
         void bindBirthdays(List<com.vktea.friends.Friend> friends, boolean tomorrow, boolean failed,
-                           Consumer<Long> openProfile, Runnable retry) {
+                           Consumer<Long> openProfile, Runnable retry, BooleanSupplier current) {
             birthdayContainer.setVisibility(failed || !friends.isEmpty() ? View.VISIBLE : View.GONE);
             birthdayTitle.setVisibility(failed ? View.GONE : View.VISIBLE);
             birthdayScroll.setVisibility(failed ? View.GONE : View.VISIBLE);
             birthdayRetry.setVisibility(failed ? View.VISIBLE : View.GONE);
-            birthdayRetry.setOnClickListener(failed && retry != null ? v -> retry.run() : null);
+            birthdayRetry.setOnClickListener(failed && retry != null ? v -> { if (current.getAsBoolean()) retry.run(); } : null);
             for (int i = 0; i < birthdayPeople.getChildCount(); i++) {
                 View old = birthdayPeople.getChildAt(i);
                 if (old instanceof android.widget.LinearLayout) {
@@ -240,7 +305,7 @@ public class LeftMenuAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
                 person.setMinimumHeight(minHeight);
                 person.setContentDescription(context.getString(R.string.menu_birthday_profile, friend.name));
                 if (background.resourceId != 0) person.setBackgroundResource(background.resourceId);
-                person.setOnClickListener(openProfile == null ? null : v -> openProfile.accept(friend.id));
+                person.setOnClickListener(openProfile == null ? null : v -> { if (current.getAsBoolean()) openProfile.accept(friend.id); });
                 ImageView avatar = new ImageView(context);
                 int avatarSize = Math.round(40 * context.getResources().getDisplayMetrics().density);
                 avatar.setLayoutParams(new android.widget.LinearLayout.LayoutParams(avatarSize, avatarSize));
@@ -293,13 +358,22 @@ public class LeftMenuAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
         private final ImageView icon;
         private final TextView title;
         private final TextView counter;
+        private final View primary, expand, expandedContent;
+        private final TextView expandedStatus, expandedRefresh;
+        private final android.widget.LinearLayout expandedRows;
 
         ItemViewHolder(@NonNull View itemView) {
             super(itemView);
             icon = itemView.findViewById(R.id.menu_icon);
             title = itemView.findViewById(R.id.menu_title);
             counter = itemView.findViewById(R.id.menu_counter);
-            itemView.setOnClickListener(v -> {
+            primary = itemView.findViewById(R.id.menu_entry_primary);
+            expand = itemView.findViewById(R.id.menu_expand);
+            expandedContent = itemView.findViewById(R.id.menu_expanded_content);
+            expandedStatus = itemView.findViewById(R.id.menu_expanded_status);
+            expandedRefresh = itemView.findViewById(R.id.menu_expanded_refresh);
+            expandedRows = itemView.findViewById(R.id.menu_expanded_rows);
+            primary.setOnClickListener(v -> {
                 int pos = getAdapterPosition();
                 if (pos != RecyclerView.NO_POSITION && callback != null) {
                     MenuEntry e = entries.get(pos - 2);
@@ -327,6 +401,95 @@ public class LeftMenuAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
             } else {
                 counter.setVisibility(View.GONE);
             }
+            bindSection(entry);
+        }
+
+        void clearRows() {
+            for (int i = 0; i < expandedRows.getChildCount(); i++) {
+                View row = expandedRows.getChildAt(i);
+                if (row instanceof ViewGroup && ((ViewGroup) row).getChildCount() > 0) {
+                    View avatar = ((ViewGroup) row).getChildAt(0);
+                    if (avatar instanceof ImageView) com.vktea.msg.MessageAvatars.clear((ImageView) avatar);
+                }
+                row.setOnClickListener(null);
+            }
+            expandedRows.removeAllViews();
+        }
+
+        private void bindSection(MenuEntry entry) {
+            boolean isFriends = entry.id == R.id.menu_friends;
+            boolean isGroups = entry.id == R.id.menu_groups;
+            Runnable toggle = isFriends ? expandFriends : isGroups ? expandGroups : null;
+            boolean expanded = isFriends ? friendsExpanded : isGroups && groupsExpanded;
+            long generation = isFriends ? friendsGeneration : groupsGeneration;
+            long epoch = isFriends ? friendsEpoch : groupsEpoch;
+            BooleanSupplier current = () -> com.vktea.auth.Session.generation() == generation
+                    && epoch == (isFriends ? friendsEpoch : groupsEpoch);
+            expand.setVisibility(toggle != null ? View.VISIBLE : View.GONE);
+            expand.setOnClickListener(toggle == null ? null : v -> { if (current.getAsBoolean()) toggle.run(); });
+            expand.setRotation(expanded ? 180 : 0);
+            expand.setContentDescription(itemView.getContext().getString(expanded
+                    ? R.string.menu_section_collapse : R.string.menu_section_expand,
+                    itemView.getContext().getString(entry.titleRes)));
+            expandedContent.setVisibility(toggle != null && expanded ? View.VISIBLE : View.GONE);
+            clearRows();
+            expandedRefresh.setOnClickListener(null);
+            if (toggle == null || !expanded) return;
+            boolean loading = isFriends ? friendsLoading : groupsLoading;
+            boolean failed = isFriends ? friendsFailed : groupsFailed;
+            int count = isFriends ? friends.size() : groups.size();
+            int status = loading ? R.string.menu_section_loading : failed ? R.string.menu_section_error
+                    : count == 0 ? (isFriends ? R.string.menu_section_empty_friends : R.string.menu_section_empty_groups)
+                    : isFriends ? R.string.menu_section_online_snapshot : 0;
+            expandedStatus.setVisibility(status == 0 ? View.GONE : View.VISIBLE);
+            if (status != 0) expandedStatus.setText(status);
+            Runnable retry = isFriends ? retryFriends : retryGroups;
+            expandedRefresh.setText(failed ? R.string.menu_section_retry : R.string.menu_section_refresh);
+            expandedRefresh.setEnabled(!loading && retry != null);
+            expandedRefresh.setOnClickListener(retry == null ? null : v -> { if (current.getAsBoolean()) retry.run(); });
+            if (loading || failed) return;
+            if (isFriends) for (com.vktea.friends.Friend friend : friends) {
+                if (friend != null) addRow(friend.id, friend.name, friend.photo, false, friend.online, openFriend, current);
+            }
+            else for (com.vktea.groups.Group group : groups) {
+                if (group != null) addRow(group.id, group.name, group.photo, true, false, openGroup, current);
+            }
+        }
+
+        private void addRow(long id, String name, String photo, boolean group, boolean online,
+                            Consumer<Long> open, BooleanSupplier current) {
+            android.content.Context context = itemView.getContext();
+            float density = context.getResources().getDisplayMetrics().density;
+            android.widget.LinearLayout row = new android.widget.LinearLayout(context);
+            row.setOrientation(android.widget.LinearLayout.HORIZONTAL);
+            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            row.setMinimumHeight(Math.round(48 * density));
+            row.setPaddingRelative(Math.round(72 * density), 0, Math.round(16 * density), 0);
+            android.util.TypedValue background = new android.util.TypedValue();
+            context.getTheme().resolveAttribute(android.R.attr.selectableItemBackground, background, true);
+            if (background.resourceId != 0) row.setBackgroundResource(background.resourceId);
+            row.setOnClickListener(open == null ? null : v -> { if (current.getAsBoolean()) open.accept(id); });
+            row.setContentDescription(online ? context.getString(R.string.menu_section_friend_online, name) : name);
+            ImageView avatar = new ImageView(context);
+            int size = Math.round(32 * density);
+            avatar.setLayoutParams(new android.widget.LinearLayout.LayoutParams(size, size));
+            avatar.setContentDescription(null);
+            com.vktea.msg.MessageAvatars.bind(avatar, photo, group);
+            TextView label = new TextView(context);
+            android.widget.LinearLayout.LayoutParams lp = new android.widget.LinearLayout.LayoutParams(0, -2, 1);
+            lp.setMarginStart(Math.round(12 * density));
+            label.setLayoutParams(lp); label.setText(name); label.setSingleLine(true);
+            label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            label.setTextColor(ContextCompat.getColor(context, R.color.almost_black));
+            label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            row.addView(avatar); row.addView(label);
+            if (online) {
+                TextView dot = new TextView(context); dot.setText("●");
+                dot.setTextColor(ContextCompat.getColor(context, R.color.vk_blue));
+                dot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                row.addView(dot);
+            }
+            expandedRows.addView(row);
         }
     }
 }

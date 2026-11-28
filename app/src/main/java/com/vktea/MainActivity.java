@@ -61,6 +61,9 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
         private com.vktea.audio.SimilarTracksRequest.Claim pendingSimilar;
     }
     private com.vktea.menu.BirthdayController birthdays;
+    private com.vktea.menu.MenuGroupsController menuGroups;
+    private boolean menuFriendsExpanded, menuFriendsLoading, menuFriendsFailed;
+    private List<com.vktea.friends.Friend> menuFriends = java.util.Collections.emptyList();
     private boolean dateReceiverRegistered;
     private final android.content.BroadcastReceiver dateUpdates = new android.content.BroadcastReceiver() {
         @Override public void onReceive(android.content.Context context, Intent intent) {
@@ -137,6 +140,9 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
         menuAdapter.setBirthdayActions(this::openBirthdayProfile, () -> {
             if (birthdays != null) birthdays.retry();
         });
+        menuAdapter.setExpandableActions(this::toggleMenuFriends, this::toggleMenuGroups,
+                this::refreshMenuFriends, this::refreshMenuGroups,
+                this::openBirthdayProfile, this::openMenuGroup);
         menuView.setAdapter(menuAdapter);
         ViewCompat.setOnApplyWindowInsetsListener(menuView, (v, insets) -> {
             Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
@@ -321,6 +327,7 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
 
     @Override protected void onDestroy() {
         if (birthdays != null) { birthdays.close(); birthdays = null; }
+        if (menuGroups != null) { menuGroups.close(); menuGroups = null; }
         super.onDestroy();
     }
 
@@ -328,12 +335,60 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
         return com.vktea.friends.FriendsRepository.create(this);
     }
 
+    protected com.vktea.groups.GroupsRepository createMenuGroupsRepository() {
+        return com.vktea.groups.GroupsRepository.create(this);
+    }
+
+    private void toggleMenuFriends() {
+        if (headerSessionGeneration != Session.generation()) { onSessionChanged(); return; }
+        menuFriendsExpanded = !menuFriendsExpanded;
+        renderMenuFriends();
+        if (menuFriendsExpanded && birthdays == null) openBirthdayMenu();
+    }
+
+    private void refreshMenuFriends() {
+        if (headerSessionGeneration != Session.generation()) { onSessionChanged(); return; }
+        if (birthdays == null) openBirthdayMenu(); else birthdays.retry();
+    }
+
+    private void renderMenuFriends() {
+        if (menuAdapter != null) menuAdapter.setFriendsSection(menuFriendsExpanded,
+                menuFriendsLoading, menuFriendsFailed, menuFriends, headerSessionGeneration);
+    }
+
+    private void toggleMenuGroups() {
+        if (headerSessionGeneration != Session.generation()) { onSessionChanged(); return; }
+        if (menuGroups == null) {
+            menuGroups = new com.vktea.menu.MenuGroupsController(this, createMenuGroupsRepository(),
+                    (expanded, loading, failed, groups) -> {
+                        if (!isFinishing() && !isDestroyed()) menuAdapter.setGroupsSection(expanded, loading, failed, groups, headerSessionGeneration);
+                    });
+        }
+        menuGroups.toggle();
+    }
+
+    private void refreshMenuGroups() { if (menuGroups != null) menuGroups.refresh(); }
+
+    private void openMenuGroup(long id) {
+        if (id <= 0 || headerSessionGeneration != Session.generation() || !Session.isAuthorized(this)) return;
+        openFragment(com.vktea.feed.ProfileFragment.newInstance(-id), R.string.groups_profile_title);
+    }
+
     private void openBirthdayMenu() {
         if (isFinishing() || isDestroyed() || menuAdapter == null) return;
         if (birthdays == null) {
             birthdays = new com.vktea.menu.BirthdayController(this, createBirthdayRepository(),
-                    java.util.Calendar::getInstance, (result, failed) -> {
-                        if (!isFinishing() && !isDestroyed()) menuAdapter.setBirthdays(result, failed);
+                    java.util.Calendar::getInstance, new com.vktea.menu.BirthdayController.View() {
+                        @Override public void render(com.vktea.menu.BirthdayDates.Result result, boolean failed) {
+                            if (!isFinishing() && !isDestroyed()) menuAdapter.setBirthdays(result, failed, headerSessionGeneration);
+                        }
+                        @Override public void renderFriends(List<com.vktea.friends.Friend> friends, boolean loading, boolean failed) {
+                            if (isFinishing() || isDestroyed()) return;
+                            menuFriends = new ArrayList<>(friends.subList(0, Math.min(5, friends.size())));
+                            menuFriendsLoading = loading;
+                            menuFriendsFailed = failed;
+                            renderMenuFriends();
+                        }
                     });
         }
         birthdays.opened();
@@ -359,6 +414,11 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
                 && headerAccountId.equals(session.userId) && session.token != null && !session.token.isEmpty();
         headerSessionGeneration = session.generation;
         headerAccountId = session.userId;
+        menuFriendsExpanded = menuFriendsLoading = menuFriendsFailed = false;
+        menuFriends = java.util.Collections.emptyList();
+        renderMenuFriends();
+        if (menuGroups != null) menuGroups.sessionChanged();
+        else menuAdapter.setGroupsSection(false, false, false, java.util.Collections.emptyList(), session.generation);
         if (birthdays != null) {
             birthdays.sessionChanged();
             if (drawer.isDrawerOpen(findViewById(R.id.left_menu_drawer))) birthdays.opened();

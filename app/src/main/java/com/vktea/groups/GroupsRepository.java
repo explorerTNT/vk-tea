@@ -9,5 +9,7 @@ public interface GroupsRepository extends AutoCloseable {
     interface Callback<T> { void success(T value); void error(GroupsError error); }
     static GroupsRepository create(Context context) { return new VkGroupsRepository(context.getApplicationContext()); }
     Request load(Callback<List<Group>> callback);
+    /** Preview of the first page. Production transport overrides this with a bounded read. */
+    default Request loadPreview(Callback<List<Group>> callback) { return load(callback); }
     @Override void close();
 }

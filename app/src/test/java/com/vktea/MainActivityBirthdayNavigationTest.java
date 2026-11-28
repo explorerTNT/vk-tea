@@ -5,6 +5,8 @@ import static org.robolectric.Shadows.shadowOf;
 import android.content.ComponentName;
 import android.content.Context;
 import android.os.Looper;
+import android.widget.FrameLayout;
+import androidx.recyclerview.widget.RecyclerView;
 import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.fragment.app.Fragment;
 import com.vktea.audio.AudioPlaybackService;
@@ -66,14 +68,39 @@ public class MainActivityBirthdayNavigationTest {
         assertFalse(drawer.closed);
     }
 
+    @Test public void unopenedGroupSectionStillWorksAfterAccountSwitch() {
+        Host host = controller.get();
+        Session.save(context, "another-synthetic-token", "102");
+        shadowOf(Looper.getMainLooper()).idle();
+        com.vktea.menu.LeftMenuAdapter adapter = ReflectionHelpers.getField(host, "menuAdapter");
+        java.util.List<com.vktea.menu.MenuEntry> entries = ReflectionHelpers.getField(host, "menu");
+        int index = -1;
+        for (int i = 0; i < entries.size(); i++) if (entries.get(i).id == R.id.menu_groups) index = i + 2;
+        assertTrue(index >= 0);
+        RecyclerView.ViewHolder holder = adapter.onCreateViewHolder(new FrameLayout(host), adapter.getItemViewType(index));
+        adapter.onBindViewHolder(holder, index);
+        holder.itemView.findViewById(R.id.menu_expand).performClick();
+        assertEquals(1, host.groupLoads);
+    }
+
     public static class Host extends MainActivity {
         Fragment opened;
+        int groupLoads;
         @Override public void openFragment(Fragment fragment, int titleRes) {
             opened = fragment;
             super.openFragment(fragment, titleRes);
         }
         @Override protected void subscribeCounterUpdates() { }
         @Override protected void unsubscribeCounterUpdates() { }
+        @Override protected com.vktea.groups.GroupsRepository createMenuGroupsRepository() {
+            return new com.vktea.groups.GroupsRepository() {
+                @Override public Request load(Callback<java.util.List<com.vktea.groups.Group>> callback) {
+                    groupLoads++;
+                    return () -> { };
+                }
+                @Override public void close() { }
+            };
+        }
     }
     public static class TrackingDrawer extends DrawerLayout {
         boolean closed;

@@ -11,7 +11,8 @@
     <FrameLayout
         android:id="@+id/toolbar_burger"
         android:layout_width="56dp"
-        android:layout_height="match_parent">
+        android:layout_height="match_parent"
+        android:contentDescription="@string/menu_open">
 
         <ImageView
             android:layout_width="24dp"
