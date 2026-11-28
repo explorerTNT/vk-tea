@@ -30,7 +30,7 @@ import com.vktea.auth.Session;
 
 import java.util.List;
 
-/** A read-only friend directory. Opening a row never changes friendships or sends messages. */
+/** Friend directory; mutations require an explicit action and confirmation. */
 public class FriendsFragment extends Fragment {
     private FriendsViewModel model;
     private FriendRequestsViewModel requests;
@@ -115,6 +115,7 @@ public class FriendsFragment extends Fragment {
                 if (showingRequests) FriendsFragment.this.openProfile(friend);
             }
             @Override public void openChat(Friend friend) { }
+            @Override public void respond(Friend friend, View anchor) { showRequestActions(friend, anchor); }
         }, false);
         list.setAdapter(showingRequests ? requestsAdapter : adapter);
         tabs.addTab(tabs.newTab().setText(R.string.friends_all));
@@ -198,6 +199,7 @@ public class FriendsFragment extends Fragment {
         tabs.selectTab(tabs.getTabAt(2));
         searchRow.setVisibility(View.GONE);
         cacheNotice.setVisibility(View.GONE);
+        requestsAdapter.setRequestsEnabled(!state.loading && !state.actionInFlight);
         requestsAdapter.submit(state.items);
         refresh.setRefreshing(state.refreshing);
         emptyState.setVisibility(state.items.isEmpty() ? View.VISIBLE : View.GONE);
@@ -207,8 +209,37 @@ public class FriendsFragment extends Fragment {
                 : state.total > 0 ? R.string.friends_requests_no_profiles : R.string.friends_requests_empty);
         noticeRow.setVisibility(state.error == null ? View.GONE : View.VISIBLE);
         if (state.error != null) notice.setText(errorText(state.error));
-        requestsMore.setVisibility(state.hasMore && !state.loading && state.error == null ? View.VISIBLE : View.GONE);
+        requestsMore.setVisibility(state.hasMore && !state.loading && !state.actionInFlight && state.error == null ? View.VISIBLE : View.GONE);
         rendering = false;
+    }
+
+    private boolean requestRowIsCurrent(Friend friend) {
+        FriendRequestsViewModel.State current = requests.getCurrentState();
+        return isAdded() && showingRequests && requests.isCurrentSession() && current != null
+                && !current.loading && !current.actionInFlight && current.items.contains(friend);
+    }
+
+    private void showRequestActions(Friend friend, View anchor) {
+        if (!requestRowIsCurrent(friend)) return;
+        PopupMenu actions = new PopupMenu(requireContext(), anchor);
+        actions.getMenu().add(0, 1, 0, R.string.friends_request_accept);
+        actions.getMenu().add(0, 2, 1, R.string.friends_request_decline);
+        actions.setOnMenuItemClickListener(item -> {
+            if (!requestRowIsCurrent(friend)) return true;
+            confirmRequest(friend, item.getItemId() == 1);
+            return true;
+        });
+        actions.show();
+    }
+
+    void confirmRequest(Friend friend, boolean accept) {
+        if (!requestRowIsCurrent(friend)) return;
+        new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                .setMessage(getString(accept ? R.string.friends_request_accept_confirm : R.string.friends_request_decline_confirm, friend.name))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(accept ? R.string.friends_request_accept : R.string.friends_request_decline,
+                        (dialog, which) -> { if (requestRowIsCurrent(friend)) requests.respond(friend, accept); })
+                .show();
     }
 
     private static int errorText(FriendsError error) {

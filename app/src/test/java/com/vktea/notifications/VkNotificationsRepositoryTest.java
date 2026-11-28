@@ -125,6 +125,50 @@ public class VkNotificationsRepositoryTest {
         assertEquals(1, requests.size());
     }
 
+    @Test public void markViewedIsOneExplicitPostAndRequiresConfirmedSuccess() throws Exception {
+        create(chain -> response(chain, 200, "{\"response\":1}"));
+        MarkResult result = new MarkResult();
+        repository.markViewed(com.vktea.auth.Session.generation(), result);
+        await(() -> result.calls == 1);
+        assertEquals(Boolean.TRUE, result.value); assertNull(result.error);
+        assertEquals(1, requests.size()); assertEquals("POST", requests.get(0).method());
+        assertEquals("/method/notifications.markAsViewed", requests.get(0).url().encodedPath());
+        assertNotNull(requests.get(0).url().queryParameter("sig"));
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2));
+        assertEquals(1, requests.size());
+    }
+
+    @Test public void markViewedZeroMalformedAndNetworkFailureNeverBecomeConfirmedOrRetry() throws Exception {
+        String[] bodies = {"{\"response\":0}", "{}"};
+        for (String body : bodies) {
+            if (repository != null) repository.close();
+            create(chain -> response(chain, 200, body));
+            MarkResult result = new MarkResult(); repository.markViewed(com.vktea.auth.Session.generation(), result);
+            await(() -> result.calls == 1);
+            assertNull(result.value); assertEquals(NotificationsError.Kind.MALFORMED, result.error.kind);
+        }
+        repository.close();
+        create(chain -> { throw new IOException("Synthetic private failure"); });
+        MarkResult unknown = new MarkResult(); repository.markViewed(com.vktea.auth.Session.generation(), unknown);
+        await(() -> unknown.calls == 1);
+        assertNull(unknown.value); assertEquals(NotificationsError.Kind.NETWORK, unknown.error.kind);
+        assertFalse(unknown.error.toString().contains("private"));
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2));
+        assertEquals(3, requests.size());
+    }
+
+    @Test public void markViewedDoesNotSendWhenSessionChangesBeforeDispatch() {
+        create(chain -> response(chain, 200, "{\"response\":1}"));
+        MarkResult result = new MarkResult();
+        long old = com.vktea.auth.Session.generation();
+        repository.markViewed(old, result);
+        com.vktea.auth.Session.save(org.robolectric.RuntimeEnvironment.getApplication(), "synthetic-next-token", "42");
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(0, requests.size()); assertEquals(1, result.calls);
+        assertEquals(NotificationsError.Kind.AUTH, result.error.kind);
+        org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("session", 0).edit().clear().commit();
+    }
+
     @Test public void cancelSuppressesInFlightDelivery() throws Exception {
         CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
         create(chain -> {
@@ -163,5 +207,11 @@ public class VkNotificationsRepositoryTest {
         @Override public void success(EventPage value) { page = value; complete(); }
         @Override public void error(NotificationsError value) { error = value; complete(); }
         private void complete() { calls++; main = Looper.myLooper() == Looper.getMainLooper(); }
+    }
+
+    private static final class MarkResult implements NotificationsRepository.Callback<Boolean> {
+        Boolean value; NotificationsError error; int calls;
+        @Override public void success(Boolean value) { this.value = value; calls++; }
+        @Override public void error(NotificationsError error) { this.error = error; calls++; }
     }
 }

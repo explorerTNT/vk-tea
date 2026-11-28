@@ -55,6 +55,61 @@ final class VkFriendRequestsRepository implements FriendRequestsRepository {
         return () -> cancelled.set(true);
     }
 
+    @Override public FriendsRepository.Request respond(long userId, boolean accept, ActionCallback callback) {
+        AtomicBoolean cancelled = new AtomicBoolean();
+        Session.Snapshot snapshot = Session.snapshot(context);
+        if (closed || userId <= 0 || snapshot.token == null || snapshot.token.isEmpty()
+                || snapshot.userId == null || snapshot.userId.isEmpty()) {
+            if (!closed) callback.error(new FriendsError(FriendsError.Kind.AUTH));
+            return () -> cancelled.set(true);
+        }
+        class Action {
+            boolean current() {
+                Session.Snapshot now = Session.snapshot(context);
+                return !closed && !cancelled.get() && now.generation == snapshot.generation
+                        && snapshot.userId.equals(now.userId) && now.token != null && !now.token.isEmpty();
+            }
+            void error(Exception failure) {
+                if (current()) callback.error(new FriendsError(failure instanceof java.io.IOException ? FriendsError.Kind.NETWORK
+                        : failure instanceof VKApi.SessionChangedException ? FriendsError.Kind.AUTH : FriendsError.Kind.API));
+            }
+            void mutate() {
+                // Capture the same session inside VKApi while Session.save/clear cannot interleave.
+                synchronized (Session.class) {
+                    if (!current()) return;
+                    VKApi.mutate(context, accept ? "friends.add" : "friends.delete", "user_id=" + userId, new VKApi.Callback() {
+                    @Override public void success(JSONObject root) {
+                        if (!current()) return;
+                        // Coffee parses friends.add as an integer and friends.delete as {success:1}.
+                        Object response = root.opt("response");
+                        boolean ok = accept ? response instanceof Number && ((Number) response).intValue() == 2
+                                : response instanceof JSONObject && ((JSONObject) response).optInt("success", 0) == 1
+                                    && ((JSONObject) response).optInt("friend_deleted", 0) != 1;
+                        if (ok) callback.success(); else callback.error(new FriendsError(FriendsError.Kind.API));
+                    }
+                    @Override public void error(Exception failure) { Action.this.error(failure); }
+                    });
+                }
+            }
+        }
+        Action action = new Action();
+        // Avoid turning an outdated request into a new outgoing request or deleting an existing friend.
+        // VK does not expose an atomic compare-and-delete, so the status could still change between calls.
+        VKApi.get(context, "friends.areFriends", "user_ids=" + userId, new VKApi.Callback() {
+            @Override public void success(JSONObject root) {
+                if (!action.current()) return;
+                JSONArray rows = root.optJSONArray("response");
+                JSONObject row = rows != null && rows.length() == 1 ? rows.optJSONObject(0) : null;
+                if (row == null || row.optLong("user_id", 0) != userId || row.optInt("friend_status", -1) != 2) {
+                    callback.error(new FriendsError(FriendsError.Kind.API)); return;
+                }
+                action.mutate();
+            }
+            @Override public void error(Exception failure) { action.error(failure); }
+        });
+        return () -> cancelled.set(true);
+    }
+
     static Page parse(JSONObject root, int offset) throws JSONException {
         JSONObject response = root.getJSONObject("response");
         int total = response.optInt("count", -1);

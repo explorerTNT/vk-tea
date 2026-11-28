@@ -42,7 +42,10 @@ final class VkNotificationsRepository implements NotificationsRepository {
     private volatile boolean closed;
     VkNotificationsRepository(Context context) {
         this(new OkHttpClient(), HttpUrl.get("https://api.vk.com/"),
-                () -> new Snapshot(Session.getToken(context), Session.getSecret(context), Session.getUserId(context)));
+                () -> {
+                    Session.Snapshot session = Session.snapshot(context);
+                    return new Snapshot(session.token, session.secret, session.userId);
+                });
     }
     VkNotificationsRepository(OkHttpClient original, HttpUrl endpoint, Sessions sessions) {
         this.endpoint = endpoint; this.sessions = sessions;
@@ -71,7 +74,91 @@ final class VkNotificationsRepository implements NotificationsRepository {
         if (closed) load.cancel(); else main.post(load::start);
         return load;
     }
-    @Override public void close() { closed = true; for (Load load : loads) load.cancel(); }
+
+    @Override public Request markViewed(long expectedSession, Callback<Boolean> callback) {
+        Snapshot snapshot = sessions.get();
+        MarkViewed operation = new MarkViewed(snapshot == null ? new Snapshot("", "", "") : snapshot,
+                expectedSession, callback);
+        marks.add(operation);
+        if (closed) operation.cancel(); else main.post(operation::start);
+        return operation;
+    }
+    private final Set<MarkViewed> marks = ConcurrentHashMap.newKeySet();
+
+    private final class MarkViewed implements Request {
+        final Snapshot snapshot;
+        final long expectedSession;
+        final Callback<Boolean> callback;
+        volatile boolean canceled, finished;
+        volatile Call call;
+        MarkViewed(Snapshot snapshot, long expectedSession, Callback<Boolean> callback) {
+            this.snapshot = snapshot; this.expectedSession = expectedSession; this.callback = callback;
+        }
+        boolean active() { return !canceled && !finished && !closed; }
+        void start() {
+            if (!active()) return;
+            synchronized (Session.class) {
+                try { if (Long.parseLong(snapshot.user) <= 0) throw new NumberFormatException(); }
+                catch (NumberFormatException invalid) { finish(null, new NotificationsError(NotificationsError.Kind.AUTH)); return; }
+                if (snapshot.token.isEmpty() || expectedSession != Session.generation() || !snapshot.matches(sessions.get())) {
+                    finish(null, new NotificationsError(NotificationsError.Kind.AUTH)); return;
+                }
+                HttpUrl.Builder url = endpoint.newBuilder().addPathSegments("method/notifications.markAsViewed")
+                        .addQueryParameter("access_token", snapshot.token).addQueryParameter("https", "1")
+                        .addQueryParameter("lang", Locale.getDefault().getLanguage()).addQueryParameter("v", "5.82");
+                HttpUrl unsigned = url.build();
+                if (!snapshot.secret.isEmpty()) url.addQueryParameter("sig", sortedSignature(unsigned, snapshot.secret));
+                okhttp3.Request request = new okhttp3.Request.Builder().url(url.build())
+                        .header("User-Agent", VKApi.userAgent())
+                        .post(okhttp3.RequestBody.create(new byte[0], null)).build();
+                call = client.newCall(request);
+                if (!active()) { call.cancel(); return; }
+                call.enqueue(new okhttp3.Callback() {
+                    @Override public void onFailure(Call failed, IOException ignored) {
+                        deliver(null, new NotificationsError(NotificationsError.Kind.NETWORK));
+                    }
+                    @Override public void onResponse(Call completed, Response response) {
+                        try (Response received = response) {
+                            if (!received.isSuccessful()) {
+                                int status = received.code();
+                                NotificationsError.Kind kind = status == 429 ? NotificationsError.Kind.RATE_LIMITED
+                                        : status == 401 ? NotificationsError.Kind.AUTH : status == 403 ? NotificationsError.Kind.ACCESS : NotificationsError.Kind.HTTP;
+                                deliver(null, new NotificationsError(kind, 0, status)); return;
+                            }
+                            ResponseBody body = received.body();
+                            if (body == null || body.source().request(MAX_BYTES + 1) && body.source().buffer().size() > MAX_BYTES) {
+                                deliver(null, new NotificationsError(NotificationsError.Kind.MALFORMED)); return;
+                            }
+                            JSONObject root = new JSONObject(body.string());
+                            JSONObject error = root.optJSONObject("error");
+                            if (error != null) { deliver(null, apiError(error.optInt("error_code", 0))); return; }
+                            Object result = root.opt("response");
+                            if (!(result instanceof Number) || ((Number) result).doubleValue() != 1d) {
+                                deliver(null, new NotificationsError(NotificationsError.Kind.MALFORMED)); return;
+                            }
+                            deliver(Boolean.TRUE, null);
+                        } catch (IOException ignored) { deliver(null, new NotificationsError(NotificationsError.Kind.NETWORK)); }
+                        catch (JSONException | RuntimeException ignored) { deliver(null, new NotificationsError(NotificationsError.Kind.MALFORMED)); }
+                    }
+                });
+            }
+        }
+        void deliver(Boolean result, NotificationsError failure) { main.post(() -> finish(result, failure)); }
+        void finish(Boolean result, NotificationsError failure) {
+            if (!active()) return;
+            if (expectedSession != Session.generation() || !snapshot.matches(sessions.get())) {
+                result = null; failure = new NotificationsError(NotificationsError.Kind.AUTH);
+            }
+            finished = true; marks.remove(this);
+            if (failure != null) callback.error(failure); else callback.success(result);
+        }
+        @Override public void cancel() {
+            canceled = true; Call current = call; if (current != null) current.cancel(); marks.remove(this);
+        }
+    }
+    @Override public void close() {
+        closed = true; for (Load load : loads) load.cancel(); for (MarkViewed mark : marks) mark.cancel();
+    }
     private final class Load implements Request {
         final Snapshot snapshot;
         final String cursor;

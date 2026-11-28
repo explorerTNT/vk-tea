@@ -32,6 +32,17 @@ public class VKApi {
     private static final String OFFICIAL_APP_VERSION = "8.185-55039";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     private static final okhttp3.OkHttpClient CLIENT = new okhttp3.OkHttpClient();
+    private static final okhttp3.OkHttpClient MUTATION_CLIENT = mutationClient(CLIENT);
+
+    static okhttp3.OkHttpClient mutationClient(okhttp3.OkHttpClient source) {
+        return source.newBuilder().retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false)
+                // OkHttp may replay a 503 with Retry-After: 0 even if connection retries are disabled.
+                .addNetworkInterceptor(chain -> {
+                    okhttp3.Response response = chain.proceed(chain.request());
+                    return response.code() == 503
+                            ? response.newBuilder().header("Retry-After", "2147483647").build() : response;
+                }).build();
+    }
 
     public static String userAgent() {
         return String.format(Locale.US,
@@ -52,6 +63,15 @@ public class VKApi {
     /** @param version API-версия конкретного вызова (null = 5.82); например getHistory с reply_message - 5.92. */
     public static void get(Context context, String method, String params, Callback callback, String version) {
         get(context, method, params, callback, CLIENT, version);
+    }
+
+    /** One attempt only for user-confirmed account changes; no automatic redirects or connection retries. */
+    public static void mutate(Context context, String method, String params, Callback callback) {
+        get(context, method, params, callback, MUTATION_CLIENT, null);
+    }
+
+    public static void mutate(Context context, String method, String params, Callback callback, String version) {
+        get(context, method, params, callback, MUTATION_CLIENT, version);
     }
 
     /** Package-private transport injection is used only by offline synthetic tests. */
@@ -94,6 +114,9 @@ public class VKApi {
                     return;
                 }
                 try (okhttp3.Response response = client.newCall(request).execute()) {
+                    if (client == MUTATION_CLIENT && !response.isSuccessful()) {
+                        throw new IOException("VK mutation returned an HTTP error");
+                    }
                     String body = response.body() != null ? response.body().string() : "";
                     JSONObject root = new JSONObject(body);
                     if (root.has("response")) {

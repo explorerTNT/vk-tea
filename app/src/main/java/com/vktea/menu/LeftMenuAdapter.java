@@ -111,6 +111,10 @@ public class LeftMenuAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
     }
 
     public void setHeaderUser(com.vktea.api.User user) {
+        setHeaderUser(user, true);
+    }
+
+    public void setHeaderUser(com.vktea.api.User user, boolean updateCounters) {
         this.user = user;
         notifyItemChanged(1);
         if (user == null) {
@@ -118,7 +122,7 @@ public class LeftMenuAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
             applyCounter(R.id.menu_messages, 0);
             applyCounter(R.id.menu_feedback, 0);
             applyCounter(R.id.menu_groups, 0);
-        } else if (user.counters != null) {
+        } else if (updateCounters && user.counters != null) {
             applyCounter(R.id.menu_friends, user.counters.friends);
             applyCounter(R.id.menu_messages, user.counters.messages);
             applyCounter(R.id.menu_feedback, user.counters.notifications);
@@ -134,6 +138,11 @@ public class LeftMenuAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
                 notifyItemChanged(i + 2);
             }
         }
+    }
+
+    public void setNotificationCounters(int messages, int notifications) {
+        applyCounter(R.id.menu_messages, Math.max(0, messages));
+        applyCounter(R.id.menu_feedback, Math.max(0, notifications));
     }
 
     public void setSystemInsets(int top, int bottom) {

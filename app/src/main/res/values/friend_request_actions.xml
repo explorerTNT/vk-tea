@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="friends_request_actions">Действия с заявкой от %1$s</string>
+    <string name="friends_request_accept">Принять</string>
+    <string name="friends_request_decline">Отклонить</string>
+    <string name="friends_request_accept_confirm">Принять заявку в друзья от %1$s?</string>
+    <string name="friends_request_decline_confirm">Отклонить заявку в друзья от %1$s?</string>
+</resources>

@@ -48,11 +48,52 @@ public class FriendRequestsTransportTest {
         old.success(new JSONObject("{response:{count:0,items:[]}}"));
         assertEquals(0, delivered[0]);
     }
+    @Test public void onlyCurrentIncomingRequestCanBeAcceptedOrDeclined() throws Exception {
+        final int[] success = {0}, errors = {0};
+        FriendRequestsRepository.ActionCallback result = new FriendRequestsRepository.ActionCallback() {
+            @Override public void success() { success[0]++; }
+            @Override public void error(FriendsError error) { errors[0]++; }
+        };
+        repository.respond(42, true, result);
+        assertEquals("friends.areFriends", FakeApi.method);
+        assertEquals("user_ids=42", FakeApi.params);
+        FakeApi.callback.success(new JSONObject("{response:[{user_id:42,friend_status:2}]}"));
+        assertEquals("friends.add", FakeApi.method);
+        FakeApi.callback.success(new JSONObject("{response:2}"));
+        assertEquals(1, success[0]);
+        repository.respond(42, false, result);
+        FakeApi.callback.success(new JSONObject("{response:[{user_id:42,friend_status:3}]}"));
+        assertEquals("friends.areFriends", FakeApi.method);
+        assertEquals(1, errors[0]);
+        repository.respond(42, false, result);
+        FakeApi.callback.success(new JSONObject("{response:[{user_id:42,friend_status:2}]}"));
+        assertEquals("friends.delete", FakeApi.method);
+        FakeApi.callback.success(new JSONObject("{response:{success:1}}"));
+        assertEquals(2, success[0]);
+    }
+    @Test public void cancelledOrStalePreflightNeverMutatesAccount() throws Exception {
+        FriendRequestsRepository.ActionCallback result = new FriendRequestsRepository.ActionCallback() {
+            @Override public void success() { fail(); }
+            @Override public void error(FriendsError error) { fail(); }
+        };
+        FriendsRepository.Request request = repository.respond(42, false, result);
+        VKApi.Callback preflight = FakeApi.callback;
+        request.cancel();
+        preflight.success(new JSONObject("{response:[{user_id:42,friend_status:2}]}"));
+        assertEquals("friends.areFriends", FakeApi.method);
+        repository.respond(42, true, result); preflight = FakeApi.callback;
+        Session.save(context, "different-synthetic-token", "102");
+        preflight.success(new JSONObject("{response:[{user_id:42,friend_status:2}]}"));
+        assertEquals("friends.areFriends", FakeApi.method);
+    }
     @Implements(value = VKApi.class, isInAndroidSdk = false)
     public static class FakeApi {
         static String method, params;
         static VKApi.Callback callback;
         @Implementation protected static void get(Context context, String name, String query, VKApi.Callback result) {
+            method = name; params = query; callback = result;
+        }
+        @Implementation protected static void mutate(Context context, String name, String query, VKApi.Callback result) {
             method = name; params = query; callback = result;
         }
     }

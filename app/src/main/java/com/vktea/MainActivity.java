@@ -244,7 +244,7 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
                     runOnUiThread(() -> {
                         if (isFinishing() || isDestroyed() || profileSessionGeneration != Session.generation()) return;
                         synchronizeCounterSession();
-                        menuAdapter.setHeaderUser(user);
+                        menuAdapter.setHeaderUser(user, !authoritativeCountersLoaded);
                         // Preserve the original badge if the dedicated counter request fails,
                         // without letting an older profile response replace fresher counters.
                         if (!authoritativeCountersLoaded && user.counters != null) {
@@ -406,6 +406,42 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
         com.vktea.api.VKApi.get(this, "account.getCounters", "filter=messages,notifications", callback);
     }
 
+    /** Refresh both badges from VK after confirmed mark-as-viewed; never guess a local zero. */
+    public void refreshNotificationCounters(long expectedSession) {
+        synchronized (Session.class) {
+            if (expectedSession != Session.generation() || !countersStarted || !Session.isAuthorized(this)) return;
+            final long requestGeneration = ++countersRequestGeneration;
+            final long requestLifecycle = countersLifecycleGeneration;
+            authoritativeCountersLoaded = true; // Do not let an older profile response restore stale badge counts.
+            countersLoading = true; countersPending = false;
+            requestCounters(new com.vktea.api.VKApi.Callback() {
+                @Override public void success(org.json.JSONObject response) {
+                    org.json.JSONObject data = response == null ? null : response.optJSONObject("response");
+                    boolean valid = validCounters(data);
+                    if (current()) {
+                        if (valid) {
+                            synchronizeCounterSession();
+                            authoritativeCountersLoaded = true;
+                            updateCounterBadge(data.optInt("messages"), data.optInt("notifications"));
+                        }
+                        Toast.makeText(MainActivity.this, valid ? R.string.notifications_mark_success
+                                : R.string.notifications_counter_unconfirmed, Toast.LENGTH_LONG).show();
+                    }
+                    finishCounters(requestGeneration);
+                }
+                @Override public void error(Exception ignored) {
+                    if (current()) Toast.makeText(MainActivity.this, R.string.notifications_counter_unconfirmed, Toast.LENGTH_LONG).show();
+                    finishCounters(requestGeneration);
+                }
+                private boolean current() {
+                    return countersStarted && !isFinishing() && !isDestroyed()
+                            && requestGeneration == countersRequestGeneration
+                            && requestLifecycle == countersLifecycleGeneration && expectedSession == Session.generation();
+                }
+            });
+        }
+    }
+
     private void onSessionChanged() {
         if (menuAdapter == null || isFinishing() || isDestroyed()) return;
         Session.Snapshot session = Session.snapshot(this);
@@ -453,7 +489,8 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
         requestCounters(new com.vktea.api.VKApi.Callback() {
             @Override public void success(org.json.JSONObject response) {
                 org.json.JSONObject data = response == null ? null : response.optJSONObject("response");
-                if (countersStarted && data != null && requestSessionGeneration == Session.generation()
+                if (countersStarted && data != null && requestGeneration == countersRequestGeneration
+                        && requestSessionGeneration == Session.generation()
                         && requestLifecycleGeneration == countersLifecycleGeneration) {
                     synchronizeCounterSession();
                     authoritativeCountersLoaded = true;
@@ -483,6 +520,16 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
         long count = (long) Math.max(0, messages) + Math.max(0, notifications);
         toolbarBadge.setVisibility(count > 0 ? View.VISIBLE : View.GONE);
         toolbarBadge.setText(String.valueOf(count));
+        if (menuAdapter != null) menuAdapter.setNotificationCounters(messages, notifications);
+    }
+
+    private static boolean validCounters(org.json.JSONObject data) {
+        return data != null && validCounter(data.opt("messages")) && validCounter(data.opt("notifications"));
+    }
+    private static boolean validCounter(Object value) {
+        if (!(value instanceof Number)) return false;
+        double number = ((Number) value).doubleValue();
+        return Double.isFinite(number) && number >= 0 && number <= Integer.MAX_VALUE && number == Math.rint(number);
     }
 
     private void finishCounters(long requestGeneration) {

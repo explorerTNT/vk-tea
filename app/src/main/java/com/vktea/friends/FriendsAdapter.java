@@ -22,10 +22,11 @@ public final class FriendsAdapter extends RecyclerView.Adapter<FriendsAdapter.Ho
     public interface Listener {
         void openProfile(Friend friend);
         void openChat(Friend friend);
+        default void respond(Friend friend, View anchor) { }
     }
     private final Listener listener;
     private final boolean allowChat;
-    private boolean cached;
+    private boolean cached, requestsEnabled = true;
     private List<Friend> items = Collections.emptyList();
 
     public FriendsAdapter(Listener listener) {
@@ -68,6 +69,10 @@ public final class FriendsAdapter extends RecyclerView.Adapter<FriendsAdapter.Ho
         if (cached != value) { cached = value; if (!items.isEmpty()) notifyItemRangeChanged(0, items.size()); }
     }
 
+    public void setRequestsEnabled(boolean value) {
+        if (requestsEnabled != value) { requestsEnabled = value; if (!items.isEmpty()) notifyItemRangeChanged(0, items.size()); }
+    }
+
     @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int type) {
         return new Holder(LayoutInflater.from(parent.getContext()).inflate(R.layout.item_friend, parent, false));
     }
@@ -85,10 +90,13 @@ public final class FriendsAdapter extends RecyclerView.Adapter<FriendsAdapter.Ho
         else if (friend.lastSeen > 0) holder.status.setText(holder.status.getContext().getString(R.string.friends_last_seen,
                 RuDate.format(Math.min(friend.lastSeen, Long.MAX_VALUE / 1000))));
         else holder.status.setText(friend.status.isEmpty() ? holder.status.getContext().getString(R.string.friends_offline_status) : friend.status);
-        holder.message.setContentDescription(holder.message.getContext().getString(R.string.friends_write, friend.name));
-        holder.message.setVisibility(allowChat ? View.VISIBLE : View.GONE);
+        holder.message.setImageResource(allowChat ? R.drawable.ic_menu_messages : R.drawable.photo_viewer_more);
+        holder.message.setContentDescription(holder.message.getContext().getString(
+                allowChat ? R.string.friends_write : R.string.friends_request_actions, friend.name));
+        holder.message.setVisibility(View.VISIBLE);
+        holder.message.setEnabled(allowChat || requestsEnabled);
         holder.itemView.setOnClickListener(view -> listener.openProfile(friend));
-        holder.message.setOnClickListener(allowChat ? view -> listener.openChat(friend) : null);
+        holder.message.setOnClickListener(allowChat ? view -> listener.openChat(friend) : view -> listener.respond(friend, view));
     }
 
     @Override public void onViewRecycled(@NonNull Holder holder) {
@@ -104,7 +112,8 @@ public final class FriendsAdapter extends RecyclerView.Adapter<FriendsAdapter.Ho
     static final class Holder extends RecyclerView.ViewHolder {
         final ImageView avatar;
         final TextView name, status;
-        final View online, message;
+        final View online;
+        final android.widget.ImageButton message;
         Holder(View view) {
             super(view);
             avatar = view.findViewById(R.id.friend_avatar);

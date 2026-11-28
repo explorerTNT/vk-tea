@@ -15,7 +15,7 @@ import java.util.Map;
  */
 final class FaveModels {
 
-    enum Kind { POST, PHOTO, VIDEO, LINK, USER, GROUP, UNKNOWN }
+    enum Kind { POST, PHOTO, VIDEO, LINK, ARTICLE, USER, GROUP, UNKNOWN }
 
     static final class FaveEntry {
         final Kind kind;
@@ -58,7 +58,7 @@ final class FaveModels {
                             ? names.get(value.optLong("from_id", 0)) : "Запись";
                     entries.add(new FaveEntry(Kind.POST, firstLine(value.optString("text", "")),
                             author, firstPhoto(value.optJSONArray("attachments")), "",
-                            value.optLong("from_id", 0), value.optLong("id", 0)));
+                            value.optLong("owner_id", 0), value.optLong("id", 0)));
                     break;
                 }
                 case "photo": {
@@ -75,12 +75,14 @@ final class FaveModels {
                 case "link": {
                     entries.add(new FaveEntry(Kind.LINK,
                             value.optString("title", value.optString("url", "Ссылка")),
-                            value.optString("url", ""), linkPreview(value), "", 0, 0));
+                            value.optString("url", ""), linkPreview(value),
+                            value.optString("url", ""), 0, 0));
                     break;
                 }
                 case "article": {
-                    entries.add(new FaveEntry(Kind.LINK, value.optString("title", "Статья"),
-                            value.optString("view_url", ""), linkPreview(value), "", 0, 0));
+                    entries.add(new FaveEntry(Kind.ARTICLE, value.optString("title", "Статья"),
+                            value.optString("view_url", ""), linkPreview(value), "",
+                            value.optLong("owner_id", 0), value.optLong("id", 0)));
                     break;
                 }
                 case "user": {

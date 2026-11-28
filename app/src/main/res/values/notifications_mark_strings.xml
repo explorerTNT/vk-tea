@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notifications_mark_all">Отметить все ответы просмотренными</string>
+    <string name="notifications_mark_confirm">Сбросить счётчик всех новых ответов? Действие затронет также категории, скрытые текущим фильтром.</string>
+    <string name="notifications_mark_action">Отметить</string>
+    <string name="notifications_mark_success">Ответы отмечены просмотренными</string>
+    <string name="notifications_mark_unconfirmed">Не удалось подтвердить отметку. Проверьте состояние ответов перед повтором.</string>
+    <string name="notifications_counter_unconfirmed">Ответы отмечены, но обновить счётчик не удалось.</string>
+</resources>

@@ -26,6 +26,7 @@ public class Session {
                 .putString(KEY_SECRET, secret != null ? secret : "")
                 .apply();
         GENERATION.incrementAndGet();
+        com.vktea.audio.AudioWidgetProvider.clear(context);
         com.vktea.msg.MessageLongPoll.sessionChanged();
         if (previousUser != null && !previousUser.equals(userId)) {
             clearAudioData(context);
@@ -54,6 +55,7 @@ public class Session {
     public static synchronized void clear(Context context) {
         prefs(context).edit().clear().apply();
         GENERATION.incrementAndGet();
+        com.vktea.audio.AudioWidgetProvider.clear(context);
         com.vktea.msg.MessageLongPoll.sessionChanged();
         clearAudioData(context);
         com.vktea.friends.FriendsDiskCache.clear(context);

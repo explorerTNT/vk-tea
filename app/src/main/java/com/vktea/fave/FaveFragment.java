@@ -6,11 +6,14 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
+import android.widget.ImageButton;
+import android.widget.PopupMenu;
 import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -47,6 +50,8 @@ public class FaveFragment extends Fragment {
     private boolean hasMore = true;
     private int requestGeneration;
     private long sessionGeneration;
+    private boolean removalPending;
+    private int removalGeneration;
     private final Runnable sessionChange = this::syncSession;
 
     @Nullable @Override
@@ -103,6 +108,7 @@ public class FaveFragment extends Fragment {
                         JSONObject data = response == null ? null : response.optJSONObject("response");
                         int total = data == null ? 0 : data.optInt("count", 0);
                         requireActivity().runOnUiThread(() -> {
+                            if (generation != requestGeneration || !isAdded() || getView() == null) return;
                             loadingData = false;
                             loadingView.setVisibility(View.GONE);
                             refresh.setRefreshing(false);
@@ -124,6 +130,7 @@ public class FaveFragment extends Fragment {
                     @Override public void error(Exception e) {
                         if (generation != requestGeneration || !isAdded() || getView() == null) return;
                         requireActivity().runOnUiThread(() -> {
+                            if (generation != requestGeneration || !isAdded() || getView() == null) return;
                             loadingData = false;
                             loadingView.setVisibility(View.GONE);
                             refresh.setRefreshing(false);
@@ -144,6 +151,10 @@ public class FaveFragment extends Fragment {
         VKApi.get(requireContext(), method, params, callback);
     }
 
+    protected void removeRequest(String method, String params, VKApi.Callback callback) {
+        VKApi.mutate(requireContext(), method, params, callback, "5.131");
+    }
+
     @Override public void onStart() {
         super.onStart();
         Session.addChangeListener(sessionChange);
@@ -158,6 +169,8 @@ public class FaveFragment extends Fragment {
     @Override public void onDestroyView() {
         ++requestGeneration;
         loadingData = false;
+        removalPending = false;
+        ++removalGeneration;
         super.onDestroyView();
     }
 
@@ -166,6 +179,8 @@ public class FaveFragment extends Fragment {
         sessionGeneration = Session.generation();
         ++requestGeneration;
         loadingData = false;
+        removalPending = false;
+        ++removalGeneration;
         clearEntries();
         loadingView.setVisibility(View.GONE);
         refresh.setRefreshing(false);
@@ -202,6 +217,7 @@ public class FaveFragment extends Fragment {
                 }
                 break;
             case LINK:
+            case ARTICLE:
                 if (!entry.subtitle.isEmpty()) {
                     try {
                         startActivity(new Intent(requireContext(), com.vktea.auth.AuthWebViewActivity.class)
@@ -224,6 +240,63 @@ public class FaveFragment extends Fragment {
         }
     }
 
+    private void showActions(View anchor, FaveModels.FaveEntry entry) {
+        if (!canAct(entry) || FaveRemoval.forEntry(entry) == null) return;
+        PopupMenu menu = new PopupMenu(requireContext(), anchor);
+        menu.getMenu().add(0, 1, 0, R.string.fave_remove).setOnMenuItemClickListener(item -> {
+            if (!canAct(entry)) return true;
+            final long generation = sessionGeneration;
+            new AlertDialog.Builder(requireContext())
+                    .setMessage(R.string.fave_remove_confirm)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(R.string.fave_remove, (dialog, which) -> {
+                        if (generation == Session.generation() && canAct(entry)) remove(entry, generation);
+                    }).show();
+            return true;
+        });
+        menu.show();
+    }
+
+    private boolean canAct(FaveModels.FaveEntry entry) {
+        return isAdded() && getView() != null && sessionGeneration == Session.generation()
+                && !removalPending && entries.contains(entry) && Session.isAuthorized(requireContext());
+    }
+
+    private void remove(FaveModels.FaveEntry entry, long generation) {
+        FaveRemoval action = FaveRemoval.forEntry(entry);
+        if (action == null || !canAct(entry)) return;
+        removalPending = true;
+        final int mutation = ++removalGeneration;
+        removeRequest(action.method, action.params, new VKApi.Callback() {
+            @Override public void success(JSONObject response) {
+                Object value = response == null ? null : response.opt("response");
+                finishRemoval(entry, generation, mutation, Boolean.TRUE.equals(value)
+                        || value instanceof Number && ((Number) value).intValue() == 1);
+            }
+            @Override public void error(Exception error) { finishRemoval(entry, generation, mutation, false); }
+        });
+    }
+
+    private void finishRemoval(FaveModels.FaveEntry entry, long generation, int mutation, boolean success) {
+        if (!isAdded()) return;
+        requireActivity().runOnUiThread(() -> {
+            if (!isAdded() || getView() == null || sessionGeneration != generation
+                    || Session.generation() != generation || !removalPending || removalGeneration != mutation) return;
+            removalPending = false;
+            Toast.makeText(requireContext(), success ? R.string.fave_remove_done : R.string.fave_remove_failed,
+                    Toast.LENGTH_SHORT).show();
+            if (success) {
+                int position = entries.indexOf(entry);
+                if (position >= 0) {
+                    entries.remove(position);
+                    list.getAdapter().notifyItemRemoved(position);
+                }
+                // Refresh after server confirmation so pagination remains consistent.
+                reload();
+            }
+        });
+    }
+
     private final class Adapter extends RecyclerView.Adapter<Adapter.Holder> {
         @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             return new Holder(LayoutInflater.from(parent.getContext())
@@ -240,6 +313,9 @@ public class FaveFragment extends Fragment {
                 Glide.with(holder.preview).load(entry.previewUrl).centerCrop().into(holder.preview);
             }
             holder.itemView.setOnClickListener(v -> open(entry));
+            boolean removable = FaveRemoval.forEntry(entry) != null;
+            holder.more.setVisibility(removable ? View.VISIBLE : View.INVISIBLE);
+            holder.more.setOnClickListener(removable ? v -> showActions(v, entry) : null);
         }
 
         @Override public int getItemCount() { return entries.size(); }
@@ -252,11 +328,13 @@ public class FaveFragment extends Fragment {
         final class Holder extends RecyclerView.ViewHolder {
             final ImageView preview;
             final TextView title, subtitle;
+            final ImageButton more;
             Holder(@NonNull View itemView) {
                 super(itemView);
                 preview = itemView.findViewById(R.id.fave_preview);
                 title = itemView.findViewById(R.id.fave_title);
                 subtitle = itemView.findViewById(R.id.fave_subtitle);
+                more = itemView.findViewById(R.id.fave_more);
             }
         }
     }
@@ -267,6 +345,7 @@ public class FaveFragment extends Fragment {
             case PHOTO: return R.drawable.ic_menu_photos;
             case VIDEO: return R.drawable.ic_menu_videos;
             case LINK: return R.drawable.ic_favorites;
+            case ARTICLE: return R.drawable.ic_favorites;
             default: return R.drawable.ic_favorites;
         }
     }

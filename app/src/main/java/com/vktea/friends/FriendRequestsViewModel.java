@@ -18,12 +18,12 @@ import java.util.Objects;
 public final class FriendRequestsViewModel extends ViewModel {
     public static final class State {
         public final List<Friend> items;
-        public final boolean loading, refreshing, loaded, hasMore;
+        public final boolean loading, refreshing, loaded, hasMore, actionInFlight;
         public final FriendsError error;
         public final int total;
         State(FriendRequestsViewModel vm) {
             items = vm.items; loading = vm.loading; loaded = vm.loaded;
-            refreshing = loading && vm.refreshing; error = vm.error; total = vm.total;
+            refreshing = loading && vm.refreshing; error = vm.error; total = vm.total; actionInFlight = vm.actionInFlight;
             hasMore = loaded && vm.offset < vm.total;
         }
     }
@@ -39,12 +39,12 @@ public final class FriendRequestsViewModel extends ViewModel {
     private final FriendRequestsRepository repository;
     private final MutableLiveData<State> state = new MutableLiveData<>();
     private List<Friend> items = Collections.emptyList();
-    private boolean loading, refreshing, loaded, cleared;
+    private boolean loading, refreshing, loaded, cleared, actionInFlight;
     private int total, offset, failedOffset;
     private long requestGeneration, sessionGeneration;
     private String sessionUser;
     private FriendsError error;
-    private FriendsRepository.Request request;
+    private FriendsRepository.Request request, actionRequest;
 
     public FriendRequestsViewModel(Context context, FriendRequestsRepository repository) {
         this.context = context.getApplicationContext(); this.repository = repository;
@@ -66,15 +66,45 @@ public final class FriendRequestsViewModel extends ViewModel {
         if (sessionGeneration == current.generation && Objects.equals(sessionUser, current.userId)) return;
         ++requestGeneration;
         if (request != null) request.cancel();
+        if (actionRequest != null) actionRequest.cancel();
+        actionRequest = null; actionInFlight = false;
         request = null; loading = refreshing = loaded = false;
         items = Collections.emptyList(); total = offset = failedOffset = 0; error = null;
         sessionGeneration = current.generation; sessionUser = current.userId;
         publish();
     }
-    public void ensureLoaded() { requireMain(); sessionChanged(); if (!loaded && !loading && error == null) load(0); }
-    public void refresh() { requireMain(); sessionChanged(); if (!loading) load(0); }
-    public void loadMore() { requireMain(); sessionChanged(); if (loaded && !loading && error == null && offset < total) load(offset); }
-    public void retry() { requireMain(); sessionChanged(); if (!loading && error != null) load(failedOffset); }
+    public void ensureLoaded() { requireMain(); sessionChanged(); if (!loaded && !loading && !actionInFlight && error == null) load(0); }
+    public void refresh() { requireMain(); sessionChanged(); if (!loading && !actionInFlight) load(0); }
+    public void loadMore() { requireMain(); sessionChanged(); if (loaded && !loading && !actionInFlight && error == null && offset < total) load(offset); }
+    public void retry() { requireMain(); sessionChanged(); if (!loading && !actionInFlight && error != null) load(failedOffset); }
+
+    /** The caller must pass the exact row from the currently visible snapshot. */
+    public void respond(Friend friend, boolean accept) {
+        requireMain();
+        if (cleared || loading || actionInFlight || !isCurrentSession() || friend == null || !items.contains(friend)) return;
+        final long generation = ++requestGeneration, session = sessionGeneration;
+        final String user = sessionUser;
+        actionInFlight = true; error = null; publish();
+        FriendsRepository.Request started = repository.respond(friend.id, accept, new FriendRequestsRepository.ActionCallback() {
+            private boolean currentAction() {
+                Session.Snapshot now = Session.snapshot(context);
+                return !cleared && actionInFlight && requestGeneration == generation && session == now.generation
+                        && Objects.equals(user, now.userId);
+            }
+            @Override public void success() {
+                if (!currentAction()) return;
+                actionRequest = null; actionInFlight = false;
+                // Re-read the first page: deleting from a paged snapshot shifts server offsets.
+                load(0);
+            }
+            @Override public void error(FriendsError failure) {
+                if (!currentAction()) return;
+                actionRequest = null; actionInFlight = false;
+                error = failure; failedOffset = 0; publish();
+            }
+        });
+        if (actionInFlight && requestGeneration == generation) actionRequest = started;
+    }
 
     private void load(int requestedOffset) {
         if (cleared) return;
@@ -118,6 +148,7 @@ public final class FriendRequestsViewModel extends ViewModel {
     @Override protected void onCleared() {
         cleared = true; ++requestGeneration;
         if (request != null) request.cancel();
+        if (actionRequest != null) actionRequest.cancel();
         repository.close(); super.onCleared();
     }
 }

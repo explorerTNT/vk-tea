@@ -138,6 +138,27 @@ public class NotificationsFragmentTest {
         assertEquals("", new ViewModelProvider(fragment()).get(NotificationsViewModel.class).getCurrentState().filters);
     }
 
+    @Test public void markingAllRequiresConfirmationAndDoesNotRunOnCancel() {
+        fragment().showMarkViewedDialog(); settle();
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertTrue(dialog.isShowing()); assertTrue(repository.marks.isEmpty());
+        dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick(); settle();
+        assertTrue(repository.marks.isEmpty());
+        fragment().showMarkViewedDialog(); settle();
+        dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick(); settle();
+        assertEquals(1, repository.marks.size());
+    }
+
+    @Test public void confirmationFromPreviousSessionCannotSendMark() {
+        fragment().showMarkViewedDialog(); settle();
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        com.vktea.auth.Session.save(host.get(), "synthetic-token", "12345");
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick(); settle();
+        assertTrue(repository.marks.isEmpty());
+        host.get().getSharedPreferences("session", 0).edit().clear().commit();
+    }
+
     @Test public void recycledRowsDropPriorContentAndOnlySafeVkTargetsOpen() {
         NotificationsAdapter adapter = (NotificationsAdapter) list().getAdapter();
         NotificationsAdapter.Holder holder = adapter.onCreateViewHolder(list(), 0);
@@ -191,9 +212,11 @@ public class NotificationsFragmentTest {
     }
     static final class FakeRepository implements NotificationsRepository {
         final List<Pending> requests = new ArrayList<>();
+        final List<Callback<Boolean>> marks = new ArrayList<>();
         @Override public Request load(String cursor, Callback<EventPage> callback) {
             Pending pending = new Pending(cursor, callback); requests.add(pending); return pending;
         }
+        @Override public Request markViewed(long session, Callback<Boolean> callback) { marks.add(callback); return () -> { }; }
         @Override public void close() { }
     }
     static final class Pending implements NotificationsRepository.Request {

@@ -26,6 +26,7 @@ import com.vktea.audio.catalog.VkAudioRepository;
 /** Owns the player independently of Activity and Fragment lifetimes. */
 @UnstableApi
 public class AudioPlaybackService extends MediaSessionService {
+    static final String ACTION_WIDGET_TOGGLE = "com.vktea.audio.action.WIDGET_TOGGLE";
 
     @Nullable private ExoPlayer player;
     @Nullable private MediaSession session;
@@ -43,16 +44,33 @@ public class AudioPlaybackService extends MediaSessionService {
         }
     };
     private final Player.Listener queueListener = new Player.Listener() {
-        @Override public void onEvents(Player player, Player.Events events) { persistQueue(); }
+        @Override public void onEvents(Player player, Player.Events events) {
+            persistQueue();
+            if (sessionAvailable()) AudioWidgetProvider.publish(AudioPlaybackService.this,
+                    AudioPlaybackService.this, accountId, player);
+        }
     };
     private boolean stopping;
     private boolean stopReceiverRegistered;
+    private final Runnable widgetSessionListener = () -> {
+        if (sessionAvailable() && player != null) {
+            AudioWidgetProvider.publish(this, this, accountId, player);
+        }
+    };
 
     private final BroadcastReceiver stopReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
             if (AudioPlayback.ACTION_STOP.equals(intent.getAction())) {
                 stopPlayback();
+            } else if (ACTION_WIDGET_TOGGLE.equals(intent.getAction())) {
+                String mediaId = intent.getStringExtra(AudioWidgetProvider.EXTRA_MEDIA_ID);
+                long generation = intent.getLongExtra(AudioWidgetProvider.EXTRA_GENERATION, -1);
+                if (sessionAvailable() && player != null && player.getCurrentMediaItem() != null
+                        && mediaId != null && mediaId.equals(player.getCurrentMediaItem().mediaId)
+                        && AudioWidgetProvider.matches(context, generation, mediaId)) {
+                    if (player.getPlayWhenReady()) player.pause(); else player.play();
+                }
             } else if (sleepTimer != null) {
                 sleepTimer.handle(intent);
             }
@@ -85,7 +103,9 @@ public class AudioPlaybackService extends MediaSessionService {
         // all, so Session.clear must keep calling AudioPlayback.stop.
         sessionPreferences = getSharedPreferences("session", MODE_PRIVATE);
         sessionPreferences.registerOnSharedPreferenceChangeListener(authListener);
+        Session.addChangeListener(widgetSessionListener);
         IntentFilter commands = new IntentFilter(AudioPlayback.ACTION_STOP);
+        commands.addAction(ACTION_WIDGET_TOGGLE);
         commands.addAction(AudioSleepTimer.ACTION_SET);
         commands.addAction(AudioSleepTimer.ACTION_EXPIRE);
         ContextCompat.registerReceiver(this, stopReceiver, commands, ContextCompat.RECEIVER_NOT_EXPORTED);
@@ -112,6 +132,7 @@ public class AudioPlaybackService extends MediaSessionService {
         // Prepare without playing so external transport controls can resume after restoration.
         if (player.getMediaItemCount() > 0) player.prepare();
         player.addListener(queueListener);
+        AudioWidgetProvider.publish(this, this, accountId, player);
         checkpointHandler.postDelayed(checkpoint, 5000);
         Intent openPlayer = new Intent(this, AudioPlayerActivity.class)
                 .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -164,6 +185,7 @@ public class AudioPlaybackService extends MediaSessionService {
         }
         persistQueue();
         stopping = true;
+        AudioWidgetProvider.clearFromService(this, this);
         checkpointHandler.removeCallbacks(checkpoint);
         if (sleepTimer != null) {
             sleepTimer.close();
@@ -197,6 +219,7 @@ public class AudioPlaybackService extends MediaSessionService {
 
     @Override
     public void onDestroy() {
+        Session.removeChangeListener(widgetSessionListener);
         if (stopReceiverRegistered) {
             unregisterReceiver(stopReceiver);
             stopReceiverRegistered = false;

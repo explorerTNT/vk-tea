@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="group_join">Вступить</string>
+    <string name="group_leave">Выйти</string>
+    <string name="group_request_pending">Заявка отправлена</string>
+    <string name="group_join_confirm">Вступить в сообщество или отправить заявку?</string>
+    <string name="group_leave_confirm">Выйти из сообщества?</string>
+    <string name="group_membership_error">Не удалось изменить участие. Обновите страницу и попробуйте ещё раз.</string>
+</resources>

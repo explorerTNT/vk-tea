@@ -30,6 +30,7 @@ public class NotificationsFragment extends Fragment {
     private TextView empty, notice;
     private PopupMenu menu;
     private AlertDialog filterDialog;
+    private AlertDialog markDialog;
 
     @Override public void onCreate(@Nullable Bundle saved) {
         super.onCreate(saved);
@@ -67,6 +68,16 @@ public class NotificationsFragment extends Fragment {
         more.setOnClickListener(v -> model.loadMore());
         model.synchronizeSession();
         model.state().observe(getViewLifecycleOwner(), this::render);
+        model.markEvents().observe(getViewLifecycleOwner(), event -> {
+            if (event == null || !event.consume() || !isAdded() || event.session != Session.generation()) return;
+            if (event.error != null) {
+                Toast.makeText(requireContext(), R.string.notifications_mark_unconfirmed, Toast.LENGTH_LONG).show();
+            } else if (getActivity() instanceof com.vktea.MainActivity) {
+                ((com.vktea.MainActivity) getActivity()).refreshNotificationCounters(event.session);
+            } else {
+                Toast.makeText(requireContext(), R.string.notifications_mark_success, Toast.LENGTH_SHORT).show();
+            }
+        });
         model.ensureLoaded();
     }
     @Override public void onStart() {
@@ -106,12 +117,31 @@ public class NotificationsFragment extends Fragment {
         String selection = model.getCurrentState().filters;
         menu.getMenu().add(0, 2, 1, selection.isEmpty() ? getString(R.string.notifications_filters)
                 : getString(R.string.notifications_filters_selected, selection.split(",").length));
+        menu.getMenu().add(0, 3, 2, R.string.notifications_mark_all)
+                .setEnabled(!model.getCurrentState().markingViewed);
         menu.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == 1) model.refresh();
             else if (item.getItemId() == 2) showFilterDialog();
+            else if (item.getItemId() == 3) showMarkViewedDialog();
             return true;
         });
         menu.show();
+    }
+
+    void showMarkViewedDialog() {
+        if (!isAdded() || getView() == null) return;
+        model.synchronizeSession();
+        final long session = Session.generation();
+        if (markDialog != null) markDialog.dismiss();
+        markDialog = new AlertDialog.Builder(requireContext())
+                .setTitle(R.string.notifications_mark_all)
+                .setMessage(R.string.notifications_mark_confirm)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.notifications_mark_action, (dialog, which) -> {
+                    if (!isAdded() || getView() == null || !model.markViewed(session)) {
+                        if (isAdded()) Toast.makeText(requireContext(), R.string.notifications_mark_unconfirmed, Toast.LENGTH_LONG).show();
+                    }
+                }).show();
     }
     void showFilterDialog() {
         if (!isAdded() || getView() == null) return;
@@ -184,6 +214,8 @@ public class NotificationsFragment extends Fragment {
     @Override public void onDestroyView() {
         if (menu != null) menu.dismiss();
         if (filterDialog != null) filterDialog.dismiss();
+        if (markDialog != null) markDialog.dismiss();
+        markDialog = null;
         filterDialog = null;
         menu = null;
         if (list != null) list.setAdapter(null);

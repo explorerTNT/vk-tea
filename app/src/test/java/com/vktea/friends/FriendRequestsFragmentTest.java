@@ -66,7 +66,7 @@ public class FriendRequestsFragmentTest {
         FriendsAdapter adapter = (FriendsAdapter) list.getAdapter();
         FriendsAdapter.Holder holder = adapter.onCreateViewHolder(new FrameLayout(activity.get()), 0);
         adapter.onBindViewHolder(holder, 0);
-        assertEquals(View.GONE, holder.message.getVisibility());
+        assertEquals(View.VISIBLE, holder.message.getVisibility());
         assertEquals("Входящая заявка", holder.status.getText().toString());
         holder.itemView.performClick(); assertEquals(42, fragment().openedId);
         view(R.id.friends_requests_more).performClick();
@@ -74,6 +74,35 @@ public class FriendRequestsFragmentTest {
         requests.callbacks.get(1).success(new FriendRequestsRepository.Page(Collections.singletonList(friend(43)), 2, 1));
         assertEquals(2, adapter.getItemCount());
         assertEquals(View.GONE, view(R.id.friends_requests_more).getVisibility());
+    }
+    @Test public void responseRequiresConfirmationAndKeepsRequestUntilServerResult() {
+        TabLayout tabs = (TabLayout) view(R.id.friends_tabs);
+        tabs.selectTab(tabs.getTabAt(2));
+        Friend row = friend(42);
+        requests.callbacks.get(0).success(new FriendRequestsRepository.Page(Collections.singletonList(row), 1, 1));
+        RecyclerView list = (RecyclerView) view(R.id.friends_list);
+        FriendsAdapter adapter = (FriendsAdapter) list.getAdapter();
+        fragment().confirmRequest(row, true);
+        assertEquals(0, requests.actionCount);
+        androidx.appcompat.app.AlertDialog dialog = (androidx.appcompat.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(1, requests.actionCount);
+        assertEquals(42, requests.actionUser);
+        assertTrue(requests.actionAccept);
+        assertEquals(1, adapter.getItemCount());
+    }
+    @Test public void staleConfirmationCannotChangeNewAccount() {
+        TabLayout tabs = (TabLayout) view(R.id.friends_tabs);
+        tabs.selectTab(tabs.getTabAt(2));
+        Friend row = friend(42);
+        requests.callbacks.get(0).success(new FriendRequestsRepository.Page(Collections.singletonList(row), 1, 1));
+        fragment().confirmRequest(row, false);
+        androidx.appcompat.app.AlertDialog dialog = (androidx.appcompat.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        Session.save(context, "new-synthetic-token", "202");
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(0, requests.actionCount);
     }
     @Test public void accountChangeImmediatelyClearsRowsAndLateOldPageIsIgnored() {
         TabLayout tabs = (TabLayout) view(R.id.friends_tabs);
@@ -130,8 +159,12 @@ public class FriendRequestsFragmentTest {
     static final class FakeRequests implements FriendRequestsRepository {
         final List<Integer> offsets = new ArrayList<>();
         final List<Callback> callbacks = new ArrayList<>();
+        int actionCount; long actionUser; boolean actionAccept;
         @Override public FriendsRepository.Request load(int offset, Callback callback) {
             offsets.add(offset); callbacks.add(callback); return () -> { };
+        }
+        @Override public FriendsRepository.Request respond(long id, boolean accept, ActionCallback callback) {
+            actionCount++; actionUser = id; actionAccept = accept; return () -> { };
         }
         @Override public void close() { }
     }

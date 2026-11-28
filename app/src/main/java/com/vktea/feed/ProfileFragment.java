@@ -14,6 +14,7 @@ import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
+import androidx.appcompat.app.AlertDialog;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
@@ -23,6 +24,7 @@ import com.bumptech.glide.Glide;
 import com.bumptech.glide.request.RequestOptions;
 import com.vktea.R;
 import com.vktea.api.VKApi;
+import com.vktea.auth.Session;
 import com.vktea.msg.ChatActivity;
 import com.vktea.msg.MessageAvatars;
 
@@ -49,6 +51,13 @@ public class ProfileFragment extends Fragment {
     private ProfileAdapter adapter;
     private boolean profileLoading, wallLoading;
     private int requestVersion;
+    private boolean membershipBusy;
+    private final Runnable membershipSessionListener = () -> {
+        if (membershipBusy) {
+            membershipBusy = false;
+            if (adapter != null && adapter.getItemCount() > 0) adapter.notifyItemChanged(0);
+        }
+    };
 
     public static ProfileFragment newInstance(long userId) {
         Bundle args = new Bundle();
@@ -78,11 +87,16 @@ public class ProfileFragment extends Fragment {
         recycler.setLayoutManager(new LinearLayoutManager(requireContext()));
         adapter = new ProfileAdapter();
         recycler.setAdapter(adapter);
+        Session.addChangeListener(membershipSessionListener);
         refresh.setOnRefreshListener(this::refreshContent);
         refreshContent();
     }
 
     void refreshContent() {
+        if (membershipBusy) {
+            if (refresh != null) refresh.setRefreshing(false);
+            return;
+        }
         if (adapter == null || refresh == null || profileLoading || wallLoading) return;
         int version = ++requestVersion;
         profileLoading = wallLoading = true;
@@ -220,7 +234,9 @@ public class ProfileFragment extends Fragment {
     }
 
     @Override public void onDestroyView() {
+        Session.removeChangeListener(membershipSessionListener);
         requestVersion++;
+        membershipBusy = false;
         profileLoading = wallLoading = false;
         if (refresh != null) refresh.setOnRefreshListener(null);
         if (recycler != null) recycler.setAdapter(null);
@@ -233,7 +249,7 @@ public class ProfileFragment extends Fragment {
     protected void requestProfile(VKApi.Callback callback) {
         if (userId < 0) {
             VKApi.get(requireContext(), "groups.getById", "group_id=" + (-userId)
-                    + "&fields=members_count,activity,description,cover", callback);
+                    + "&fields=members_count,activity,description,cover,is_member,member_status", callback);
             return;
         }
         VKApi.get(requireContext(), "users.get", "user_ids=" + userId
@@ -246,6 +262,10 @@ public class ProfileFragment extends Fragment {
                 + "&count=20&extended=1&photo_sizes=1", callback);
     }
 
+    protected void requestMembership(boolean join, VKApi.Callback callback) {
+        VKApi.mutate(requireContext(), join ? "groups.join" : "groups.leave", "group_id=" + (-userId), callback);
+    }
+
     private String pickFromSizes(JSONObject photo) {
         return PostPhoto.bestUrl(photo);
     }
@@ -256,11 +276,13 @@ public class ProfileFragment extends Fragment {
         private static final int TYPE_POST = 1;
 
         private JSONObject profile;
+        private long profileGeneration;
         private final List<Post> wall = new ArrayList<>();
 
         void setProfile(JSONObject p) {
             boolean added = profile == null;
             profile = p;
+            profileGeneration = Session.generation();
             if (added) notifyItemInserted(0); else notifyItemChanged(0);
         }
 
@@ -483,8 +505,25 @@ public class ProfileFragment extends Fragment {
             h.status.setText(profile.optString("description", ""));
             h.status.setMaxLines(4);
             h.status.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            h.buttons.setVisibility(View.GONE);
-            h.friendBtn.setOnClickListener(null);
+            int membership = profile.has("is_member") ? profile.optInt("is_member", -1) : -1;
+            int memberStatus = profile.has("member_status") ? profile.optInt("member_status", -2) : -1;
+            boolean pending = memberStatus == 4;
+            boolean known = (membership == 0 || membership == 1)
+                    && (memberStatus == -1 || memberStatus == 0 || memberStatus == 1 || pending);
+            boolean canJoin = !profile.has("can_join") || profile.optInt("can_join", 0) == 1;
+            boolean visible = known && (membership == 1 || canJoin || pending)
+                    && profileGeneration == Session.generation() && Session.isAuthorized(requireContext());
+            boolean actionable = visible && !pending;
+            h.buttons.setVisibility(visible ? View.VISIBLE : View.GONE);
+            h.messageBtn.setVisibility(View.GONE);
+            h.friendBtn.setVisibility(visible ? View.VISIBLE : View.GONE);
+            h.friendBtn.setEnabled(actionable && !membershipBusy);
+            h.friendBtn.setText(pending ? R.string.group_request_pending
+                    : membership == 1 ? R.string.group_leave : R.string.group_join);
+            long boundGeneration = profileGeneration;
+            int boundVersion = requestVersion;
+            h.friendBtn.setOnClickListener(actionable && !membershipBusy
+                    ? v -> confirmMembership(membership == 0, boundGeneration, boundVersion) : null);
             h.messageBtn.setOnClickListener(null);
             Glide.with(h.cover).clear(h.cover);
             h.cover.setImageResource(R.drawable.bg_profile_cover);
@@ -501,6 +540,43 @@ public class ProfileFragment extends Fragment {
             long members = profile.optLong("members_count", -1);
             if (members >= 0) addCounter(h.counters, R.drawable.ic_menu_followers,
                     getString(R.string.groups_members_count, Long.toString(members)));
+        }
+
+        private void confirmMembership(boolean join, long generation, int confirmedVersion) {
+            new AlertDialog.Builder(requireContext())
+                    .setMessage(join ? R.string.group_join_confirm : R.string.group_leave_confirm)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(join ? R.string.group_join : R.string.group_leave, (dialog, which) -> {
+                        synchronized (Session.class) {
+                        if (!isAdded() || adapter != this || membershipBusy || profileLoading || wallLoading
+                                || confirmedVersion != requestVersion || generation != Session.generation() || profileGeneration != generation
+                                || !Session.isAuthorized(requireContext())) return;
+                        membershipBusy = true;
+                        notifyItemChanged(0);
+                        int version = requestVersion;
+                        requestMembership(join, new VKApi.Callback() {
+                            @Override public void success(JSONObject response) {
+                                if (!current(ProfileAdapter.this, version) || generation != Session.generation()) return;
+                                membershipBusy = false;
+                                if (response.optInt("response", 0) != 1) {
+                                    notifyItemChanged(0);
+                                    Toast.makeText(requireContext(), R.string.group_membership_error, Toast.LENGTH_SHORT).show();
+                                    return;
+                                }
+                                // VK can turn a join into a request. Reload rather than guessing membership.
+                                profile.remove("is_member");
+                                notifyItemChanged(0);
+                                refreshContent();
+                            }
+                            @Override public void error(Exception error) {
+                                if (!current(ProfileAdapter.this, version) || generation != Session.generation()) return;
+                                membershipBusy = false;
+                                notifyItemChanged(0);
+                                Toast.makeText(requireContext(), R.string.group_membership_error, Toast.LENGTH_SHORT).show();
+                            }
+                        });
+                        }
+                    }).show();
         }
 
         private void addCounter(LinearLayout parent, int icon, String text) {

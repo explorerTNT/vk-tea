@@ -128,6 +128,29 @@ public class MainActivityCountersTest {
         assertEquals(View.GONE, badge().getVisibility());
     }
 
+    @Test public void refreshAfterMarkIgnoresOlderResponsesAndUsesConfirmedCountersForBothBadges() throws Exception {
+        controller.get().refreshNotificationCounters(Session.generation());
+        assertEquals(2, Api.counters.size());
+        Api.counters.get(0).success(counters(8, 8)); idle();
+        assertEquals(View.GONE, badge().getVisibility());
+        Api.counters.get(1).success(counters(3, 0)); idle();
+        assertBadge("3");
+        Api.profiles.get(0).success(profile(7, 7)); idle();
+        assertBadge("3");
+        java.util.List<com.vktea.menu.MenuEntry> entries = ReflectionHelpers.getField(controller.get(), "menu");
+        for (com.vktea.menu.MenuEntry entry : entries) {
+            if (entry.id == R.id.menu_messages) assertEquals(3, entry.counter);
+            if (entry.id == R.id.menu_feedback) assertEquals(0, entry.counter);
+        }
+    }
+
+    @Test public void incompleteCounterResponseAfterMarkDoesNotGuessZero() throws Exception {
+        Api.counters.get(0).success(counters(2, 4)); idle(); assertBadge("6");
+        controller.get().refreshNotificationCounters(Session.generation());
+        Api.counters.get(1).success(new JSONObject("{\"response\":{\"messages\":2}}")); idle();
+        assertBadge("6");
+    }
+
     private TextView badge() { return controller.get().findViewById(R.id.toolbar_badge); }
     private void assertBadge(String value) {
         assertEquals(View.VISIBLE, badge().getVisibility());

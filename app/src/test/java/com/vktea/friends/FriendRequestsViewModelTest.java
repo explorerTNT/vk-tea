@@ -56,13 +56,51 @@ public class FriendRequestsViewModelTest {
         assertTrue(model.getCurrentState().items.isEmpty());
         model.ensureLoaded(); assertEquals(4, repository.offsets.size());
     }
+    @Test public void responseDisablesConcurrentActionsAndRefreshesAfterSuccess() {
+        model.ensureLoaded();
+        Friend row = friend(1);
+        repository.callbacks.get(0).success(new FriendRequestsRepository.Page(Collections.singletonList(row), 1, 1));
+        model.respond(row, true); model.respond(row, false); model.refresh();
+        assertTrue(model.getCurrentState().actionInFlight);
+        assertEquals(1, repository.actions.size());
+        assertEquals(1, repository.offsets.size());
+        repository.actions.get(0).success();
+        assertFalse(model.getCurrentState().actionInFlight);
+        assertEquals(Arrays.asList(0, 0), repository.offsets);
+        repository.callbacks.get(1).success(new FriendRequestsRepository.Page(Collections.emptyList(), 0, 0));
+        assertTrue(model.getCurrentState().items.isEmpty());
+    }
+    @Test public void lateMutationCallbackCannotChangeAnotherSession() {
+        model.ensureLoaded();
+        Friend row = friend(1);
+        repository.callbacks.get(0).success(new FriendRequestsRepository.Page(Collections.singletonList(row), 1, 1));
+        model.respond(row, false);
+        Session.save(context, "another-synthetic-token", "202"); model.sessionChanged();
+        repository.actions.get(0).success();
+        assertTrue(model.getCurrentState().items.isEmpty());
+        assertEquals(1, repository.offsets.size());
+    }
+    @Test public void failedResponseKeepsRowsAndDoesNotRetryMutation() {
+        model.ensureLoaded();
+        Friend row = friend(1);
+        repository.callbacks.get(0).success(new FriendRequestsRepository.Page(Collections.singletonList(row), 1, 1));
+        model.respond(row, true);
+        repository.actions.get(0).error(new FriendsError(FriendsError.Kind.NETWORK));
+        assertEquals(1, model.getCurrentState().items.size());
+        assertNotNull(model.getCurrentState().error);
+        model.retry();
+        assertEquals(1, repository.actions.size());
+        assertEquals(Arrays.asList(0, 0), repository.offsets);
+    }
     private static final class FakeRepository implements FriendRequestsRepository {
         final List<Integer> offsets = new ArrayList<>();
+        final List<ActionCallback> actions = new ArrayList<>();
         final List<Callback> callbacks = new ArrayList<>();
         final List<FakeRequest> requests = new ArrayList<>();
         @Override public FriendsRepository.Request load(int offset, Callback callback) {
             offsets.add(offset); callbacks.add(callback); FakeRequest result = new FakeRequest(); requests.add(result); return result;
         }
+        @Override public FriendsRepository.Request respond(long userId, boolean accept, ActionCallback callback) { actions.add(callback); return () -> { }; }
         @Override public void close() { }
     }
     private static final class FakeRequest implements FriendsRepository.Request {

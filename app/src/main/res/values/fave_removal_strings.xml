@@ -1,0 +1,7 @@
+<resources>
+    <string name="fave_more_actions">Действия с закладкой</string>
+    <string name="fave_remove">Удалить из закладок</string>
+    <string name="fave_remove_confirm">Удалить эту закладку?</string>
+    <string name="fave_remove_failed">Не удалось удалить закладку</string>
+    <string name="fave_remove_done">Закладка удалена</string>
+</resources>

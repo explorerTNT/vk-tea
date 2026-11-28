@@ -3,7 +3,7 @@ package com.vktea.friends;
 import android.content.Context;
 import java.util.List;
 
-/** Read-only pages of incoming requests. Offset advances by raw rows, not filtered profiles. */
+/** Incoming requests; offset advances by raw rows, not filtered profiles. */
 public interface FriendRequestsRepository extends AutoCloseable {
     final class Page {
         public final List<Friend> items;
@@ -13,6 +13,11 @@ public interface FriendRequestsRepository extends AutoCloseable {
         }
     }
     interface Callback { void success(Page page); void error(FriendsError error); }
+    interface ActionCallback { void success(); void error(FriendsError error); }
+    default FriendsRepository.Request respond(long userId, boolean accept, ActionCallback callback) {
+        callback.error(new FriendsError(FriendsError.Kind.API));
+        return () -> { };
+    }
     static FriendRequestsRepository create(Context context) {
         return new VkFriendRequestsRepository(context.getApplicationContext());
     }
