@@ -87,6 +87,9 @@ public class SwipeMenuDrawerLayout extends DrawerLayout {
         }
     }
 
+    // This handler recognizes swipes only; clicks stay with children or DrawerLayout.
+    // The toolbar button supplies the accessible action, so no click is synthesized here.
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     @Override public boolean onTouchEvent(MotionEvent event) {
         if (!intercepted) return super.onTouchEvent(event);
         if ((event.getButtonState() & MotionEvent.BUTTON_SECONDARY) != 0) invalid = true;
