@@ -106,6 +106,11 @@ public class DialogsFragment extends Fragment {
         RecyclerView list = view.findViewById(R.id.dialogs_list);
         list.setLayoutManager(new LinearLayoutManager(requireContext()));
         adapter = new DialogsAdapter();
+        adapter.setPrivacyListener(dialog -> {
+            if (!isAdded()) return;
+            if (Session.generation() != sessionGeneration) { onSessionChanged(); return; }
+            if (!sessionRevoked) ChatPrivacyDialog.show(requireContext(), sessionUser, sessionGeneration, dialog.peerId);
+        });
         list.setAdapter(adapter);
         refresh.setOnRefreshListener(this::load);
         load();

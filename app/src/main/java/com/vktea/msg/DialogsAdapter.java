@@ -21,6 +21,9 @@ public class DialogsAdapter extends RecyclerView.Adapter<DialogsAdapter.DialogVi
 
     private final List<Dialog> dialogs = new ArrayList<>();
     private final MessageAvatars.Images images;
+    interface PrivacyListener { void onPrivacyRequested(Dialog dialog); }
+    private PrivacyListener privacyListener;
+    void setPrivacyListener(PrivacyListener listener) { privacyListener = listener; }
 
     public DialogsAdapter() { this(null); }
 
@@ -87,6 +90,10 @@ public class DialogsAdapter extends RecyclerView.Adapter<DialogsAdapter.DialogVi
             if (images == null) MessageAvatars.bind(holder.avatar, dialog.photo, group);
             else MessageAvatars.bind(holder.avatar, dialog.photo, group, images);
         }
+        holder.itemView.setOnLongClickListener(privacyListener == null ? null : v -> {
+            privacyListener.onPrivacyRequested(dialog);
+            return true;
+        });
         holder.itemView.setOnClickListener(v ->
                 holder.itemView.getContext().startActivity(
                         new Intent(holder.itemView.getContext(), ChatActivity.class)
@@ -104,6 +111,7 @@ public class DialogsAdapter extends RecyclerView.Adapter<DialogsAdapter.DialogVi
         if (images == null) MessageAvatars.clear(holder.avatar);
         else MessageAvatars.clear(holder.avatar, images);
         holder.itemView.setOnClickListener(null);
+        holder.itemView.setOnLongClickListener(null);
         super.onViewRecycled(holder);
     }
 

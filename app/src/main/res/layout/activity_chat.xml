@@ -60,6 +60,15 @@
                     android:textSize="12sp"
                     android:visibility="gone" />
             </LinearLayout>
+
+            <ImageButton
+                android:id="@+id/chat_privacy"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/chat_actions"
+                android:src="@drawable/photo_viewer_more"
+                app:tint="@color/text_on_color" />
         </LinearLayout>
     </com.google.android.material.appbar.MaterialToolbar>
 

@@ -130,6 +130,17 @@ public class ChatActivity extends AppCompatActivity {
             getSupportActionBar().setDisplayHomeAsUpEnabled(true);
         }
         toolbar.setNavigationOnClickListener(v -> finish());
+        View privacy = findViewById(R.id.chat_privacy);
+        privacy.setEnabled(peerId != 0);
+        privacy.setOnClickListener(v -> {
+            if (!synchronizeSession()) return;
+            androidx.appcompat.widget.PopupMenu menu = new androidx.appcompat.widget.PopupMenu(this, v);
+            menu.getMenu().add(R.string.chat_privacy_title).setOnMenuItemClickListener(item -> {
+                if (synchronizeSession()) ChatPrivacyDialog.show(this, sessionUser, sessionGeneration, peerId);
+                return true;
+            });
+            menu.show();
+        });
         peerAvatar = findViewById(R.id.chat_peer_avatar);
         peerName = findViewById(R.id.chat_peer_name);
         peerStatus = findViewById(R.id.chat_peer_status);
@@ -158,7 +169,6 @@ public class ChatActivity extends AppCompatActivity {
         voicePlayer.setObserver((attachment, playing, position, duration) -> {
             if (adapter != null) adapter.setVoicePlayback(attachment, playing, position, duration);
         });
-        adapter = new ChatMessagesAdapter(chatCallback(), peerId);
         adapter = new ChatMessagesAdapter(chatCallback(), peerId);
         list.setAdapter(adapter);
         loadingView = findViewById(R.id.chat_loading);
@@ -251,11 +261,11 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private void markReadIfAllowed() {
-        if (!ChatPrivacyPreferences.hideReadReceipts(this)) markRead();
+        if (synchronizeSession() && !ChatPrivacyPreferences.hideReadReceipts(this, sessionUser, peerId)) markRead();
     }
 
     protected void markRead() {
-        if (ChatPrivacyPreferences.hideReadReceipts(this)) return;
+        if (!synchronizeSession() || ChatPrivacyPreferences.hideReadReceipts(this, sessionUser, peerId)) return;
         VKApi.get(this, "messages.markAsRead", "peer_id=" + peerId, new VKApi.Callback() {
             @Override public void success(JSONObject response) { }
             @Override public void error(Exception e) { }

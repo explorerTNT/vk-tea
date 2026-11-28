@@ -84,6 +84,17 @@ public class LeftMenuAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
         }
     }
 
+    /** Reorders the existing entries, preserving counters and the selected item. */
+    public void applyOrder(List<MenuEntry> ordered) {
+        for (int i = 0; i < ordered.size() && i < entries.size(); i++) {
+            int source = entries.indexOf(ordered.get(i));
+            if (source >= 0 && source != i) {
+                entries.add(i, entries.remove(source));
+                notifyItemMoved(source + 2, i + 2);
+            }
+        }
+    }
+
     private int entryPosition(int id) {
         for (int i = 0; i < entries.size(); i++) {
             if (entries.get(i).id == id) {

@@ -102,6 +102,12 @@ public class SettingsFragment extends Fragment {
             }
         });
 
+        view.findViewById(R.id.settings_menu_order).setOnClickListener(v -> {
+            if (getActivity() instanceof com.vktea.MainActivity) {
+                ((com.vktea.MainActivity) getActivity()).showMenuOrderSettings();
+            }
+        });
+
         TextView version = view.findViewById(R.id.settings_version);
         version.setText(getString(R.string.settings_version_details, getString(R.string.settings_version),
                 BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE));

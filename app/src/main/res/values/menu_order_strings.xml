@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_menu_order">Порядок пунктов меню</string>
+    <string name="menu_order_hint">Удерживайте пункт и перетаскивайте его или используйте стрелки.</string>
+    <string name="menu_order_up">Переместить «%1$s» выше</string>
+    <string name="menu_order_down">Переместить «%1$s» ниже</string>
+    <string name="menu_order_up_generic">Переместить выше</string>
+    <string name="menu_order_down_generic">Переместить ниже</string>
+    <string name="menu_order_reset">Сбросить</string>
+    <string name="menu_order_save">Сохранить</string>
+</resources>

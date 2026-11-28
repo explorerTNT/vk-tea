@@ -68,7 +68,7 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
         androidx.core.view.WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView())
                 .setAppearanceLightNavigationBars(false);
 
-        menu = buildMenu();
+        menu = com.vktea.menu.MenuOrderPreferences.load(this, buildMenu());
 
         drawer = findViewById(R.id.drawer);
         View burger = findViewById(R.id.toolbar_burger);
@@ -457,6 +457,13 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
         entries.add(new MenuEntry(R.id.menu_docs, R.drawable.ic_profile_counter_documents, R.string.section_docs));
         entries.add(new MenuEntry(R.id.menu_settings, R.drawable.ic_menu_settings, R.string.section_settings));
         return entries;
+    }
+
+    public void showMenuOrderSettings() {
+        com.vktea.menu.MenuOrderDialog.show(this, menu, buildMenu(), ordered -> {
+            menuAdapter.applyOrder(ordered);
+            com.vktea.menu.MenuOrderPreferences.save(this, menu);
+        });
     }
 
     @Override

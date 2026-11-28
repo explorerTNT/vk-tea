@@ -33,6 +33,17 @@
         android:textSize="13sp" />
 
     <TextView
+        android:id="@+id/settings_chat_individual_hint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:paddingBottom="8dp"
+        android:text="@string/settings_chat_individual_hint"
+        android:textColor="@color/almost_black"
+        android:textSize="13sp" />
+
+    <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:paddingStart="16dp"

@@ -7,6 +7,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Looper;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import androidx.appcompat.app.AlertDialog;
+import org.robolectric.shadows.ShadowDialog;
 import com.vktea.R;
 import com.vktea.api.VKApi;
 import org.json.JSONObject;
@@ -35,6 +38,7 @@ public class ChatPrivacyTest {
     @Before public void setup() {
         context = RuntimeEnvironment.getApplication();
         context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit();
+        context.getSharedPreferences("chat_read_receipt_overrides", Context.MODE_PRIVATE).edit().clear().commit();
         context.getSharedPreferences("session", Context.MODE_PRIVATE).edit()
                 .putString("access_token", "synthetic-token").putString("user_id", "101").commit();
         FakeApi.methods.clear();
@@ -43,6 +47,7 @@ public class ChatPrivacyTest {
     @After public void cleanup() {
         if (controller != null) controller.close();
         context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit();
+        context.getSharedPreferences("chat_read_receipt_overrides", Context.MODE_PRIVATE).edit().clear().commit();
         context.getSharedPreferences("session", Context.MODE_PRIVATE).edit().clear().commit();
     }
 
@@ -87,6 +92,68 @@ public class ChatPrivacyTest {
         assertTrue(ChatPrivacyPreferences.hideReadReceipts(context.getApplicationContext()));
         ChatPrivacyPreferences.setHideReadReceipts(context, false);
         assertFalse(ChatPrivacyPreferences.hideReadReceipts(context));
+    }
+
+    @Test public void overridesInheritAndAreIsolatedByAccountAndConversation() {
+        assertFalse(ChatPrivacyPreferences.hideReadReceipts(context, "101", 42));
+        ChatPrivacyPreferences.setHideReadReceipts(context, true);
+        assertTrue(ChatPrivacyPreferences.hideReadReceipts(context, "101", 42));
+        ChatPrivacyPreferences.setReadMode(context, "101", 42, ChatPrivacyPreferences.ReadMode.SEND);
+        assertFalse(ChatPrivacyPreferences.hideReadReceipts(context, "101", 42));
+        assertTrue(ChatPrivacyPreferences.hideReadReceipts(context, "101", 43));
+        assertTrue(ChatPrivacyPreferences.hideReadReceipts(context, "102", 42));
+        ChatPrivacyPreferences.setReadMode(context, "101", 42, ChatPrivacyPreferences.ReadMode.HIDE);
+        ChatPrivacyPreferences.setHideReadReceipts(context, false);
+        assertTrue(ChatPrivacyPreferences.hideReadReceipts(context, "101", 42));
+        ChatPrivacyPreferences.setReadMode(context, "101", 42, ChatPrivacyPreferences.ReadMode.INHERIT);
+        assertFalse(ChatPrivacyPreferences.hideReadReceipts(context, "101", 42));
+        ChatPrivacyPreferences.setReadMode(context, null, 42, ChatPrivacyPreferences.ReadMode.HIDE);
+        assertFalse(ChatPrivacyPreferences.hideReadReceipts(context, null, 42));
+    }
+
+    @Test public void chatOverrideBlocksOnOpenWhileOtherChatUsesGlobalDefault() {
+        ChatPrivacyPreferences.setReadMode(context, "101", 42, ChatPrivacyPreferences.ReadMode.HIDE);
+        open();
+        assertEquals(0, count("messages.markAsRead"));
+        assertFalse(ChatPrivacyPreferences.hideReadReceipts(context, "101", 43));
+    }
+
+    @Test public void explicitSendOverridesGlobalHide() {
+        ChatPrivacyPreferences.setHideReadReceipts(context, true);
+        ChatPrivacyPreferences.setReadMode(context, "101", 42, ChatPrivacyPreferences.ReadMode.SEND);
+        open();
+        assertEquals(1, count("messages.markAsRead"));
+    }
+
+    @Test public void longPressDialogSetsPrivacyBeforeChatOpensWithoutSendingRead() {
+        ChatPrivacyPreferences.setHideReadReceipts(context, true);
+        FakeChat chat = open();
+        DialogsAdapter adapter = new DialogsAdapter();
+        adapter.setPrivacyListener(item -> ChatPrivacyDialog.show(chat, "101", com.vktea.auth.Session.generation(), item.peerId));
+        adapter.add(new Dialog(43, "Synthetic", "", "", 1, true));
+        DialogsAdapter.DialogViewHolder holder = adapter.onCreateViewHolder(new FrameLayout(chat), 0);
+        adapter.onBindViewHolder(holder, 0);
+        assertTrue(holder.itemView.performLongClick());
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        dialog.getListView().performItemClick(dialog.getListView().getChildAt(1), 1, 1);
+        assertEquals(ChatPrivacyPreferences.ReadMode.HIDE,
+                ChatPrivacyPreferences.readMode(context, "101", 43));
+        assertEquals(0, count("messages.markAsRead"));
+        assertNull(shadowOf(chat).getNextStartedActivity());
+    }
+
+    @Test public void switchingAccountWhileDialogOpenCannotSetPreviousAccountPreference() {
+        ChatPrivacyPreferences.setHideReadReceipts(context, true);
+        FakeChat chat = open();
+        ChatPrivacyDialog.show(chat, "101", com.vktea.auth.Session.generation(), 42);
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        context.getSharedPreferences("session", Context.MODE_PRIVATE).edit().putString("user_id", "102").commit();
+        dialog.getListView().performItemClick(dialog.getListView().getChildAt(1), 1, 1);
+        assertEquals(ChatPrivacyPreferences.ReadMode.INHERIT,
+                ChatPrivacyPreferences.readMode(context, "101", 42));
+        assertEquals(ChatPrivacyPreferences.ReadMode.INHERIT,
+                ChatPrivacyPreferences.readMode(context, "102", 42));
+        assertEquals(0, count("messages.markAsRead"));
     }
 
     private static int count(String method) {
