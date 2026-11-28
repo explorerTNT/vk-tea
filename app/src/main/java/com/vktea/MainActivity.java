@@ -58,6 +58,7 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
     /** Pending handoffs survive rotation in memory but are never written to saved state. */
     public static final class ArtistSearchNavigationState extends androidx.lifecycle.ViewModel {
         private com.vktea.audio.ArtistSearchRequest.Claim pending;
+        private com.vktea.audio.SimilarTracksRequest.Claim pendingSimilar;
     }
     private com.vktea.menu.BirthdayController birthdays;
     private boolean dateReceiverRegistered;
@@ -159,7 +160,15 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
 
         com.vktea.audio.ArtistSearchRequest.Claim searchClaim =
                 com.vktea.audio.ArtistSearchRequest.consume(this, getIntent());
-        if (searchClaim != null) artistSearchNavigation.pending = searchClaim;
+        com.vktea.audio.SimilarTracksRequest.Claim similarClaim =
+                com.vktea.audio.SimilarTracksRequest.consume(this, getIntent());
+        if (searchClaim != null) {
+            artistSearchNavigation.pendingSimilar = null;
+            artistSearchNavigation.pending = searchClaim;
+        } else if (similarClaim != null) {
+            artistSearchNavigation.pending = null;
+            artistSearchNavigation.pendingSimilar = similarClaim;
+        }
         if (deliverArtistSearch()) {
             // The selected audio section is opened by the handoff.
         } else if (ACTION_OPEN_AUDIO.equals(getIntent().getAction())) {
@@ -428,8 +437,15 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
         setIntent(intent);
         com.vktea.audio.ArtistSearchRequest.Claim searchClaim =
                 com.vktea.audio.ArtistSearchRequest.consume(this, intent);
+        com.vktea.audio.SimilarTracksRequest.Claim similarClaim =
+                com.vktea.audio.SimilarTracksRequest.consume(this, intent);
         if (searchClaim != null && artistSearchNavigation != null) {
+            artistSearchNavigation.pendingSimilar = null;
             artistSearchNavigation.pending = searchClaim;
+            deliverArtistSearch();
+        } else if (similarClaim != null && artistSearchNavigation != null) {
+            artistSearchNavigation.pending = null;
+            artistSearchNavigation.pendingSimilar = similarClaim;
             deliverArtistSearch();
         } else if (menu != null && ACTION_OPEN_AUDIO.equals(intent.getAction())) {
             intent.setAction(null);
@@ -443,8 +459,19 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
     }
 
     private boolean deliverArtistSearch() {
-        if (artistSearchNavigation == null || artistSearchNavigation.pending == null || menu == null
+        if (artistSearchNavigation == null || (artistSearchNavigation.pending == null
+                && artistSearchNavigation.pendingSimilar == null) || menu == null
                 || getSupportFragmentManager().isStateSaved()) return false;
+        com.vktea.audio.SimilarTracksRequest.Claim similar = artistSearchNavigation.pendingSimilar;
+        artistSearchNavigation.pendingSimilar = null;
+        if (similar != null) {
+            synchronized (Session.class) {
+                if (Session.generation() != similar.sessionGeneration || !Session.isAuthorized(this)) return false;
+                showSection(R.id.menu_audios, com.vktea.ui.AudioFragment.forSimilarTracks(
+                        similar.targetAudio, similar.sessionGeneration));
+                return true;
+            }
+        }
         com.vktea.audio.ArtistSearchRequest.Claim claim = artistSearchNavigation.pending;
         artistSearchNavigation.pending = null;
         synchronized (Session.class) {

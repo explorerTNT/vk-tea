@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="friends_cache_notice">Копия от %1$s. Сетевой статус недоступен.</string>
+    <string name="friends_cache_presence_unknown">Сетевой статус неизвестен</string>
+    <string name="friends_online_unavailable">Онлайн недоступен</string>
+</resources>

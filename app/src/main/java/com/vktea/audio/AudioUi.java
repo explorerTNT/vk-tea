@@ -209,7 +209,7 @@ public final class AudioUi {
         popup.getMenu().add(0, 3, 2, R.string.audio_lyrics)
                 .setEnabled(VkAudioIds.isVk(selected) && current != null
                         && selected.mediaId.equals(current.mediaId));
-        popup.getMenu().add(0, 4, 3, R.string.audio_similar).setEnabled(false);
+        popup.getMenu().add(0, 4, 3, R.string.audio_similar).setEnabled(SimilarTracksRequest.supports(selected));
         popup.getMenu().add(0, 5, 4, R.string.audio_copy_title);
         popup.getMenu().add(0, 6, 5, VkAudioIds.isVk(selected)
                 ? R.string.audio_remove_from_queue : R.string.audio_remove).setEnabled(player != null);
@@ -228,6 +228,14 @@ public final class AudioUi {
                         return true;
                     }
                     AudioLyricsDialog.show(activity, player, selected, menuSessionGeneration);
+                    return true;
+                case 4:
+                    Intent similar = SimilarTracksRequest.create(activity, selected, menuSessionGeneration);
+                    if (similar == null) {
+                        Toast.makeText(activity, R.string.audio_lyrics_session_changed, Toast.LENGTH_SHORT).show();
+                    } else {
+                        activity.startActivity(similar);
+                    }
                     return true;
                 case 5:
                     ClipboardManager clipboard = (ClipboardManager) activity.getSystemService(Context.CLIPBOARD_SERVICE);

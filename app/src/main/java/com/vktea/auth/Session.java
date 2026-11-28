@@ -27,7 +27,10 @@ public class Session {
                 .apply();
         GENERATION.incrementAndGet();
         com.vktea.msg.MessageLongPoll.sessionChanged();
-        if (previousUser != null && !previousUser.equals(userId)) clearAudioData(context);
+        if (previousUser != null && !previousUser.equals(userId)) {
+            clearAudioData(context);
+            com.vktea.friends.FriendsDiskCache.clear(context);
+        }
         com.vktea.audio.AudioSources.clearPrivateAccess();
         notifyChangeListeners();
     }
@@ -53,6 +56,7 @@ public class Session {
         GENERATION.incrementAndGet();
         com.vktea.msg.MessageLongPoll.sessionChanged();
         clearAudioData(context);
+        com.vktea.friends.FriendsDiskCache.clear(context);
         com.vktea.audio.AudioSources.clearPrivateAccess();
         notifyChangeListeners();
     }

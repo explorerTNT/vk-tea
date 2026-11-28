@@ -149,6 +149,19 @@ public class VkFriendsRepositoryTest {
         assertEquals(FriendsError.Kind.MALFORMED, oversized.error.kind); assertEquals(1, calls.get());
     }
 
+    @Test public void changedSessionImmediatelyBeforeEnqueueNeverReachesTransport() throws Exception {
+        VkFriendsRepository.Snapshot first = new VkFriendsRepository.Snapshot("old-synthetic-token", "", "41");
+        VkFriendsRepository.Snapshot second = new VkFriendsRepository.Snapshot("new-synthetic-token", "", "42");
+        AtomicInteger snapshots = new AtomicInteger();
+        OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {
+            calls.incrementAndGet(); return response(chain, 200, "{\"response\":{\"count\":0,\"items\":[]}}");
+        }).build();
+        repository = new VkFriendsRepository(client, HttpUrl.get("https://synthetic-friends.invalid/"),
+                () -> snapshots.incrementAndGet() < 3 ? first : second);
+        Result result = new Result(); repository.load(result); await(() -> result.callbacks == 1);
+        assertEquals(FriendsError.Kind.AUTH, result.error.kind); assertEquals(0, calls.get());
+    }
+
     private void create(Interceptor transport) {
         OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {
             calls.incrementAndGet(); requests.add(chain.request()); return transport.intercept(chain);

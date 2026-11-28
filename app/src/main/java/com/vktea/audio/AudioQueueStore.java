@@ -21,7 +21,7 @@ import java.util.List;
 @UnstableApi
 final class AudioQueueStore {
     private static final String PREFS = "audio_queue";
-    private static final int MAX_ITEMS = 2000;
+    static final int MAX_ITEMS = 2000;
     private final SharedPreferences prefs;
 
     AudioQueueStore(Context context) { prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }

@@ -351,6 +351,38 @@ public class AudioUiTest {
         context.getSharedPreferences("session", Context.MODE_PRIVATE).edit().clear().commit();
     }
 
+    @Test public void similarTracksHandoffPreservesPlaybackAndRejectsStaleMenu() {
+        context.getSharedPreferences("session", Context.MODE_PRIVATE).edit()
+                .putString("access_token", "synthetic-token").putString("user_id", "41").commit();
+        RecordingPlayer player = newPlayer();
+        MediaItem selected = new MediaItem.Builder().setMediaId("vk-audio:-42_9")
+                .setUri("content://synthetic.audio/9").build();
+        player.setMediaItem(selected);
+        AppCompatActivity activity = activity();
+        View anchor = new View(activity);
+        activity.setContentView(anchor);
+        activityController.visible();
+        AudioUi.showActions(activity, anchor, player);
+        PopupMenu popup = ShadowPopupMenu.getLatestPopupMenu();
+        assertTrue(popup.getMenu().findItem(4).isEnabled());
+        assertTrue(shadowOf(popup).getOnMenuItemClickListener().onMenuItemClick(popup.getMenu().findItem(4)));
+        SimilarTracksRequest.Claim claim = SimilarTracksRequest.consume(activity,
+                shadowOf(activity).getNextStartedActivity());
+        assertNotNull(claim);
+        assertEquals("-42_9", claim.targetAudio);
+        assertEquals(1, player.getMediaItemCount());
+        assertEquals(selected.mediaId, player.getCurrentMediaItem().mediaId);
+        assertTrue(player.calls.isEmpty());
+        AudioUi.showActions(activity, anchor, player);
+        popup = ShadowPopupMenu.getLatestPopupMenu();
+        Session.save(context, "synthetic-new-token", "41");
+        assertTrue(shadowOf(popup).getOnMenuItemClickListener().onMenuItemClick(popup.getMenu().findItem(4)));
+        assertNull(shadowOf(activity).getNextStartedActivity());
+        AudioUi.showCatalogActions(activity, anchor, track("local", "Local"));
+        assertFalse(ShadowPopupMenu.getLatestPopupMenu().getMenu().findItem(4).isEnabled());
+        context.getSharedPreferences("session", Context.MODE_PRIVATE).edit().clear().commit();
+    }
+
     private AppCompatActivity activity() {
         if (activityController == null) {
             activityController = Robolectric.buildActivity(AppCompatActivity.class);

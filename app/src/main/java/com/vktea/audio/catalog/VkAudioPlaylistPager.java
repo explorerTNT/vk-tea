@@ -1,5 +1,7 @@
 package com.vktea.audio.catalog;
 
+import com.vktea.auth.Session;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -57,10 +59,12 @@ public final class VkAudioPlaylistPager implements AutoCloseable {
         final int offset = previous.nextOffset;
         final long requestGeneration = ++generation;
         publish(new State(previous.items, offset, true, true, false, null));
+        synchronized (Session.class) {
         if (!current(requestGeneration)) return;
         if (!isCurrentSession()) { invalidateSession(); return; }
         VkAudioRepository.Request started = loader.load(offset, PAGE_SIZE, new VkAudioRepository.Callback<VkAudioPlaylistPage>() {
             @Override public void onSuccess(VkAudioPlaylistPage page) {
+                synchronized (Session.class) {
                 if (!current(requestGeneration)) return;
                 if (!isCurrentSession()) { invalidateSession(); return; }
                 request = null;
@@ -76,15 +80,19 @@ public final class VkAudioPlaylistPager implements AutoCloseable {
                 boolean more = page.consumedCount > 0 && next > offset && (page.totalCount >= 0
                         ? next < page.totalCount : page.consumedCount >= PAGE_SIZE);
                 publish(new State(new ArrayList<>(unique.values()), next, false, more, false, null));
+                }
             }
             @Override public void onError(VkAudioError error) {
+                synchronized (Session.class) {
                 if (!current(requestGeneration)) return;
                 if (!isCurrentSession()) { invalidateSession(); return; }
                 request = null;
                 publish(new State(previous.items, offset, false, true, false, error));
+                }
             }
         });
         if (current(requestGeneration) && state.loading) request = started;
+        }
     }
 
     public void invalidateSession() {

@@ -69,6 +69,40 @@ public class DefaultVkAudioRepositoryTest {
         shadowOf(Looper.getMainLooper()).idle();
     }
 
+    @Test public void similarTracksUsesCoffeeTargetAndSinglePageWithoutOffset() throws Exception {
+        create(chain -> response(chain, 200, "{\"response\":{\"items\":["
+                + "{\"id\":8,\"owner_id\":-42,\"title\":\"Synthetic\"},"
+                + "{\"id\":0,\"owner_id\":-42}]}}"));
+        Result<VkAudioPage> result = new Result<>();
+        repository.getRecommendations("-42_9", result);
+        await(result);
+        assertNull(result.error);
+        assertEquals("/method/audio.getRecommendations", captured.get().url().encodedPath());
+        assertEquals("-42_9", captured.get().url().queryParameter("target_audio"));
+        assertEquals("200", captured.get().url().queryParameter("count"));
+        assertNull(captured.get().url().queryParameter("offset"));
+        assertNull(captured.get().url().queryParameter("user_id"));
+        assertEquals(2, result.value.consumedCount);
+        assertEquals(1, result.value.items.size());
+        assertEquals(2, result.value.totalCount); // unknown total is not treated as another page
+        assertEquals(1, calls.get());
+    }
+
+    @Test public void similarTracksRejectsInvalidIdentityAndPreservesSafeApiError() throws Exception {
+        create(chain -> response(chain, 200, "{\"error\":{\"error_code\":6,\"error_msg\":\"private details\"}}"));
+        Result<VkAudioPage> invalid = new Result<>();
+        repository.getRecommendations("41_9_secret", invalid);
+        await(invalid);
+        assertEquals(VkAudioError.Kind.INVALID_REQUEST, invalid.error.kind);
+        assertEquals(0, calls.get());
+        Result<VkAudioPage> denied = new Result<>();
+        repository.getRecommendations("41_9", denied);
+        await(denied);
+        assertEquals(VkAudioError.Kind.RATE_LIMITED, denied.error.kind);
+        assertFalse(denied.error.toString().contains("private"));
+        assertEquals(1, calls.get());
+    }
+
     @Test
     public void lyricsUsesCoffeeMethodAndValidatesIdentity() throws Exception {
         create(chain -> response(chain, 200, "{\"response\":{\"text\":\"Synthetic lyrics\"}}"));

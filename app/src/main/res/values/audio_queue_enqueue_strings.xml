@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="audio_enqueue">Добавить в очередь</string>
+    <string name="audio_enqueue_requested">Добавление в очередь запрошено</string>
+    <string name="audio_enqueue_temporary">Добавление запрошено. Смешанная очередь не восстанавливается после перезапуска приложения.</string>
+    <string name="audio_enqueue_paused">Добавление запрошено. Запустите плеер вручную.</string>
+    <string name="audio_enqueue_temporary_paused">Добавление запрошено. Запустите плеер вручную; смешанная очередь не восстанавливается после перезапуска приложения.</string>
+    <string name="audio_enqueue_duplicate">Аудиозапись уже в очереди</string>
+    <string name="audio_enqueue_full">Очередь заполнена: максимум 2000 записей</string>
+    <string name="audio_enqueue_unavailable">Эта аудиозапись недоступна</string>
+    <string name="audio_enqueue_no_player">Плеер недоступен. Попробуйте позже.</string>
+    <string name="audio_enqueue_session_changed">Аккаунт изменился. Обновите аудиозаписи.</string>
+    <string name="audio_enqueue_unconfirmed">Не удалось подтвердить команду. Проверьте очередь.</string>
+    <string name="audio_enqueue_pending">Предыдущий запрос ещё не подтверждён. Проверьте очередь; при необходимости закройте и откройте раздел аудио.</string>
+</resources>

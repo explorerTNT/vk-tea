@@ -31,6 +31,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.vktea.R;
 import com.vktea.audio.AudioPlaybackService;
+import com.vktea.audio.AudioQueueEnqueuer;
 import com.vktea.audio.catalog.VkAudioError;
 import com.vktea.audio.catalog.VkAudioPage;
 import com.vktea.audio.catalog.VkAudioPlaylist;
@@ -169,6 +170,95 @@ public class AudioListUiTest {
         assertTrue(obsoleteImportId == 0 || root().findViewById(obsoleteImportId) == null);
     }
 
+    @Test public void queueRejectsRowsFromOldSessionUntilNewCatalogSucceeds() throws Exception {
+        VkAudioTrack old = track(1, "Old synthetic", "Artist");
+        repository.success(new VkAudioPage(1, Collections.singletonList(old), 1));
+        long oldGeneration = model.getItemsSessionGeneration();
+        assertEquals(Session.generation(), oldGeneration);
+        Session.save(RuntimeEnvironment.getApplication(), "synthetic-new-token", "2");
+        long nextGeneration = Session.generation();
+        java.lang.reflect.Method enqueue = AudioFragment.class.getDeclaredMethod("enqueueTrack",
+                VkAudioTrack.class, long.class, long.class);
+        enqueue.setAccessible(true);
+        assertEquals(AudioQueueEnqueuer.Result.SESSION_CHANGED,
+                enqueue.invoke(fragment, old, nextGeneration, oldGeneration));
+        assertEquals(1, playback.items.size());
+        model.refresh();
+        VkAudioTrack fresh = track(2, "Fresh synthetic", "Artist");
+        repository.success(new VkAudioPage(1, Collections.singletonList(fresh), 1));
+        assertEquals(nextGeneration, model.getItemsSessionGeneration());
+        assertEquals(AudioQueueEnqueuer.Result.REQUESTED,
+                enqueue.invoke(fragment, fresh, nextGeneration, nextGeneration));
+        assertEquals(2, playback.items.size());
+        assertEquals(fresh.mediaId(), playback.items.get(1).mediaId);
+        assertEquals(0, playback.replacements);
+        assertEquals(0, playback.prepares);
+    }
+
+    @Test public void staleCatalogRowCannotOpenMoreActionsAfterSessionChange() throws Exception {
+        VkAudioTrack old = track(1, "Old synthetic", "Artist");
+        repository.success(new VkAudioPage(1, Collections.singletonList(old), 1));
+        long oldGeneration = model.getItemsSessionGeneration();
+        Session.save(RuntimeEnvironment.getApplication(), "synthetic-new-token", "2");
+        long newGeneration = Session.generation();
+        java.lang.reflect.Method open = AudioFragment.class.getDeclaredMethod("openTrackActionsIfCurrent",
+                View.class, VkAudioTrack.class, long.class, long.class);
+        open.setAccessible(true);
+        assertFalse((Boolean) open.invoke(fragment, new View(activity), old, newGeneration, oldGeneration));
+        assertNull(shadowOf(activity).getNextStartedActivity());
+        assertEquals(1, repository.calls.size());
+    }
+
+    @Test public void staleTrackConfirmationsCannotMutateLibraryOrPlaylist() throws Exception {
+        VkAudioTrack old = track(1, "Old synthetic", "Artist");
+        repository.success(new VkAudioPage(1, Collections.singletonList(old), 1));
+        long oldGeneration = model.getItemsSessionGeneration();
+        Session.save(RuntimeEnvironment.getApplication(), "synthetic-new-token", "2");
+        java.lang.reflect.Method library = AudioFragment.class.getDeclaredMethod("mutateLibrary",
+                VkAudioTrack.class, boolean.class, long.class, long.class);
+        library.setAccessible(true);
+        library.invoke(fragment, old, false, oldGeneration, oldGeneration);
+        java.lang.reflect.Method playlist = AudioFragment.class.getDeclaredMethod("mutatePlaylist",
+                VkAudioPlaylist.class, VkAudioTrack.class, boolean.class, long.class, long.class);
+        playlist.setAccessible(true);
+        playlist.invoke(fragment, new VkAudioPlaylist(1, 7, "Synthetic", ""), old,
+                true, oldGeneration, oldGeneration);
+        assertEquals(0, repository.libraryChanges);
+        assertEquals(0, repository.playlistChanges);
+    }
+
+    @Test public void currentTrackCanStillBeAddedToLibrary() throws Exception {
+        VkAudioTrack current = track(1, "Synthetic", "Artist");
+        repository.success(new VkAudioPage(1, Collections.singletonList(current), 1));
+        long generation = model.getItemsSessionGeneration();
+        java.lang.reflect.Method library = AudioFragment.class.getDeclaredMethod("mutateLibrary",
+                VkAudioTrack.class, boolean.class, long.class, long.class);
+        library.setAccessible(true);
+        library.invoke(fragment, current, true, generation, generation);
+        assertEquals(1, repository.libraryChanges);
+    }
+
+    @Test public void staleOfflineRowCannotReplaceQueueAfterSessionChange() throws Exception {
+        java.lang.reflect.Field mode = AudioFragment.class.getDeclaredField("offlineMode");
+        mode.setAccessible(true);
+        mode.setBoolean(fragment, true);
+        java.lang.reflect.Field generation = AudioFragment.class.getDeclaredField("offlineItemsSession");
+        generation.setAccessible(true);
+        generation.setLong(fragment, Session.generation());
+        java.lang.reflect.Field items = AudioFragment.class.getDeclaredField("libraryItems");
+        items.setAccessible(true);
+        @SuppressWarnings("unchecked") List<MediaItem> offlineRows = (List<MediaItem>) items.get(fragment);
+        offlineRows.clear();
+        offlineRows.add(track(1, "Synthetic offline", "Artist").toMediaItem());
+        Session.save(RuntimeEnvironment.getApplication(), "synthetic-new-token", "1");
+        java.lang.reflect.Method play = AudioFragment.class.getDeclaredMethod("playLibrary", int.class, boolean.class);
+        play.setAccessible(true);
+        play.invoke(fragment, 0, false);
+        assertEquals(0, playback.replacements);
+        assertEquals(0, playback.prepares);
+        assertEquals(1, playback.items.size());
+    }
+
     @Test
     public void playlistPickerLoadsNextPageForOpeningAndAddingTrack() throws Exception {
         java.lang.reflect.Method show = AudioFragment.class.getDeclaredMethod("showPlaylists", VkAudioTrack.class);
@@ -191,6 +281,7 @@ public class AudioListUiTest {
         shadowOf(Looper.getMainLooper()).idle();
 
         VkAudioTrack track = track(3, "Synthetic", "Artist");
+        repository.success(new VkAudioPage(1, Collections.singletonList(track), 1));
         show.invoke(fragment, track);
         dialog = (AlertDialog) ShadowDialog.getLatestDialog();
         repository.playlistCallbacks.get(2).onSuccess(new VkAudioPlaylistPage(101, 100,
@@ -588,6 +679,7 @@ public class AudioListUiTest {
         final List<Integer> playlistOffsets = new ArrayList<>();
         final List<Callback<VkAudioPlaylistPage>> playlistCallbacks = new ArrayList<>();
         int playlistChanges;
+        int libraryChanges;
         int createdPlaylists;
         VkAudioPlaylist changedPlaylist;
         int mutations;
@@ -600,6 +692,10 @@ public class AudioListUiTest {
         @Override public Request changePlaylist(VkAudioPlaylist playlist, VkAudioTrack track, boolean add, Callback<Boolean> callback) {
             playlistChanges++;
             changedPlaylist = playlist;
+            return new Call(0, null);
+        }
+        @Override public Request changeLibrary(VkAudioTrack track, boolean add, Callback<Boolean> callback) {
+            libraryChanges++;
             return new Call(0, null);
         }
         @Override public Request createPlaylist(String title, Callback<Boolean> callback) {
@@ -659,6 +755,7 @@ public class AudioListUiTest {
                         case "getMediaItemCount": return items.size();
                         case "getMediaItemAt": return items.get((Integer) args[0]);
                         case "getPlayWhenReady": return playWhenReady;
+                        case "addMediaItem": items.add((MediaItem) args[0]); return null;
                         case "setMediaItems":
                             items.clear();
                             items.addAll((List<MediaItem>) args[0]);

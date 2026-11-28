@@ -26,6 +26,8 @@ import com.vktea.R;
 import com.vktea.api.VKApi;
 import com.vktea.audio.AudioPlaybackService;
 import com.vktea.audio.ArtistSearchRequest;
+import com.vktea.audio.SimilarTracksRequest;
+import androidx.media3.common.MediaItem;
 import com.vktea.audio.catalog.VkAudioError;
 import com.vktea.audio.catalog.VkAudioPage;
 import com.vktea.audio.catalog.VkAudioRepository;
@@ -70,6 +72,9 @@ public class AudioNavigationTest {
         OfflineCatalogRepository.libraryCalls = 0;
         OfflineCatalogRepository.deferredCallback = null;
         OfflineCatalogRepository.deferredRequest = null;
+        OfflineCatalogRepository.similarCalls = 0;
+        OfflineCatalogRepository.lastTarget = null;
+        OfflineCatalogRepository.deferSimilar = false;
         Context context = RuntimeEnvironment.getApplication();
         context.getSharedPreferences("session", Context.MODE_PRIVATE).edit().clear().commit();
         Session.save(context, "synthetic-navigation-test-token", "1");
@@ -155,6 +160,69 @@ public class AudioNavigationTest {
         activityController.newIntent(replay);
         executeNavigation();
         assertEquals(1, OfflineCatalogRepository.searchCalls);
+    }
+
+    @Test public void similarHandoffIsOneTimePrivateAndSurvivesRotation() {
+        launch(null);
+        Intent intent = SimilarTracksRequest.create(activity(),
+                new MediaItem.Builder().setMediaId("vk-audio:-42_9").build(), Session.generation());
+        assertNotNull(intent);
+        Intent replay = new Intent(intent);
+        assertFalse(intent.getExtras().toString().contains("-42_9"));
+        activityController.newIntent(intent);
+        executeNavigation();
+        assertTrue(currentFragment() instanceof AudioFragment);
+        assertEquals(1, OfflineCatalogRepository.similarCalls);
+        assertEquals("-42_9", OfflineCatalogRepository.lastTarget);
+        assertEquals(0, OfflineCatalogRepository.libraryCalls);
+        Bundle saved = new Bundle();
+        currentFragment().onSaveInstanceState(saved);
+        assertFalse(saved.toString().contains("-42_9"));
+        activityController.recreate();
+        executeNavigation();
+        assertEquals(1, OfflineCatalogRepository.similarCalls);
+        activityController.newIntent(replay);
+        executeNavigation();
+        assertEquals(1, OfflineCatalogRepository.similarCalls);
+    }
+
+    @Test public void staleSimilarHandoffAndLateResultNeverUseNewAccount() {
+        OfflineCatalogRepository.deferSimilar = true;
+        launch(null);
+        Intent intent = SimilarTracksRequest.create(activity(),
+                new MediaItem.Builder().setMediaId("vk-audio:41_9").build(), Session.generation());
+        activityController.newIntent(intent);
+        executeNavigation();
+        AudioFragment fragment = (AudioFragment) currentFragment();
+        VkAudioViewModel model = new ViewModelProvider(fragment).get(VkAudioViewModel.class);
+        assertTrue(model.isRecommendations());
+        int libraryCalls = OfflineCatalogRepository.libraryCalls;
+        Session.save(activity(), "synthetic-new-token", "2");
+        shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertTrue(OfflineCatalogRepository.deferredRequest.isCanceled());
+        assertFalse(model.isRecommendations());
+        assertTrue(model.getCurrentState().items.isEmpty());
+        OfflineCatalogRepository.deferredCallback.onSuccess(new VkAudioPage(1,
+                java.util.Collections.singletonList(new VkAudioTrack(1, 1, "Old", "Old", 1, "", "", true)), 1));
+        assertTrue(model.getCurrentState().items.isEmpty());
+        assertEquals(libraryCalls, OfflineCatalogRepository.libraryCalls);
+        assertEquals(1, OfflineCatalogRepository.similarCalls);
+    }
+
+    @Test public void forgedAndPreSessionChangeSimilarTicketsAreRejected() {
+        launch(null);
+        Intent forged = new Intent(activity(), MainActivity.class)
+                .setAction("com.vktea.action.SIMILAR_TRACKS")
+                .putExtra("com.vktea.extra.SIMILAR_TICKET", "forged");
+        activityController.newIntent(forged);
+        executeNavigation();
+        assertEquals(0, OfflineCatalogRepository.similarCalls);
+        Intent stale = SimilarTracksRequest.create(activity(),
+                new MediaItem.Builder().setMediaId("vk-audio:41_9").build(), Session.generation());
+        Session.save(activity(), "synthetic-next-token", "2");
+        activityController.newIntent(stale);
+        executeNavigation();
+        assertEquals(0, OfflineCatalogRepository.similarCalls);
     }
 
     @Test public void artistSearchColdStartConsumesTicketOnce() {
@@ -356,8 +424,30 @@ public class AudioNavigationTest {
         static String lastQuery;
         static int libraryCalls;
         static boolean deferSearch;
+        static int similarCalls;
+        static String lastTarget;
+        static boolean deferSimilar;
         static Callback<VkAudioPage> deferredCallback;
         static Request deferredRequest;
+        @Override public Request getRecommendations(String target, Callback<VkAudioPage> callback) {
+            similarCalls++;
+            lastTarget = target;
+            if (deferSimilar) {
+                deferredCallback = callback;
+                deferredRequest = new Request() {
+                    private boolean canceled;
+                    @Override public void cancel() { canceled = true; }
+                    @Override public boolean isCanceled() { return canceled; }
+                };
+                return deferredRequest;
+            }
+            callback.onError(new VkAudioError(VkAudioError.Kind.NETWORK));
+            return new Request() {
+                private boolean canceled;
+                @Override public void cancel() { canceled = true; }
+                @Override public boolean isCanceled() { return canceled; }
+            };
+        }
         @Override public Request search(String query, int offset, int count, Callback<VkAudioPage> callback) {
             searchCalls++;
             lastQuery = query;

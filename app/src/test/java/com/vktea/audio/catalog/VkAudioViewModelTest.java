@@ -12,6 +12,8 @@ import androidx.lifecycle.ViewModel;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.lifecycle.ViewModelStore;
 
+import com.vktea.auth.Session;
+
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -57,6 +59,64 @@ public class VkAudioViewModelTest {
         assertEquals(1, repository.pending.size());
         assertTrue(model.getCurrentState().loaded);
         assertFalse(model.getCurrentState().hasMore);
+    }
+
+    @Test public void recommendationsAreSinglePageAndDoNotTriggerLibraryOrPagination() {
+        model.showRecommendations("-42_9");
+        assertTrue(model.isRecommendations());
+        assertEquals("-42_9", repository.recommendations);
+        assertEquals(1, repository.pending.size());
+        repository.last().success(new VkAudioPage(1000, Arrays.asList(track(1), track(1), track(2)), 4));
+        assertEquals(2, model.getCurrentState().items.size());
+        assertEquals(4, model.getCurrentState().nextOffset);
+        assertFalse(model.getCurrentState().hasMore);
+        model.loadNext();
+        model.ensureLoaded();
+        assertEquals(1, repository.pending.size());
+        model.showLibrary();
+        assertFalse(model.isRecommendations());
+        assertEquals(2, repository.pending.size());
+    }
+
+    @Test public void recommendationErrorWaitsForExplicitRetryAndNeverFallsBack() {
+        model.showRecommendations("41_9");
+        repository.last().error(new VkAudioError(VkAudioError.Kind.ACCESS_DENIED));
+        model.ensureLoaded();
+        assertEquals(1, repository.pending.size());
+        assertTrue(model.isRecommendations());
+        model.retry();
+        assertEquals(2, repository.pending.size());
+        assertEquals("41_9", repository.recommendations);
+        repository.last().success(new VkAudioPage(0, Collections.emptyList(), 0));
+        assertTrue(model.getCurrentState().loaded);
+        assertFalse(model.getCurrentState().hasMore);
+    }
+
+    @Test public void oldRecommendationTargetIsNotRetriedAfterSessionChange() {
+        android.content.Context context = org.robolectric.RuntimeEnvironment.getApplication();
+        Session.save(context, "synthetic-old-token", "41");
+        model.showRecommendations("41_9");
+        FakeRequest old = repository.last();
+        Session.save(context, "synthetic-new-token", "41");
+        old.success(new VkAudioPage(1, Collections.singletonList(track(1)), 1));
+        model.retry();
+        assertEquals(1, repository.pending.size());
+        assertFalse(model.isRecommendations());
+        assertTrue(model.getCurrentState().items.isEmpty());
+        context.getSharedPreferences("session", android.content.Context.MODE_PRIVATE).edit().clear().commit();
+    }
+
+    @Test public void refreshingLoadedRecommendationsAfterSessionChangeDoesNotQueryNewAccount() {
+        android.content.Context context = org.robolectric.RuntimeEnvironment.getApplication();
+        Session.save(context, "synthetic-old-token", "41");
+        model.showRecommendations("41_9");
+        repository.last().success(new VkAudioPage(1, Collections.singletonList(track(1)), 1));
+        Session.save(context, "synthetic-new-token", "41");
+        model.refresh();
+        assertEquals(1, repository.pending.size());
+        assertFalse(model.isRecommendations());
+        assertTrue(model.getCurrentState().items.isEmpty());
+        context.getSharedPreferences("session", android.content.Context.MODE_PRIVATE).edit().clear().commit();
     }
 
     @Test
@@ -132,6 +192,41 @@ public class VkAudioViewModelTest {
         assertTrue(repository.closed);
         request.success(new VkAudioPage(1, Collections.singletonList(track(8)), 1));
         assertSame(beforeClear, model.getCurrentState());
+    }
+
+    @Test public void oldRowsCannotAcquireNewSessionProvenanceUntilFreshPageSucceeds() {
+        android.content.Context context = org.robolectric.RuntimeEnvironment.getApplication();
+        Session.save(context, "synthetic-old-token", "41");
+        model.ensureLoaded();
+        repository.last().success(new VkAudioPage(5, Collections.singletonList(track(1)), 1));
+        long oldSession = model.getItemsSessionGeneration();
+        assertEquals(Session.generation(), oldSession);
+        Session.save(context, "synthetic-new-token", "42");
+        model.loadNext();
+        assertEquals(1, repository.pending.size());
+        assertEquals(VkAudioError.Kind.AUTH_REQUIRED, model.getCurrentState().error.kind);
+        model.retry();
+        assertEquals(0, repository.last().offset);
+        assertEquals(oldSession, model.getItemsSessionGeneration());
+        repository.last().error(new VkAudioError(VkAudioError.Kind.NETWORK));
+        assertEquals(oldSession, model.getItemsSessionGeneration());
+        model.retry();
+        repository.last().success(new VkAudioPage(1, Collections.singletonList(track(2)), 1));
+        assertEquals(Session.generation(), model.getItemsSessionGeneration());
+        assertEquals(2, model.getCurrentState().items.get(0).id);
+        context.getSharedPreferences("session", android.content.Context.MODE_PRIVATE).edit().clear().commit();
+    }
+
+    @Test public void lateSuccessCannotClaimNewSessionProvenance() {
+        android.content.Context context = org.robolectric.RuntimeEnvironment.getApplication();
+        Session.save(context, "synthetic-old-token", "41");
+        model.ensureLoaded();
+        FakeRequest request = repository.last();
+        Session.save(context, "synthetic-new-token", "42");
+        request.success(new VkAudioPage(1, Collections.singletonList(track(1)), 1));
+        assertEquals(-1, model.getItemsSessionGeneration());
+        assertTrue(model.getCurrentState().items.isEmpty());
+        context.getSharedPreferences("session", android.content.Context.MODE_PRIVATE).edit().clear().commit();
     }
 
     private ViewModelProvider provider() {
@@ -278,6 +373,7 @@ public class VkAudioViewModelTest {
         final List<FakeRequest> pending = new ArrayList<>();
         boolean closed;
         String query;
+        String recommendations;
         VkAudioPlaylist playlist;
         Callback<Boolean> mutation;
 
@@ -293,6 +389,10 @@ public class VkAudioViewModelTest {
         @Override public Request search(String query, int offset, int count, Callback<VkAudioPage> callback) {
             this.query = query;
             return getMyAudio(offset, count, callback);
+        }
+        @Override public Request getRecommendations(String target, Callback<VkAudioPage> callback) {
+            recommendations = target;
+            return getMyAudio(0, 200, callback);
         }
         @Override public Request getPlaylistAudio(VkAudioPlaylist playlist, int offset, int count, Callback<VkAudioPage> callback) {
             this.playlist = playlist;

@@ -25,6 +25,7 @@ public final class FriendsAdapter extends RecyclerView.Adapter<FriendsAdapter.Ho
     }
     private final Listener listener;
     private final boolean allowChat;
+    private boolean cached;
     private List<Friend> items = Collections.emptyList();
 
     public FriendsAdapter(Listener listener) {
@@ -63,6 +64,10 @@ public final class FriendsAdapter extends RecyclerView.Adapter<FriendsAdapter.Ho
         diff.dispatchUpdatesTo(this);
     }
 
+    public void setCached(boolean value) {
+        if (cached != value) { cached = value; if (!items.isEmpty()) notifyItemRangeChanged(0, items.size()); }
+    }
+
     @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int type) {
         return new Holder(LayoutInflater.from(parent.getContext()).inflate(R.layout.item_friend, parent, false));
     }
@@ -71,10 +76,11 @@ public final class FriendsAdapter extends RecyclerView.Adapter<FriendsAdapter.Ho
         Friend friend = items.get(position);
         holder.name.setText(friend.name);
         MessageAvatars.bind(holder.avatar, friend.photo, false);
-        holder.online.setVisibility(allowChat && friend.online ? View.VISIBLE : View.GONE);
+        holder.online.setVisibility(allowChat && !cached && friend.online ? View.VISIBLE : View.GONE);
         holder.status.setTextColor(ContextCompat.getColor(holder.status.getContext(),
-                allowChat && friend.online ? R.color.vk_blue : R.color.post_time));
+                allowChat && !cached && friend.online ? R.color.vk_blue : R.color.post_time));
         if (!allowChat) holder.status.setText(R.string.friends_request_incoming);
+        else if (cached) holder.status.setText(R.string.friends_cache_presence_unknown);
         else if (friend.online) holder.status.setText(friend.onlineMobile ? R.string.friends_online_mobile : R.string.friends_online_status);
         else if (friend.lastSeen > 0) holder.status.setText(holder.status.getContext().getString(R.string.friends_last_seen,
                 RuDate.format(Math.min(friend.lastSeen, Long.MAX_VALUE / 1000))));

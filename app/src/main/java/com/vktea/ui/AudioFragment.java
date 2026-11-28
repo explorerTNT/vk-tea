@@ -39,6 +39,7 @@ import com.vktea.auth.Session;
 import com.vktea.audio.AudioPlayback;
 import com.vktea.audio.AudioSources;
 import com.vktea.audio.AudioOfflineCache;
+import com.vktea.audio.AudioQueueEnqueuer;
 import com.vktea.audio.AudioUi;
 import com.vktea.audio.catalog.VkAudioError;
 import com.vktea.audio.catalog.VkAudioTrack;
@@ -75,8 +76,11 @@ public class AudioFragment extends Fragment {
     private boolean suppressAutomaticLoad;
     @Nullable private String pendingArtistSearch;
     private long pendingArtistSession;
+    @Nullable private String pendingSimilarTarget;
+    private long pendingSimilarSession;
     private boolean connectionFailed;
     private boolean offlineMode;
+    private long offlineItemsSession = -1;
     private boolean actionPending;
     private int actionMessage;
     private VkAudioViewModel catalog;
@@ -108,6 +112,14 @@ public class AudioFragment extends Fragment {
         return fragment;
     }
 
+    /** Recommendation target stays in memory only, not fragment arguments. */
+    public static AudioFragment forSimilarTracks(String target, long sessionGeneration) {
+        AudioFragment fragment = new AudioFragment();
+        fragment.pendingSimilarTarget = target;
+        fragment.pendingSimilarSession = sessionGeneration;
+        return fragment;
+    }
+
     private final Player.Listener playerListener = new Player.Listener() {
         @Override public void onEvents(@NonNull Player player, @NonNull Player.Events events) {
             render();
@@ -128,7 +140,7 @@ public class AudioFragment extends Fragment {
         if (volatileSearch) {
             // A retained ViewModel survives rotation; process death deliberately drops the query.
             searchQuery = catalog.isSearch() ? catalog.getQuery() : "";
-            if (!catalog.isSearch()) volatileSearch = false;
+            if (!catalog.isSearch() && !catalog.isRecommendations()) volatileSearch = false;
         }
         clearStaleArtistSearch();
         if (suppressAutomaticLoad) actionMessage = R.string.audio_search_session_changed;
@@ -167,7 +179,12 @@ public class AudioFragment extends Fragment {
             @Override public void onTrackClick(int index) { playLibrary(index, false); }
             @Override public void onTrackLongClick(View anchor, int index) {
                 if (index >= 0 && index < libraryItems.size()) {
-                    if (offlineMode) AudioUi.showCatalogActions(requireActivity(), anchor, libraryItems.get(index), weakRender(AudioFragment.this));
+                    if (offlineMode) {
+                        synchronized (Session.class) {
+                            if (offlineItemsSession != Session.generation()) { showTrackSessionChanged(); return; }
+                            AudioUi.showCatalogActions(requireActivity(), anchor, libraryItems.get(index), weakRender(AudioFragment.this));
+                        }
+                    }
                     else showTrackActions(anchor, libraryState.items.get(index));
                 }
             }
@@ -237,6 +254,27 @@ public class AudioFragment extends Fragment {
                     queueAdapter.setQuery("");
                     catalog.search(artist);
                     artistStarted = true;
+                } else {
+                    suppressAutomaticLoad = true;
+                    actionMessage = R.string.audio_search_session_changed;
+                }
+            }
+        }
+        if (pendingSimilarTarget != null) {
+            String target = pendingSimilarTarget;
+            pendingSimilarTarget = null;
+            synchronized (Session.class) {
+                if (Session.generation() == pendingSimilarSession && Session.isAuthorized(requireContext())) {
+                    offlineMode = false;
+                    volatileSearch = true;
+                    volatileSearchSession = pendingSimilarSession;
+                    searchQuery = "";
+                    queueAdapter.setQuery("");
+                    catalog.showRecommendations(target);
+                    artistStarted = true;
+                } else {
+                    suppressAutomaticLoad = true;
+                    actionMessage = R.string.audio_search_session_changed;
                 }
             }
         }
@@ -248,7 +286,8 @@ public class AudioFragment extends Fragment {
         if (!isAdded() || queueAdapter == null) return;
         PopupMenu menu = new PopupMenu(audioTheme(), anchor);
         menu.getMenu().add(0, MENU_LIBRARY, 0, R.string.audio_list_my_audio)
-                .setCheckable(true).setChecked(!offlineMode && !catalog.isSearch() && catalog.getPlaylist() == null);
+                .setCheckable(true).setChecked(!offlineMode && !catalog.isSearch()
+                        && !catalog.isRecommendations() && catalog.getPlaylist() == null);
         menu.getMenu().add(0, MENU_PLAYLISTS, 1, R.string.audio_playlists);
         menu.getMenu().add(0, MENU_OFFLINE, 2, R.string.audio_offline_library);
         VkAudioPlaylist selectedPlaylist = !offlineMode ? catalog.getPlaylist() : null;
@@ -276,6 +315,7 @@ public class AudioFragment extends Fragment {
             } else if (item.getItemId() == MENU_OFFLINE) {
                 suppressAutomaticLoad = false;
                 actionMessage = 0;
+                if (volatileSearch) catalog.clearSource();
                 volatileSearch = false;
                 volatileSearchSession = -1;
                 offlineMode = true;
@@ -333,7 +373,7 @@ public class AudioFragment extends Fragment {
                     volatileSearch = false;
                     volatileSearchSession = -1;
                     setSearchQuery("");
-                    if (catalog.isSearch()) catalog.showLibrary();
+                    if (catalog.isSearch() || catalog.isRecommendations()) catalog.showLibrary();
                 })
                 .create();
         searchDialog.setOnDismissListener(dialog -> {
@@ -385,6 +425,13 @@ public class AudioFragment extends Fragment {
     }
 
     private void playLibrary(int index, boolean shuffled) {
+        synchronized (Session.class) {
+        if ((offlineMode ? offlineItemsSession : catalog.getItemsSessionGeneration()) != Session.generation()) {
+            clearStaleArtistSearch();
+            actionMessage = R.string.audio_search_session_changed;
+            render();
+            return;
+        }
         if (index < 0 || index >= libraryItems.size()) return;
         if (Boolean.FALSE.equals(libraryItems.get(index).mediaMetadata.isPlayable)) {
             actionMessage = R.string.audio_list_unavailable;
@@ -406,6 +453,7 @@ public class AudioFragment extends Fragment {
         player.prepare();
         player.play();
         openPlayer();
+        }
     }
 
     @Override
@@ -507,13 +555,18 @@ public class AudioFragment extends Fragment {
         if (queueAdapter == null || libraryState == null) return;
         libraryItems.clear();
         if (offlineMode) {
-            libraryItems.addAll(AudioOfflineCache.list(requireContext()));
+            long generation = Session.generation();
+            List<MediaItem> cached = AudioOfflineCache.list(requireContext());
+            offlineItemsSession = generation == Session.generation() ? generation : -1;
+            if (offlineItemsSession >= 0) libraryItems.addAll(cached);
         } else {
-            AudioSources.rememberTracks(requireContext(), libraryState.items);
+            if (catalog.getItemsSessionGeneration() == Session.generation())
+                AudioSources.rememberTracks(requireContext(), libraryState.items);
             for (VkAudioTrack track : libraryState.items) libraryItems.add(track.toMediaItem());
         }
         sourceLabel.setText(offlineMode ? getString(R.string.audio_offline_library)
                 : catalog.isSearch() ? getString(R.string.audio_search_results, catalog.getQuery())
+                : catalog.isRecommendations() ? getString(R.string.audio_similar_title)
                 : catalog.getPlaylist() != null ? catalog.getPlaylist().title : getString(R.string.audio_list_my_audio));
         Player player = playbackPlayer();
         MediaItem current = player == null ? null : player.getCurrentMediaItem();
@@ -533,7 +586,8 @@ public class AudioFragment extends Fragment {
         emptyState.setVisibility(noMatches && (offlineMode || libraryState.error == null) ? View.VISIBLE : View.GONE);
         empty.setText(initialLoading ? R.string.audio_list_loading
                 : offlineMode ? R.string.audio_offline_empty
-                : hasRows || !searchQuery.trim().isEmpty() || catalog.getPlaylist() != null ? R.string.audio_list_no_results
+                : hasRows || !searchQuery.trim().isEmpty() || catalog.getPlaylist() != null
+                        || catalog.isRecommendations() ? R.string.audio_list_no_results
                 : libraryState.totalCount > 0 ? R.string.audio_list_empty_unavailable : R.string.audio_list_empty);
         list.setVisibility(noMatches ? View.GONE : View.VISIBLE);
         loadMore.setVisibility(!offlineMode && libraryState.loaded && libraryState.hasMore && !libraryState.loading && libraryState.error == null
@@ -549,27 +603,95 @@ public class AudioFragment extends Fragment {
 
     private void showTrackActions(View anchor, VkAudioTrack track) {
         PopupMenu popup = new PopupMenu(audioTheme(), anchor);
-        boolean library = !catalog.isSearch() && catalog.getPlaylist() == null;
+        final long menuSession = Session.generation();
+        final long rowsSession = catalog.getItemsSessionGeneration();
+        final VkAudioPlaylist menuPlaylist = catalog.getPlaylist();
+        boolean library = !catalog.isSearch() && !catalog.isRecommendations() && catalog.getPlaylist() == null;
         if (library) popup.getMenu().add(0, 1, 0, R.string.audio_remove_library);
         else popup.getMenu().add(0, 2, 0, R.string.audio_add_library);
         popup.getMenu().add(0, 3, 1, R.string.audio_add_playlist);
+        popup.getMenu().add(0, 6, 2, R.string.audio_enqueue);
         if (catalog.getPlaylist() != null) popup.getMenu().add(0, 4, 2, R.string.audio_remove_playlist);
         popup.getMenu().add(0, 5, 3, R.string.audio_more_actions);
         popup.setOnMenuItemClickListener(item -> {
+            synchronized (Session.class) {
+            if (!trackIsCurrent(track, menuSession, rowsSession)) {
+                showTrackSessionChanged();
+                return true;
+            }
             switch (item.getItemId()) {
                 case 1:
                     new AlertDialog.Builder(audioTheme()).setMessage(R.string.audio_remove_library_confirm)
-                            .setPositiveButton(R.string.audio_remove_library, (d, w) -> mutateLibrary(track, false))
+                            .setPositiveButton(R.string.audio_remove_library, (d, w) -> mutateLibrary(track, false, menuSession, rowsSession))
                             .setNegativeButton(android.R.string.cancel, null).show();
                     return true;
-                case 2: mutateLibrary(track, true); return true;
+                case 2: mutateLibrary(track, true, menuSession, rowsSession); return true;
                 case 3: showPlaylists(track); return true;
-                case 4: mutatePlaylist(catalog.getPlaylist(), track, false); return true;
-                case 5: AudioUi.showCatalogActions(requireActivity(), anchor, track.toMediaItem()); return true;
+                case 4:
+                    if (catalog.getPlaylist() == menuPlaylist)
+                        mutatePlaylist(menuPlaylist, track, false, menuSession, rowsSession);
+                    else showTrackSessionChanged();
+                    return true;
+                case 5:
+                    if (!openTrackActionsIfCurrent(anchor, track, menuSession, rowsSession) && isAdded()) {
+                        android.widget.Toast.makeText(requireContext(), R.string.audio_search_session_changed,
+                                android.widget.Toast.LENGTH_SHORT).show();
+                    }
+                    return true;
+                case 6:
+                    AudioQueueEnqueuer.Result result = enqueueTrack(track, menuSession, rowsSession);
+                    android.widget.Toast.makeText(requireContext(), enqueueMessage(result),
+                            android.widget.Toast.LENGTH_SHORT).show();
+                    return true;
                 default: return false;
+            }
             }
         });
         popup.show();
+    }
+
+    private boolean openTrackActionsIfCurrent(View anchor, VkAudioTrack track, long menuSession, long rowsSession) {
+        synchronized (Session.class) {
+            if (!trackIsCurrent(track, menuSession, rowsSession)) return false;
+            AudioUi.showCatalogActions(requireActivity(), anchor, track.toMediaItem());
+            return true;
+        }
+    }
+
+    /** Called under Session.class; rows cannot be used with another session's credentials. */
+    private boolean trackIsCurrent(VkAudioTrack track, long menuSession, long rowsSession) {
+        if (!isAdded() || getView() == null || rowsSession < 0 || rowsSession != menuSession
+                || Session.generation() != rowsSession || catalog.getItemsSessionGeneration() != rowsSession
+                || !catalog.getCurrentState().items.contains(track)) return false;
+        Session.Snapshot session = Session.snapshot(requireContext());
+        return session.token != null && !session.token.isEmpty() && session.userId != null && !session.userId.isEmpty();
+    }
+
+    private void showTrackSessionChanged() {
+        if (isAdded()) android.widget.Toast.makeText(requireContext(), R.string.audio_search_session_changed,
+                android.widget.Toast.LENGTH_SHORT).show();
+    }
+
+    private AudioQueueEnqueuer.Result enqueueTrack(VkAudioTrack track, long menuSession, long rowsSession) {
+        if (rowsSession != menuSession || catalog.getItemsSessionGeneration() != rowsSession
+                || !catalog.getCurrentState().items.contains(track)) return AudioQueueEnqueuer.Result.SESSION_CHANGED;
+        return AudioQueueEnqueuer.request(requireContext(), playbackPlayer(), track, menuSession);
+    }
+
+    private static int enqueueMessage(AudioQueueEnqueuer.Result result) {
+        switch (result) {
+            case REQUESTED: return R.string.audio_enqueue_requested;
+            case REQUESTED_TEMPORARY: return R.string.audio_enqueue_temporary;
+            case REQUESTED_PAUSED: return R.string.audio_enqueue_paused;
+            case REQUESTED_TEMPORARY_PAUSED: return R.string.audio_enqueue_temporary_paused;
+            case DUPLICATE: return R.string.audio_enqueue_duplicate;
+            case FULL: return R.string.audio_enqueue_full;
+            case UNAVAILABLE: return R.string.audio_enqueue_unavailable;
+            case NO_PLAYER: return R.string.audio_enqueue_no_player;
+            case SESSION_CHANGED: return R.string.audio_enqueue_session_changed;
+            case PENDING: return R.string.audio_enqueue_pending;
+            default: return R.string.audio_enqueue_unconfirmed;
+        }
     }
 
     private void showPlaylists(@Nullable VkAudioTrack track) {
@@ -599,6 +721,7 @@ public class AudioFragment extends Fragment {
                 .setPositiveButton(R.string.audio_create_playlist, null)
                 .setNegativeButton(android.R.string.cancel, null).create();
         final long pickerGeneration = Session.generation();
+        final long pickerRowsSession = track == null ? -1 : catalog.getItemsSessionGeneration();
         VkAudioPlaylistPager pager = new VkAudioPlaylistPager(catalog::getPlaylistsPage, Session::generation, state -> {
             int first = choices.getFirstVisiblePosition();
             View firstChild = choices.getChildAt(0);
@@ -631,7 +754,7 @@ public class AudioFragment extends Fragment {
                 if (position < 0 || position >= rows.size()) return;
                 VkAudioPlaylist selected = rows.get(position);
                 dialog.dismiss();
-                if (track != null) mutatePlaylist(selected, track, true);
+                if (track != null) mutatePlaylist(selected, track, true, pickerGeneration, pickerRowsSession);
                 else {
                     suppressAutomaticLoad = false;
                     actionMessage = 0;
@@ -731,16 +854,23 @@ public class AudioFragment extends Fragment {
                 }).setNegativeButton(android.R.string.cancel, null).show();
     }
 
-    private void mutateLibrary(VkAudioTrack track, boolean add) {
-        if (actionPending) return;
-        actionPending = true;
-        catalog.changeLibrary(track, add, mutationCallback(!add));
+    private void mutateLibrary(VkAudioTrack track, boolean add, long menuSession, long rowsSession) {
+        synchronized (Session.class) {
+            if (!trackIsCurrent(track, menuSession, rowsSession)) { showTrackSessionChanged(); return; }
+            if (actionPending) return;
+            actionPending = true;
+            catalog.changeLibrary(track, add, mutationCallback(!add));
+        }
     }
 
-    private void mutatePlaylist(VkAudioPlaylist playlist, VkAudioTrack track, boolean add) {
-        if (actionPending || playlist == null) return;
-        actionPending = true;
-        catalog.changePlaylist(playlist, track, add, mutationCallback(!add));
+    private void mutatePlaylist(VkAudioPlaylist playlist, VkAudioTrack track, boolean add,
+                                long menuSession, long rowsSession) {
+        synchronized (Session.class) {
+            if (!trackIsCurrent(track, menuSession, rowsSession)) { showTrackSessionChanged(); return; }
+            if (actionPending || playlist == null) return;
+            actionPending = true;
+            catalog.changePlaylist(playlist, track, add, mutationCallback(!add));
+        }
     }
 
     private VkAudioRepository.Callback<Boolean> mutationCallback(boolean refreshAfter) {

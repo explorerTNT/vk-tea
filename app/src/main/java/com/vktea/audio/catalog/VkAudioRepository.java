@@ -27,6 +27,8 @@ public interface VkAudioRepository extends AutoCloseable {
 
     /** Fetches lyrics only after an explicit user action. */
     default Request getLyrics(long lyricsId, Callback<String> callback) { throw new UnsupportedOperationException(); }
+    /** One Coffee-compatible page; no pagination contract is assumed. */
+    default Request getRecommendations(String targetAudio, Callback<VkAudioPage> callback) { throw new UnsupportedOperationException(); }
 
     // Defaults preserve compatibility with offline repositories that only implement the catalog.
     default Request search(String query, int offset, int count, Callback<VkAudioPage> callback) { throw new UnsupportedOperationException(); }

@@ -9,6 +9,8 @@ import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
 import androidx.lifecycle.ViewModelProvider;
 
+import com.vktea.auth.Session;
+
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -78,17 +80,26 @@ public final class VkAudioViewModel extends ViewModel {
     private VkAudioRepository.Request request;
     private boolean cleared;
     private long generation;
+    private long itemsSessionGeneration = -1;
     private boolean failedRefresh;
     private String query = "";
     private VkAudioPlaylist playlist;
+    private String recommendationsTarget;
+    private long recommendationsSession = -1;
     private boolean playlistMutationPending;
 
     public void showLibrary() { switchSource("", null); }
     public void search(String value) { switchSource(value == null ? "" : value.trim(), null); }
     public void showPlaylist(VkAudioPlaylist value) { if (value != null) switchSource("", value); }
+    public void showRecommendations(String target) {
+        if (target != null && !target.isEmpty()) switchSource("", null, target);
+    }
     public boolean isSearch() { return !query.isEmpty(); }
+    public boolean isRecommendations() { return recommendationsTarget != null; }
     public VkAudioPlaylist getPlaylist() { return playlist; }
     public String getQuery() { return query; }
+    /** Session which delivered the visible rows; -1 means no successful page yet. */
+    public long getItemsSessionGeneration() { return itemsSessionGeneration; }
 
     /** Drops a private source and cancels its request without starting a replacement request. */
     public void clearSource() {
@@ -97,20 +108,30 @@ public final class VkAudioViewModel extends ViewModel {
         generation++;
         if (request != null) request.cancel();
         request = null;
+        itemsSessionGeneration = -1;
         query = "";
         playlist = null;
+        recommendationsTarget = null;
+        recommendationsSession = -1;
         failedRefresh = false;
         state.setValue(new State(Collections.emptyList(), 0, 0, false, false, true, false, null));
     }
 
     private void switchSource(String value, VkAudioPlaylist selected) {
+        switchSource(value, selected, null);
+    }
+
+    private void switchSource(String value, VkAudioPlaylist selected, String target) {
         requireMain();
         if (cleared) return;
         generation++;
         if (request != null) request.cancel();
         request = null;
+        itemsSessionGeneration = -1;
         query = value;
         playlist = selected;
+        recommendationsTarget = target;
+        recommendationsSession = target == null ? -1 : Session.generation();
         state.setValue(new State(Collections.emptyList(), 0, 0, false, false, true, false, null));
         load(true);
     }
@@ -237,8 +258,22 @@ public final class VkAudioViewModel extends ViewModel {
 
     private void load(boolean refresh) {
         if (cleared) return;
+        synchronized (Session.class) {
+        final long requestSession = Session.generation();
         State previous = getCurrentState();
+        if (recommendationsTarget != null && recommendationsSession != requestSession) {
+            clearSource();
+            return;
+        }
+        if (!refresh && itemsSessionGeneration != requestSession) {
+            failedRefresh = true;
+            state.setValue(new State(previous.items, previous.totalCount, previous.nextOffset,
+                    false, false, previous.hasMore, previous.loaded,
+                    new VkAudioError(VkAudioError.Kind.AUTH_REQUIRED)));
+            return;
+        }
         int offset = refresh ? 0 : previous.nextOffset;
+        final String recommendation = recommendationsTarget;
         long requestedGeneration = ++generation;
         failedRefresh = refresh;
         state.setValue(new State(previous.items, previous.totalCount, previous.nextOffset,
@@ -246,14 +281,21 @@ public final class VkAudioViewModel extends ViewModel {
         VkAudioRepository.Callback<VkAudioPage> callback = new VkAudioRepository.Callback<VkAudioPage>() {
             @Override
             public void onSuccess(VkAudioPage page) {
+                synchronized (Session.class) {
                 if (cleared || requestedGeneration != generation) return;
+                if (Session.generation() != requestSession) {
+                    onError(new VkAudioError(VkAudioError.Kind.AUTH_REQUIRED));
+                    return;
+                }
                 request = null;
+                if (refresh) itemsSessionGeneration = requestSession;
                 LinkedHashMap<String, VkAudioTrack> unique = new LinkedHashMap<>();
                 if (!refresh) for (VkAudioTrack row : previous.items) unique.put(row.mediaId(), row);
                 for (VkAudioTrack row : page.items) unique.put(row.mediaId(), row);
                 int nextOffset = (int) Math.min(Integer.MAX_VALUE, (long) offset + page.consumedCount);
                 state.setValue(new State(new ArrayList<>(unique.values()), page.totalCount, nextOffset,
-                        false, false, page.consumedCount > 0 && nextOffset < page.totalCount, true, null));
+                        false, false, recommendation == null && page.consumedCount > 0 && nextOffset < page.totalCount, true, null));
+                }
             }
 
             @Override
@@ -264,10 +306,12 @@ public final class VkAudioViewModel extends ViewModel {
                         false, false, previous.hasMore, previous.loaded, error));
             }
         };
-        VkAudioRepository.Request started = !query.isEmpty() ? repository.search(query, offset, PAGE_SIZE, callback)
+        VkAudioRepository.Request started = recommendation != null ? repository.getRecommendations(recommendation, callback)
+                : !query.isEmpty() ? repository.search(query, offset, PAGE_SIZE, callback)
                 : playlist != null ? repository.getPlaylistAudio(playlist, offset, PAGE_SIZE, callback)
                 : repository.getMyAudio(offset, PAGE_SIZE, callback);
         if (!cleared && requestedGeneration == generation && getCurrentState().loading) request = started;
+        }
     }
 
     @Override

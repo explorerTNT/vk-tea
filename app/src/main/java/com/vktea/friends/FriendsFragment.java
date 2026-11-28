@@ -38,7 +38,7 @@ public class FriendsFragment extends Fragment {
     private FriendsAdapter requestsAdapter;
     private TabLayout tabs;
     private EditText search;
-    private TextView empty, notice;
+    private TextView empty, notice, cacheNotice;
     private View emptyState, loading, noticeRow, clear, searchRow, requestsMore;
     private RecyclerView list;
     private SwipeRefreshLayout refresh;
@@ -52,6 +52,7 @@ public class FriendsFragment extends Fragment {
     @Override public void onCreate(@Nullable Bundle saved) {
         super.onCreate(saved);
         model = new ViewModelProvider(this, createModelFactory()).get(FriendsViewModel.class);
+        model.sessionChanged();
         requests = new ViewModelProvider(this, createRequestsModelFactory()).get(FriendRequestsViewModel.class);
         if (saved != null) {
             model.setQuery(saved.getString("friends_query", ""));
@@ -71,14 +72,18 @@ public class FriendsFragment extends Fragment {
 
     private void onSessionChanged() {
         if (!isAdded()) return;
+        model.sessionChanged();
         requests.sessionChanged();
-        if (showingRequests && getView() != null) requests.ensureLoaded();
+        if (getView() != null) {
+            if (showingRequests) requests.ensureLoaded(); else model.ensureLoaded();
+        }
     }
 
     @Override public void onStart() {
         super.onStart();
+        model.sessionChanged();
         requests.sessionChanged();
-        if (showingRequests) requests.ensureLoaded();
+        if (showingRequests) requests.ensureLoaded(); else model.ensureLoaded();
     }
 
     @Nullable @Override public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup parent,
@@ -96,6 +101,7 @@ public class FriendsFragment extends Fragment {
         emptyState = view.findViewById(R.id.friends_empty_state);
         loading = view.findViewById(R.id.friends_loading);
         notice = view.findViewById(R.id.friends_notice);
+        cacheNotice = view.findViewById(R.id.friends_cache_notice);
         noticeRow = view.findViewById(R.id.friends_notice_row);
         refresh = view.findViewById(R.id.friends_refresh);
         list = view.findViewById(R.id.friends_list);
@@ -150,11 +156,19 @@ public class FriendsFragment extends Fragment {
         if (adapter == null) return;
         rendering = true;
         tabs.getTabAt(0).setText(state.loaded ? getString(R.string.friends_all_count, state.totalCount) : getString(R.string.friends_all));
-        tabs.getTabAt(1).setText(state.loaded ? getString(R.string.friends_online_count, state.onlineCount) : getString(R.string.friends_online));
+        tabs.getTabAt(1).setText(state.fromCache ? getString(R.string.friends_online_unavailable)
+                : state.loaded ? getString(R.string.friends_online_count, state.onlineCount) : getString(R.string.friends_online));
         tabs.selectTab(tabs.getTabAt(showingRequests ? 2 : state.onlineOnly ? 1 : 0));
         if (showingRequests) { rendering = false; return; }
         searchRow.setVisibility(View.VISIBLE);
         requestsMore.setVisibility(View.GONE);
+        cacheNotice.setVisibility(state.fromCache ? View.VISIBLE : View.GONE);
+        if (state.fromCache) {
+            String timestamp = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,
+                    java.text.DateFormat.SHORT).format(new java.util.Date(state.cacheTime));
+            cacheNotice.setText(getString(R.string.friends_cache_notice, timestamp));
+        }
+        adapter.setCached(state.fromCache);
         if (!search.getText().toString().equals(state.query)) {
             search.setText(state.query);
             search.setSelection(search.length());
@@ -183,6 +197,7 @@ public class FriendsFragment extends Fragment {
         rendering = true;
         tabs.selectTab(tabs.getTabAt(2));
         searchRow.setVisibility(View.GONE);
+        cacheNotice.setVisibility(View.GONE);
         requestsAdapter.submit(state.items);
         refresh.setRefreshing(state.refreshing);
         emptyState.setVisibility(state.items.isEmpty() ? View.VISIBLE : View.GONE);
@@ -225,7 +240,8 @@ public class FriendsFragment extends Fragment {
         menu = new PopupMenu(requireContext(), anchor);
         FriendsViewModel.State state = model.getCurrentState();
         menu.getMenu().add(0, 1, 0, R.string.friends_all).setCheckable(true).setChecked(!showingRequests && !state.onlineOnly);
-        menu.getMenu().add(0, 2, 1, R.string.friends_online).setCheckable(true).setChecked(!showingRequests && state.onlineOnly);
+        menu.getMenu().add(0, 2, 1, R.string.friends_online).setCheckable(true)
+                .setChecked(!showingRequests && state.onlineOnly).setEnabled(!state.fromCache);
         menu.getMenu().add(0, 4, 2, R.string.friends_requests).setCheckable(true).setChecked(showingRequests);
         menu.getMenu().add(1, 3, 3, R.string.friends_refresh)
                 .setEnabled(showingRequests ? !requests.getCurrentState().loading : !state.loading);
@@ -241,6 +257,8 @@ public class FriendsFragment extends Fragment {
         if (showingRequests && !requests.isCurrentSession()) { onSessionChanged(); return; }
         // A delayed click from a recycled holder must not navigate using a previous snapshot.
         if (showingRequests && !requests.getCurrentState().items.contains(friend)) return;
+        if (!showingRequests && !model.isCurrentSession()) { onSessionChanged(); return; }
+        if (!showingRequests && !model.getCurrentState().items.contains(friend)) return;
         hideSearchKeyboard();
         navigateToProfile(friend);
     }
@@ -252,6 +270,8 @@ public class FriendsFragment extends Fragment {
     }
 
     protected void openChat(Friend friend) {
+        if (showingRequests || !model.isCurrentSession()) { onSessionChanged(); return; }
+        if (!model.getCurrentState().items.contains(friend)) return;
         hideSearchKeyboard();
         Intent intent = new Intent(requireContext(), ChatActivity.class);
         intent.putExtra(ChatActivity.EXTRA_PEER_ID, friend.id);
@@ -286,7 +306,7 @@ public class FriendsFragment extends Fragment {
         tabs = null;
         search = null;
         clear = emptyState = loading = noticeRow = searchRow = requestsMore = null;
-        empty = notice = null;
+        empty = notice = cacheNotice = null;
         list = null;
         refresh = null;
         super.onDestroyView();

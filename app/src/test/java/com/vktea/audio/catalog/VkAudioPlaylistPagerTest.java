@@ -4,11 +4,16 @@ import static org.junit.Assert.*;
 
 import org.junit.Test;
 
+import com.vktea.auth.Session;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 public class VkAudioPlaylistPagerTest {
     @Test public void advancesByServerRowsAndDeduplicatesPlaylistIdentity() {
@@ -109,6 +114,42 @@ public class VkAudioPlaylistPagerTest {
         assertFalse(pager.state().loading);
         pager.loadNext();
         assertEquals(Arrays.asList(0, 0), attempts);
+    }
+
+    @Test public void sessionCannotChangeBetweenValidationAndStartingLoader() throws Exception {
+        AtomicLong session = new AtomicLong(1);
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch changed = new CountDownLatch(1);
+        AtomicReference<Thread> changer = new AtomicReference<>();
+        AtomicReference<VkAudioRepository.Callback<VkAudioPlaylistPage>> callback = new AtomicReference<>();
+        VkAudioPlaylistPager pager = new VkAudioPlaylistPager((offset, count, done) -> {
+            assertTrue(Thread.holdsLock(Session.class));
+            callback.set(done);
+            Thread worker = new Thread(() -> {
+                started.countDown();
+                synchronized (Session.class) { session.incrementAndGet(); }
+                changed.countDown();
+            });
+            changer.set(worker);
+            worker.start();
+            try {
+                assertTrue(started.await(1, TimeUnit.SECONDS));
+                assertFalse("Session change must wait until the request has captured credentials",
+                        changed.await(100, TimeUnit.MILLISECONDS));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(e);
+            }
+            assertEquals(1, session.get());
+            return new FakeRequest();
+        }, session::get, ignored -> { });
+        pager.loadNext();
+        changer.get().join(1000);
+        assertEquals(2, session.get());
+        callback.get().onSuccess(new VkAudioPlaylistPage(1, 1, Collections.singletonList(row(1, 1))));
+        assertTrue(pager.state().sessionChanged);
+        assertTrue(pager.state().items.isEmpty());
+        pager.close();
     }
 
     private static VkAudioPlaylistPager pager(FakeLoader loader, AtomicLong session) {

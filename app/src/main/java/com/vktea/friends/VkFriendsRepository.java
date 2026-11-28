@@ -53,7 +53,10 @@ final class VkFriendsRepository implements FriendsRepository {
 
     VkFriendsRepository(Context context) {
         this(new OkHttpClient(), HttpUrl.get("https://api.vk.com/"),
-                () -> new Snapshot(Session.getToken(context), Session.getSecret(context), Session.getUserId(context)));
+                () -> {
+                    Session.Snapshot current = Session.snapshot(context);
+                    return new Snapshot(current.token, current.secret, current.userId);
+                });
     }
     /** Production fixes the destination above; the package-local transport seam keeps tests offline. */
     VkFriendsRepository(OkHttpClient original, HttpUrl endpoint, Sessions sessions) {
@@ -104,7 +107,9 @@ final class VkFriendsRepository implements FriendsRepository {
             for (Map.Entry<String, String> field : params.entrySet()) url.addQueryParameter(field.getKey(), field.getValue());
             if (!snapshot.secret.isEmpty()) url.addQueryParameter("sig", signature(params, snapshot.secret));
             call = client.newCall(new okhttp3.Request.Builder().url(url.build()).header("User-Agent", VKApi.userAgent()).get().build());
+            synchronized (Session.class) {
             if (!active()) { call.cancel(); return; }
+            if (!snapshot.matches(sessions.get())) { call.cancel(); finish(null, new FriendsError(FriendsError.Kind.AUTH)); return; }
             call.enqueue(new okhttp3.Callback() {
                 @Override public void onFailure(Call failed, IOException ignored) { deliver(null, new FriendsError(FriendsError.Kind.NETWORK)); }
                 @Override public void onResponse(Call completed, Response response) {
@@ -126,6 +131,7 @@ final class VkFriendsRepository implements FriendsRepository {
                     catch (JSONException | RuntimeException ignored) { deliver(null, new FriendsError(FriendsError.Kind.MALFORMED)); }
                 }
             });
+            }
         }
         void deliver(Page page, FriendsError failure) {
             main.post(() -> {
