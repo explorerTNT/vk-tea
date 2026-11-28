@@ -69,6 +69,8 @@ public class AudioFragment extends Fragment {
     private static final int MENU_PLAYLIST_WEB = 5;
     private static final int MENU_PLAYLIST_RENAME = 6;
     private static final int MENU_PLAYLIST_DELETE = 7;
+    private static final int MENU_RECOMMENDATIONS = 8;
+    private static final int MENU_OFFLINE_STORAGE = 9;
 
     private String searchQuery = "";
     private boolean volatileSearch;
@@ -285,11 +287,15 @@ public class AudioFragment extends Fragment {
     public void showAudioMenu(View anchor) {
         if (!isAdded() || queueAdapter == null) return;
         PopupMenu menu = new PopupMenu(audioTheme(), anchor);
+        final long menuSession = Session.generation();
         menu.getMenu().add(0, MENU_LIBRARY, 0, R.string.audio_list_my_audio)
                 .setCheckable(true).setChecked(!offlineMode && !catalog.isSearch()
                         && !catalog.isRecommendations() && catalog.getPlaylist() == null);
         menu.getMenu().add(0, MENU_PLAYLISTS, 1, R.string.audio_playlists);
         menu.getMenu().add(0, MENU_OFFLINE, 2, R.string.audio_offline_library);
+        menu.getMenu().add(0, MENU_OFFLINE_STORAGE, 3, R.string.audio_storage_menu);
+        menu.getMenu().add(0, MENU_RECOMMENDATIONS, 3, R.string.audio_personal_recommendations)
+                .setCheckable(true).setChecked(!offlineMode && catalog.isPersonalRecommendations());
         VkAudioPlaylist selectedPlaylist = !offlineMode ? catalog.getPlaylist() : null;
         if (selectedPlaylist != null) {
             menu.getMenu().add(0, MENU_PLAYLIST_WEB, 3, R.string.audio_playlist_open_vk);
@@ -312,6 +318,10 @@ public class AudioFragment extends Fragment {
                 list.scrollToPosition(0);
             } else if (item.getItemId() == MENU_PLAYLISTS) {
                 showPlaylists(null);
+            } else if (item.getItemId() == MENU_OFFLINE_STORAGE) {
+                com.vktea.audio.AudioCacheManagerDialog.show(requireActivity());
+            } else if (item.getItemId() == MENU_RECOMMENDATIONS) {
+                showPersonalRecommendations(menuSession);
             } else if (item.getItemId() == MENU_OFFLINE) {
                 suppressAutomaticLoad = false;
                 actionMessage = 0;
@@ -336,6 +346,26 @@ public class AudioFragment extends Fragment {
             return true;
         });
         menu.show();
+    }
+
+    void showPersonalRecommendations(long menuSession) {
+        if (!isAdded() || getView() == null) return;
+        synchronized (Session.class) {
+            Session.Snapshot current = Session.snapshot(requireContext());
+            if (current.generation != menuSession || current.token == null || current.token.isEmpty()
+                    || current.userId == null || current.userId.isEmpty()) {
+                showTrackSessionChanged();
+                return;
+            }
+            suppressAutomaticLoad = false;
+            actionMessage = 0;
+            offlineMode = false;
+            setSearchQuery("");
+            volatileSearch = true;
+            volatileSearchSession = current.generation;
+            catalog.showPersonalRecommendations();
+            list.scrollToPosition(0);
+        }
     }
 
     /** Local filtering while typing; the positive action searches VK. */
@@ -566,6 +596,7 @@ public class AudioFragment extends Fragment {
         }
         sourceLabel.setText(offlineMode ? getString(R.string.audio_offline_library)
                 : catalog.isSearch() ? getString(R.string.audio_search_results, catalog.getQuery())
+                : catalog.isPersonalRecommendations() ? getString(R.string.audio_personal_recommendations)
                 : catalog.isRecommendations() ? getString(R.string.audio_similar_title)
                 : catalog.getPlaylist() != null ? catalog.getPlaylist().title : getString(R.string.audio_list_my_audio));
         Player player = playbackPlayer();

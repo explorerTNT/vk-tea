@@ -180,6 +180,25 @@ final class DefaultVkAudioRepository implements VkAudioRepository {
     }
 
     @Override
+    public Request getPersonalRecommendations(Callback<VkAudioPage> callback) {
+        Credentials current = credentials.get();
+        if (!validOwner(current.userId) || current.token.isEmpty()) {
+            return fail(callback, current, new VkAudioError(VkAudioError.Kind.AUTH_REQUIRED));
+        }
+        LinkedHashMap<String, String> params = new LinkedHashMap<>();
+        params.put("user_id", current.userId);
+        params.put("count", "200");
+        return execute("audio.getRecommendations", params, current, callback, response -> {
+            JSONObject page = response.getJSONObject("response");
+            JSONArray items = page.getJSONArray("items");
+            Object total = page.opt("count");
+            long count = total instanceof Number ? ((Number) total).longValue() : -1;
+            int usableCount = count >= 0 && count <= Integer.MAX_VALUE ? (int) count : items.length();
+            return new VkAudioPage(usableCount, parseTracks(items), items.length());
+        });
+    }
+
+    @Override
     public Request getPlaylists(int offset, int count, Callback<List<VkAudioPlaylist>> callback) {
         return getPlaylistsPage(offset, count, new Callback<VkAudioPlaylistPage>() {
             @Override public void onSuccess(VkAudioPlaylistPage page) { callback.onSuccess(page.items); }

@@ -85,6 +85,7 @@ public final class VkAudioViewModel extends ViewModel {
     private String query = "";
     private VkAudioPlaylist playlist;
     private String recommendationsTarget;
+    private boolean personalRecommendations;
     private long recommendationsSession = -1;
     private boolean playlistMutationPending;
 
@@ -94,8 +95,10 @@ public final class VkAudioViewModel extends ViewModel {
     public void showRecommendations(String target) {
         if (target != null && !target.isEmpty()) switchSource("", null, target);
     }
+    public void showPersonalRecommendations() { switchSource("", null, null, true); }
     public boolean isSearch() { return !query.isEmpty(); }
-    public boolean isRecommendations() { return recommendationsTarget != null; }
+    public boolean isRecommendations() { return recommendationsTarget != null || personalRecommendations; }
+    public boolean isPersonalRecommendations() { return personalRecommendations; }
     public VkAudioPlaylist getPlaylist() { return playlist; }
     public String getQuery() { return query; }
     /** Session which delivered the visible rows; -1 means no successful page yet. */
@@ -112,6 +115,7 @@ public final class VkAudioViewModel extends ViewModel {
         query = "";
         playlist = null;
         recommendationsTarget = null;
+        personalRecommendations = false;
         recommendationsSession = -1;
         failedRefresh = false;
         state.setValue(new State(Collections.emptyList(), 0, 0, false, false, true, false, null));
@@ -122,6 +126,10 @@ public final class VkAudioViewModel extends ViewModel {
     }
 
     private void switchSource(String value, VkAudioPlaylist selected, String target) {
+        switchSource(value, selected, target, false);
+    }
+
+    private void switchSource(String value, VkAudioPlaylist selected, String target, boolean personal) {
         requireMain();
         if (cleared) return;
         generation++;
@@ -131,7 +139,8 @@ public final class VkAudioViewModel extends ViewModel {
         query = value;
         playlist = selected;
         recommendationsTarget = target;
-        recommendationsSession = target == null ? -1 : Session.generation();
+        personalRecommendations = personal;
+        recommendationsSession = target == null && !personal ? -1 : Session.generation();
         state.setValue(new State(Collections.emptyList(), 0, 0, false, false, true, false, null));
         load(true);
     }
@@ -261,7 +270,7 @@ public final class VkAudioViewModel extends ViewModel {
         synchronized (Session.class) {
         final long requestSession = Session.generation();
         State previous = getCurrentState();
-        if (recommendationsTarget != null && recommendationsSession != requestSession) {
+        if (isRecommendations() && recommendationsSession != requestSession) {
             clearSource();
             return;
         }
@@ -274,6 +283,7 @@ public final class VkAudioViewModel extends ViewModel {
         }
         int offset = refresh ? 0 : previous.nextOffset;
         final String recommendation = recommendationsTarget;
+        final boolean personal = personalRecommendations;
         long requestedGeneration = ++generation;
         failedRefresh = refresh;
         state.setValue(new State(previous.items, previous.totalCount, previous.nextOffset,
@@ -294,7 +304,7 @@ public final class VkAudioViewModel extends ViewModel {
                 for (VkAudioTrack row : page.items) unique.put(row.mediaId(), row);
                 int nextOffset = (int) Math.min(Integer.MAX_VALUE, (long) offset + page.consumedCount);
                 state.setValue(new State(new ArrayList<>(unique.values()), page.totalCount, nextOffset,
-                        false, false, recommendation == null && page.consumedCount > 0 && nextOffset < page.totalCount, true, null));
+                        false, false, recommendation == null && !personal && page.consumedCount > 0 && nextOffset < page.totalCount, true, null));
                 }
             }
 
@@ -306,7 +316,8 @@ public final class VkAudioViewModel extends ViewModel {
                         false, false, previous.hasMore, previous.loaded, error));
             }
         };
-        VkAudioRepository.Request started = recommendation != null ? repository.getRecommendations(recommendation, callback)
+        VkAudioRepository.Request started = personal ? repository.getPersonalRecommendations(callback)
+                : recommendation != null ? repository.getRecommendations(recommendation, callback)
                 : !query.isEmpty() ? repository.search(query, offset, PAGE_SIZE, callback)
                 : playlist != null ? repository.getPlaylistAudio(playlist, offset, PAGE_SIZE, callback)
                 : repository.getMyAudio(offset, PAGE_SIZE, callback);

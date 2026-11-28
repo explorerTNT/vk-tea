@@ -92,6 +92,34 @@ public class VkAudioViewModelTest {
         assertFalse(model.getCurrentState().hasMore);
     }
 
+    @Test public void personalRecommendationsAreDistinctAndOnlyLoadOnePage() {
+        model.showPersonalRecommendations();
+        assertTrue(model.isPersonalRecommendations());
+        assertEquals(1, repository.personalRequests);
+        assertNull(repository.recommendations);
+        repository.last().success(new VkAudioPage(1000, Arrays.asList(track(1), track(2)), 2));
+        assertFalse(model.getCurrentState().hasMore);
+        model.loadNext();
+        assertEquals(1, repository.pending.size());
+        model.showRecommendations("41_9");
+        assertFalse(model.isPersonalRecommendations());
+        assertEquals("41_9", repository.recommendations);
+    }
+
+    @Test public void personalRecommendationsCancelOnSourceChangeAndRejectStaleSession() {
+        android.content.Context context = org.robolectric.RuntimeEnvironment.getApplication();
+        Session.save(context, "synthetic-old-token", "41");
+        model.showPersonalRecommendations();
+        FakeRequest old = repository.last();
+        Session.save(context, "synthetic-new-token", "41");
+        old.success(new VkAudioPage(1, Collections.singletonList(track(1)), 1));
+        model.retry();
+        assertEquals(1, repository.personalRequests);
+        assertFalse(model.isRecommendations());
+        assertTrue(model.getCurrentState().items.isEmpty());
+        context.getSharedPreferences("session", android.content.Context.MODE_PRIVATE).edit().clear().commit();
+    }
+
     @Test public void oldRecommendationTargetIsNotRetriedAfterSessionChange() {
         android.content.Context context = org.robolectric.RuntimeEnvironment.getApplication();
         Session.save(context, "synthetic-old-token", "41");
@@ -374,6 +402,7 @@ public class VkAudioViewModelTest {
         boolean closed;
         String query;
         String recommendations;
+        int personalRequests;
         VkAudioPlaylist playlist;
         Callback<Boolean> mutation;
 
@@ -392,6 +421,10 @@ public class VkAudioViewModelTest {
         }
         @Override public Request getRecommendations(String target, Callback<VkAudioPage> callback) {
             recommendations = target;
+            return getMyAudio(0, 200, callback);
+        }
+        @Override public Request getPersonalRecommendations(Callback<VkAudioPage> callback) {
+            personalRequests++;
             return getMyAudio(0, 200, callback);
         }
         @Override public Request getPlaylistAudio(VkAudioPlaylist playlist, int offset, int count, Callback<VkAudioPage> callback) {

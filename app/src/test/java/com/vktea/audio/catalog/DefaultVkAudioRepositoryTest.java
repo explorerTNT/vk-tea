@@ -88,6 +88,38 @@ public class DefaultVkAudioRepositoryTest {
         assertEquals(1, calls.get());
     }
 
+    @Test public void personalRecommendationsUseCurrentAccountAndDoNotUseTargetOrOffset() throws Exception {
+        create(chain -> response(chain, 200, "{\"response\":{\"items\":["
+                + "{\"id\":8,\"owner_id\":-42,\"title\":\"Synthetic\"}]}}"));
+        Result<VkAudioPage> result = new Result<>();
+        repository.getPersonalRecommendations(result);
+        await(result);
+        assertNull(result.error);
+        assertEquals("/method/audio.getRecommendations", captured.get().url().encodedPath());
+        assertEquals("41", captured.get().url().queryParameter("user_id"));
+        assertEquals("200", captured.get().url().queryParameter("count"));
+        assertNull(captured.get().url().queryParameter("target_audio"));
+        assertNull(captured.get().url().queryParameter("offset"));
+        assertEquals(1, result.value.items.size());
+        assertEquals(1, calls.get());
+    }
+
+    @Test public void personalRecommendationsRequireValidCurrentAccountAndPreserveError() throws Exception {
+        create(chain -> response(chain, 200, "{\"error\":{\"error_code\":7}}"));
+        credentials.set(new DefaultVkAudioRepository.Credentials("synthetic-token", "", "-2"));
+        Result<VkAudioPage> invalid = new Result<>();
+        repository.getPersonalRecommendations(invalid);
+        await(invalid);
+        assertEquals(VkAudioError.Kind.AUTH_REQUIRED, invalid.error.kind);
+        assertEquals(0, calls.get());
+        credentials.set(new DefaultVkAudioRepository.Credentials("synthetic-token", "", "41"));
+        Result<VkAudioPage> denied = new Result<>();
+        repository.getPersonalRecommendations(denied);
+        await(denied);
+        assertEquals(VkAudioError.Kind.ACCESS_DENIED, denied.error.kind);
+        assertEquals(1, calls.get());
+    }
+
     @Test public void similarTracksRejectsInvalidIdentityAndPreservesSafeApiError() throws Exception {
         create(chain -> response(chain, 200, "{\"error\":{\"error_code\":6,\"error_msg\":\"private details\"}}"));
         Result<VkAudioPage> invalid = new Result<>();

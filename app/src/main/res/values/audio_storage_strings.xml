@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="audio_storage_menu">Память аудиозаписей</string>
+    <string name="audio_storage_title">Сохранённая музыка</string>
+    <string name="audio_storage_loading">Подсчитываем сохранённые аудиозаписи…</string>
+    <string name="audio_storage_usage">Сохранено: %1$d\nЗанято: %2$s из %3$s\n\nДанные приблизительные и могут измениться во время загрузки.</string>
+    <string name="audio_storage_incomplete">Некоторые файлы не удалось проверить.</string>
+    <string name="audio_storage_refresh">Обновить</string>
+</resources>

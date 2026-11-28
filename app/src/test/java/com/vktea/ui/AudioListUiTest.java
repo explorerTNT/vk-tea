@@ -127,6 +127,23 @@ public class AudioListUiTest {
         assertEquals(View.GONE, holder.current.getVisibility());
     }
 
+    @Test public void personalRecommendationsOpenWithoutChangingPlaybackQueueAndRejectStaleMenu() {
+        int originalCalls = repository.calls.size();
+        long session = Session.generation();
+        fragment.showPersonalRecommendations(session);
+        assertEquals(originalCalls + 1, repository.calls.size());
+        assertEquals(1, repository.personalRequests);
+        repository.success(new VkAudioPage(1, Collections.singletonList(track(31, "Suggested", "Artist")), 1));
+        assertEquals(activity.getString(R.string.audio_personal_recommendations),
+                ((TextView) root().findViewById(R.id.audio_source_label)).getText().toString());
+        assertEquals(0, playback.replacements);
+        assertEquals(1, playback.items.size());
+        Session.save(RuntimeEnvironment.getApplication(), "different-synthetic-token", "2");
+        fragment.showPersonalRecommendations(session);
+        assertEquals(1, repository.personalRequests);
+        assertEquals(0, playback.replacements);
+    }
+
     @Test
     public void loadedFilterPreservesOriginalLibraryIndicesForClickAndLongPress() {
         AtomicInteger clicked = new AtomicInteger(-1);
@@ -683,6 +700,7 @@ public class AudioListUiTest {
         int createdPlaylists;
         VkAudioPlaylist changedPlaylist;
         int mutations;
+        int personalRequests;
         Callback<Boolean> mutation;
         @Override public Request getPlaylistsPage(int offset, int count, Callback<VkAudioPlaylistPage> callback) {
             playlistOffsets.add(offset);
@@ -719,6 +737,10 @@ public class AudioListUiTest {
             Call call = new Call(offset, callback);
             calls.add(call);
             return call;
+        }
+        @Override public Request getPersonalRecommendations(Callback<VkAudioPage> callback) {
+            personalRequests++;
+            return getMyAudio(0, 200, callback);
         }
         @Override public Request getById(List<String> ids, Callback<List<VkAudioTrack>> callback) {
             throw new AssertionError("UI must not resolve or request play URLs while loading the library");
