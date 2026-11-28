@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="friends_requests">Заявки</string>
+    <string name="friends_request_incoming">Входящая заявка</string>
+    <string name="friends_requests_count">Заявки (%1$d)</string>
+    <string name="friends_requests_empty">Входящих заявок нет</string>
+    <string name="friends_requests_no_profiles">Нет доступных профилей в загруженных заявках</string>
+    <string name="friends_requests_more">Загрузить ещё</string>
+</resources>

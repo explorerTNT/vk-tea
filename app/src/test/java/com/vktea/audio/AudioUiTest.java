@@ -4,6 +4,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
@@ -299,6 +300,54 @@ public class AudioUiTest {
         assertTrue(shadowOf(popup).getOnMenuItemClickListener()
                 .onMenuItemClick(popup.getMenu().findItem(3)));
         assertEquals(context.getString(R.string.audio_lyrics_session_changed), ShadowToast.getTextOfLatestToast());
+        context.getSharedPreferences("session", Context.MODE_PRIVATE).edit().clear().commit();
+    }
+
+    @Test public void searchArtistFromPlayerOrCatalogPreservesPlayback() {
+        context.getSharedPreferences("session", Context.MODE_PRIVATE).edit()
+                .putString("access_token", "synthetic-token").putString("user_id", "41").commit();
+        RecordingPlayer player = newPlayer();
+        MediaItem selected = track("artist", "Synthetic title");
+        player.setMediaItem(selected);
+        AppCompatActivity activity = activity();
+        View anchor = new View(activity);
+        activity.setContentView(anchor);
+        activityController.visible();
+        AudioUi.showActions(activity, anchor, player);
+        PopupMenu popup = ShadowPopupMenu.getLatestPopupMenu();
+        assertTrue(popup.getMenu().findItem(7).isEnabled());
+        assertTrue(shadowOf(popup).getOnMenuItemClickListener().onMenuItemClick(popup.getMenu().findItem(7)));
+        android.content.Intent playerIntent = shadowOf(activity).getNextStartedActivity();
+        assertNotNull(playerIntent);
+        assertEquals("Synthetic artist", ArtistSearchRequest.consume(activity, playerIntent).artist);
+        assertEquals(1, player.getMediaItemCount());
+        assertEquals(selected.mediaId, player.getCurrentMediaItem().mediaId);
+        assertTrue(player.calls.isEmpty());
+
+        AudioUi.showCatalogActions(activity, anchor, selected);
+        popup = ShadowPopupMenu.getLatestPopupMenu();
+        assertTrue(popup.getMenu().findItem(7).isEnabled());
+        assertTrue(shadowOf(popup).getOnMenuItemClickListener().onMenuItemClick(popup.getMenu().findItem(7)));
+        assertEquals("Synthetic artist", ArtistSearchRequest.consume(activity,
+                shadowOf(activity).getNextStartedActivity()).artist);
+        context.getSharedPreferences("session", Context.MODE_PRIVATE).edit().clear().commit();
+    }
+
+    @Test public void searchArtistDisabledWithoutKnownValidNameAndRejectsStaleMenu() {
+        context.getSharedPreferences("session", Context.MODE_PRIVATE).edit()
+                .putString("access_token", "synthetic-token").putString("user_id", "41").commit();
+        AppCompatActivity activity = activity();
+        View anchor = new View(activity);
+        activity.setContentView(anchor);
+        activityController.visible();
+        MediaItem blank = new MediaItem.Builder().setMediaId("synthetic").build();
+        AudioUi.showCatalogActions(activity, anchor, blank);
+        assertFalse(ShadowPopupMenu.getLatestPopupMenu().getMenu().findItem(7).isEnabled());
+        AudioUi.showCatalogActions(activity, anchor, track("stale", "Synthetic"));
+        PopupMenu popup = ShadowPopupMenu.getLatestPopupMenu();
+        Session.save(context, "another-synthetic-token", "42");
+        assertTrue(shadowOf(popup).getOnMenuItemClickListener().onMenuItemClick(popup.getMenu().findItem(7)));
+        assertNull(shadowOf(activity).getNextStartedActivity());
         context.getSharedPreferences("session", Context.MODE_PRIVATE).edit().clear().commit();
     }
 

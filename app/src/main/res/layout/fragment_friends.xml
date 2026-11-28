@@ -9,7 +9,7 @@
         app:tabIndicatorColor="@color/text_on_color" app:tabSelectedTextColor="@color/text_on_color"
         app:tabTextColor="#CCFFFFFF" />
 
-    <LinearLayout android:layout_width="match_parent" android:layout_height="56dp"
+    <LinearLayout android:id="@+id/friends_search_row" android:layout_width="match_parent" android:layout_height="56dp"
         android:gravity="center_vertical" android:orientation="horizontal" android:paddingStart="16dp" android:paddingEnd="4dp">
         <ImageView android:layout_width="24dp" android:layout_height="24dp"
             android:layout_marginEnd="12dp" android:src="@drawable/ic_menu_search"
@@ -52,4 +52,9 @@
                 android:gravity="center" android:textColor="@color/post_time" android:textSize="16sp" />
         </LinearLayout>
     </FrameLayout>
+    <TextView android:id="@+id/friends_requests_more"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:minHeight="48dp" android:gravity="center" android:background="?attr/selectableItemBackground"
+        android:text="@string/friends_requests_more" android:textColor="@color/vk_blue"
+        android:textSize="14sp" android:fontFamily="sans-serif-medium" android:visibility="gone" />
 </LinearLayout>

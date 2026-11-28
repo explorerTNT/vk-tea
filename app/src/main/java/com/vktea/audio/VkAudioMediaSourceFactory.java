@@ -19,10 +19,14 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.exoplayer.source.ForwardingTimeline;
 import androidx.media3.exoplayer.source.MediaPeriod;
 import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.source.MediaSourceEventListener;
+import androidx.media3.exoplayer.source.LoadEventInfo;
+import androidx.media3.exoplayer.source.MediaLoadData;
 import androidx.media3.exoplayer.upstream.Allocator;
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy;
 
 import com.vktea.api.VKApi;
+import com.vktea.auth.Session;
 import com.vktea.audio.catalog.VkAudioError;
 import com.vktea.audio.catalog.VkAudioRepository;
 import com.vktea.audio.catalog.VkAudioTrack;
@@ -43,28 +47,42 @@ final class VkAudioMediaSourceFactory implements MediaSource.Factory {
     private final BooleanSupplier authorized;
     @Nullable private final Context application;
     private final Function<String, String> accessIdentity;
+    @Nullable private final AudioSourceErrorTracker sourceErrors;
 
     VkAudioMediaSourceFactory(Context context, VkAudioRepository repository, BooleanSupplier authorized) {
+        this(context, repository, authorized, null);
+    }
+
+    VkAudioMediaSourceFactory(Context context, VkAudioRepository repository, BooleanSupplier authorized,
+                             @Nullable AudioSourceErrorTracker sourceErrors) {
         this(new DefaultMediaSourceFactory(new DefaultDataSource.Factory(context,
                 new DefaultHttpDataSource.Factory().setUserAgent(VKApi.userAgent())
                         .setConnectTimeoutMs(15_000).setReadTimeoutMs(20_000)
                         .setAllowCrossProtocolRedirects(false))), repository, authorized,
-                context.getApplicationContext(), id -> AudioSources.apiId(context.getApplicationContext(), id));
+                context.getApplicationContext(), id -> AudioSources.apiId(context.getApplicationContext(), id), sourceErrors);
     }
 
     VkAudioMediaSourceFactory(MediaSource.Factory delegate, VkAudioRepository repository,
                              BooleanSupplier authorized) {
-        this(delegate, repository, authorized, null, VkAudioIds::apiId);
+        this(delegate, repository, authorized, null, VkAudioIds::apiId, null);
     }
 
     VkAudioMediaSourceFactory(MediaSource.Factory delegate, VkAudioRepository repository,
                              BooleanSupplier authorized, @Nullable Context application,
                              Function<String, String> accessIdentity) {
+        this(delegate, repository, authorized, application, accessIdentity, null);
+    }
+
+    VkAudioMediaSourceFactory(MediaSource.Factory delegate, VkAudioRepository repository,
+                             BooleanSupplier authorized, @Nullable Context application,
+                             Function<String, String> accessIdentity,
+                             @Nullable AudioSourceErrorTracker sourceErrors) {
         this.delegate = delegate;
         this.repository = repository;
         this.authorized = authorized;
         this.application = application;
         this.accessIdentity = accessIdentity;
+        this.sourceErrors = sourceErrors;
     }
 
     @Override public MediaSource createMediaSource(MediaItem item) {
@@ -89,6 +107,8 @@ final class VkAudioMediaSourceFactory implements MediaSource.Factory {
         @Nullable private VkAudioRepository.Request request;
         @Nullable private Handler playbackHandler;
         @Nullable private IOException failure;
+        private final AudioSourceErrorTracker.SourceKey sourceIdentity = new AudioSourceErrorTracker.SourceKey();
+        @Nullable private MediaSourceEventListener sourceErrorListener;
         private int generation;
 
         ResolvedSource(MediaItem item) { original = item; }
@@ -101,23 +121,41 @@ final class VkAudioMediaSourceFactory implements MediaSource.Factory {
             Handler handler = new Handler(Objects.requireNonNull(Looper.myLooper()));
             playbackHandler = handler;
             int expected = ++generation;
-            if (!authorized.getAsBoolean()) { failure = unavailable(); return; }
+            final long sourceSession;
+            synchronized (Session.class) {
+                sourceSession = Session.generation();
+                if (!sourceIdentity.allowPrepare(sourceSession) || !authorized.getAsBoolean()) {
+                    failure = unavailable(); return;
+                }
+            }
             File cached = application == null ? null : AudioOfflineCache.findFile(application, original.mediaId);
             if (cached != null) {
-                MediaItem.Builder local = original.buildUpon().setUri(Uri.fromFile(cached));
-                if (cached.getName().endsWith(".m3u8")) local.setMimeType(MimeTypes.APPLICATION_M3U8);
-                child = delegate.createMediaSource(local.build());
-                prepareChildSource(0, child);
+                synchronized (Session.class) {
+                    if (sourceSession != Session.generation() || !authorized.getAsBoolean()) {
+                        failure = unavailable(); return;
+                    }
+                    MediaItem.Builder local = original.buildUpon().setUri(Uri.fromFile(cached));
+                    if (cached.getName().endsWith(".m3u8")) local.setMimeType(MimeTypes.APPLICATION_M3U8);
+                    child = delegate.createMediaSource(local.build());
+                    prepareChildSource(0, child);
+                }
                 return;
             }
             String apiId = Objects.requireNonNull(accessIdentity.apply(original.mediaId));
-            request = repository.getById(Collections.singletonList(apiId),
+            synchronized (Session.class) {
+                if (sourceSession != Session.generation() || !authorized.getAsBoolean()) {
+                    failure = unavailable(); return;
+                }
+                request = repository.getById(Collections.singletonList(apiId),
                     new VkAudioRepository.Callback<List<VkAudioTrack>>() {
                         @Override public void onSuccess(List<VkAudioTrack> tracks) {
                             handler.post(() -> {
+                                synchronized (Session.class) {
                                 if (expected != generation || playbackHandler != handler) return;
                                 request = null;
-                                if (!authorized.getAsBoolean()) { failure = unavailable(); return; }
+                                if (!authorized.getAsBoolean() || sourceSession != Session.generation()) {
+                                    failure = unavailable(); return;
+                                }
                                 VkAudioTrack selected = null;
                                 for (VkAudioTrack track : tracks) {
                                     if (original.mediaId.equals(track.mediaId())) { selected = track; break; }
@@ -133,7 +171,19 @@ final class VkAudioMediaSourceFactory implements MediaSource.Factory {
                                 // No account token, signing secret or request headers are sent to the CDN.
                                 MediaItem resolved = original.buildUpon().setUri(uri).setMimeType(mime).build();
                                 child = delegate.createMediaSource(resolved);
+                                if (sourceErrors != null) {
+                                    sourceErrorListener = new MediaSourceEventListener() {
+                                        @Override public void onLoadError(int windowIndex, @Nullable MediaPeriodId periodId,
+                                                LoadEventInfo event, MediaLoadData data, IOException error, boolean wasCanceled) {
+                                            if (generation == expected && playbackHandler == handler) {
+                                                sourceErrors.record(original.mediaId, sourceIdentity, sourceSession, error);
+                                            }
+                                        }
+                                    };
+                                    child.addEventListener(handler, sourceErrorListener);
+                                }
                                 prepareChildSource(0, child);
+                                }
                             });
                         }
 
@@ -146,6 +196,7 @@ final class VkAudioMediaSourceFactory implements MediaSource.Factory {
                             });
                         }
                     });
+            }
         }
 
         @Override public void maybeThrowSourceInfoRefreshError() throws IOException {
@@ -176,6 +227,8 @@ final class VkAudioMediaSourceFactory implements MediaSource.Factory {
             request = null;
             if (playbackHandler != null) playbackHandler.removeCallbacksAndMessages(null);
             playbackHandler = null;
+            if (child != null && sourceErrorListener != null) child.removeEventListener(sourceErrorListener);
+            sourceErrorListener = null;
             super.releaseSourceInternal();
             child = null;
             failure = null;

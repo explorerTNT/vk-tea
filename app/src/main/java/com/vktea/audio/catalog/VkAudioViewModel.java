@@ -90,6 +90,19 @@ public final class VkAudioViewModel extends ViewModel {
     public VkAudioPlaylist getPlaylist() { return playlist; }
     public String getQuery() { return query; }
 
+    /** Drops a private source and cancels its request without starting a replacement request. */
+    public void clearSource() {
+        requireMain();
+        if (cleared) return;
+        generation++;
+        if (request != null) request.cancel();
+        request = null;
+        query = "";
+        playlist = null;
+        failedRefresh = false;
+        state.setValue(new State(Collections.emptyList(), 0, 0, false, false, true, false, null));
+    }
+
     private void switchSource(String value, VkAudioPlaylist selected) {
         requireMain();
         if (cleared) return;

@@ -33,6 +33,7 @@ public class AudioPlaybackService extends MediaSessionService {
     @Nullable private VkAudioRepository audioRepository;
     @Nullable private AudioQueueStore queueStore;
     @Nullable private AudioSleepTimer sleepTimer;
+    @Nullable private AudioHttpRecovery httpRecovery;
     @Nullable private String accountId;
     private final Handler checkpointHandler = new Handler(Looper.getMainLooper());
     private final Runnable checkpoint = new Runnable() {
@@ -93,9 +94,10 @@ public class AudioPlaybackService extends MediaSessionService {
         accountId = Session.getUserId(this);
         queueStore = new AudioQueueStore(this);
         audioRepository = VkAudioRepository.create(this);
+        AudioSourceErrorTracker sourceErrors = new AudioSourceErrorTracker();
         player = new ExoPlayer.Builder(this)
                 .setMediaSourceFactory(new VkAudioMediaSourceFactory(this, audioRepository,
-                        this::sessionAvailable))
+                        this::sessionAvailable, sourceErrors))
                 .setAudioAttributes(new AudioAttributes.Builder()
                         .setUsage(C.USAGE_MEDIA)
                         .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
@@ -103,6 +105,8 @@ public class AudioPlaybackService extends MediaSessionService {
                 .setHandleAudioBecomingNoisy(true)
                 .setWakeMode(C.WAKE_MODE_LOCAL)
                 .build();
+        httpRecovery = new AudioHttpRecovery(player, new Handler(Looper.getMainLooper()),
+                sourceErrors, this::sessionAvailable, Session::generation);
         sleepTimer = new AudioSleepTimer(this, player);
         queueStore.restore(player, accountId);
         // Prepare without playing so external transport controls can resume after restoration.
@@ -164,6 +168,10 @@ public class AudioPlaybackService extends MediaSessionService {
         if (sleepTimer != null) {
             sleepTimer.close();
             sleepTimer = null;
+        }
+        if (httpRecovery != null) {
+            httpRecovery.close();
+            httpRecovery = null;
         }
         if (player != null) player.removeListener(queueListener);
         AudioSources.clear();

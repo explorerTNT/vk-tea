@@ -72,7 +72,7 @@ public class FriendsNavigationTest {
         launchFriends();
         assertEquals(activity().getString(R.string.section_friends), toolbarTitle());
         assertEquals(2, rows().getItemCount());
-        assertEquals(2, ((TabLayout) currentFragment().requireView()
+        assertEquals(3, ((TabLayout) currentFragment().requireView()
                 .findViewById(R.id.friends_tabs)).getTabCount());
         assertEquals(1, repository().loads);
 

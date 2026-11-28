@@ -24,10 +24,16 @@ public final class FriendsAdapter extends RecyclerView.Adapter<FriendsAdapter.Ho
         void openChat(Friend friend);
     }
     private final Listener listener;
+    private final boolean allowChat;
     private List<Friend> items = Collections.emptyList();
 
     public FriendsAdapter(Listener listener) {
+        this(listener, true);
+    }
+
+    public FriendsAdapter(Listener listener, boolean allowChat) {
         this.listener = listener;
+        this.allowChat = allowChat;
         setHasStableIds(true);
         setStateRestorationPolicy(StateRestorationPolicy.PREVENT_WHEN_EMPTY);
     }
@@ -65,16 +71,18 @@ public final class FriendsAdapter extends RecyclerView.Adapter<FriendsAdapter.Ho
         Friend friend = items.get(position);
         holder.name.setText(friend.name);
         MessageAvatars.bind(holder.avatar, friend.photo, false);
-        holder.online.setVisibility(friend.online ? View.VISIBLE : View.GONE);
+        holder.online.setVisibility(allowChat && friend.online ? View.VISIBLE : View.GONE);
         holder.status.setTextColor(ContextCompat.getColor(holder.status.getContext(),
-                friend.online ? R.color.vk_blue : R.color.post_time));
-        if (friend.online) holder.status.setText(friend.onlineMobile ? R.string.friends_online_mobile : R.string.friends_online_status);
+                allowChat && friend.online ? R.color.vk_blue : R.color.post_time));
+        if (!allowChat) holder.status.setText(R.string.friends_request_incoming);
+        else if (friend.online) holder.status.setText(friend.onlineMobile ? R.string.friends_online_mobile : R.string.friends_online_status);
         else if (friend.lastSeen > 0) holder.status.setText(holder.status.getContext().getString(R.string.friends_last_seen,
                 RuDate.format(Math.min(friend.lastSeen, Long.MAX_VALUE / 1000))));
         else holder.status.setText(friend.status.isEmpty() ? holder.status.getContext().getString(R.string.friends_offline_status) : friend.status);
         holder.message.setContentDescription(holder.message.getContext().getString(R.string.friends_write, friend.name));
+        holder.message.setVisibility(allowChat ? View.VISIBLE : View.GONE);
         holder.itemView.setOnClickListener(view -> listener.openProfile(friend));
-        holder.message.setOnClickListener(view -> listener.openChat(friend));
+        holder.message.setOnClickListener(allowChat ? view -> listener.openChat(friend) : null);
     }
 
     @Override public void onViewRecycled(@NonNull Holder holder) {

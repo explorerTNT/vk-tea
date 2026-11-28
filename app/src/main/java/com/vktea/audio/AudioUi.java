@@ -213,7 +213,8 @@ public final class AudioUi {
         popup.getMenu().add(0, 5, 4, R.string.audio_copy_title);
         popup.getMenu().add(0, 6, 5, VkAudioIds.isVk(selected)
                 ? R.string.audio_remove_from_queue : R.string.audio_remove).setEnabled(player != null);
-        popup.getMenu().add(0, 7, 6, R.string.audio_search_artist).setEnabled(false);
+        popup.getMenu().add(0, 7, 6, R.string.audio_search_artist)
+                .setEnabled(ArtistSearchRequest.usableArtist(activity, selected.mediaMetadata.artist) != null);
         popup.getMenu().add(0, 8, 7, R.string.audio_share);
         if (player != null) popup.getMenu().add(0, 9, 8, R.string.audio_sleep_timer);
         popup.setOnMenuItemClickListener(action -> {
@@ -241,6 +242,15 @@ public final class AudioUi {
                             player.removeMediaItem(i);
                             break;
                         }
+                    }
+                    return true;
+                case 7:
+                    Intent artistSearch = ArtistSearchRequest.create(activity, selected.mediaMetadata.artist,
+                            menuSessionGeneration);
+                    if (artistSearch == null) {
+                        Toast.makeText(activity, R.string.audio_lyrics_session_changed, Toast.LENGTH_SHORT).show();
+                    } else {
+                        activity.startActivity(artistSearch);
                     }
                     return true;
                 case 8:

@@ -53,6 +53,12 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
     private long headerSessionGeneration = -1;
     private String headerAccountId, counterAccountId;
     private boolean authoritativeCountersLoaded;
+    private ArtistSearchNavigationState artistSearchNavigation;
+
+    /** Pending handoffs survive rotation in memory but are never written to saved state. */
+    public static final class ArtistSearchNavigationState extends androidx.lifecycle.ViewModel {
+        private com.vktea.audio.ArtistSearchRequest.Claim pending;
+    }
     private com.vktea.menu.BirthdayController birthdays;
     private boolean dateReceiverRegistered;
     private final android.content.BroadcastReceiver dateUpdates = new android.content.BroadcastReceiver() {
@@ -73,6 +79,7 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
             finish();
             return;
         }
+        artistSearchNavigation = new androidx.lifecycle.ViewModelProvider(this).get(ArtistSearchNavigationState.class);
         setContentView(R.layout.activity_main);
         androidx.core.view.WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView())
                 .setAppearanceLightNavigationBars(false);
@@ -150,7 +157,12 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
         headerAccountId = initialSession.userId;
         loadHeaderUser();
 
-        if (ACTION_OPEN_AUDIO.equals(getIntent().getAction())) {
+        com.vktea.audio.ArtistSearchRequest.Claim searchClaim =
+                com.vktea.audio.ArtistSearchRequest.consume(this, getIntent());
+        if (searchClaim != null) artistSearchNavigation.pending = searchClaim;
+        if (deliverArtistSearch()) {
+            // The selected audio section is opened by the handoff.
+        } else if (ACTION_OPEN_AUDIO.equals(getIntent().getAction())) {
             getIntent().setAction(null);
             showSection(R.id.menu_audios);
         } else if (getIntent().hasExtra(EXTRA_OPEN_PROFILE)) {
@@ -414,9 +426,33 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
-        if (menu != null && ACTION_OPEN_AUDIO.equals(intent.getAction())) {
+        com.vktea.audio.ArtistSearchRequest.Claim searchClaim =
+                com.vktea.audio.ArtistSearchRequest.consume(this, intent);
+        if (searchClaim != null && artistSearchNavigation != null) {
+            artistSearchNavigation.pending = searchClaim;
+            deliverArtistSearch();
+        } else if (menu != null && ACTION_OPEN_AUDIO.equals(intent.getAction())) {
             intent.setAction(null);
             showSection(R.id.menu_audios);
+        }
+    }
+
+    @Override protected void onPostResume() {
+        super.onPostResume();
+        deliverArtistSearch();
+    }
+
+    private boolean deliverArtistSearch() {
+        if (artistSearchNavigation == null || artistSearchNavigation.pending == null || menu == null
+                || getSupportFragmentManager().isStateSaved()) return false;
+        com.vktea.audio.ArtistSearchRequest.Claim claim = artistSearchNavigation.pending;
+        artistSearchNavigation.pending = null;
+        synchronized (Session.class) {
+            if (Session.generation() != claim.sessionGeneration || !Session.isAuthorized(this)) return false;
+            com.vktea.ui.AudioFragment fragment = com.vktea.ui.AudioFragment.forArtistSearch(
+                    claim.artist, claim.sessionGeneration);
+            showSection(R.id.menu_audios, fragment);
+            return true;
         }
     }
 
@@ -531,6 +567,10 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
     }
 
     private void showSection(int menuId) {
+        showSection(menuId, null);
+    }
+
+    private void showSection(int menuId, @androidx.annotation.Nullable com.vktea.ui.AudioFragment artistSearch) {
         for (MenuEntry entry : menu) {
             if (entry.id == menuId) {
                 currentId = menuId;
@@ -545,7 +585,7 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
                 } else if (menuId == R.id.menu_messages) {
                     fragment = new com.vktea.msg.DialogsFragment();
                 } else if (menuId == R.id.menu_audios) {
-                    fragment = new com.vktea.ui.AudioFragment();
+                    fragment = artistSearch != null ? artistSearch : new com.vktea.ui.AudioFragment();
                 } else if (menuId == R.id.menu_friends) {
                     fragment = new com.vktea.friends.FriendsFragment();
                 } else if (menuId == R.id.menu_groups) {
@@ -566,10 +606,9 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
                 } else {
                     fragment = PlaceholderFragment.newInstance(getString(entry.titleRes), entry.iconRes);
                 }
-                getSupportFragmentManager()
-                        .beginTransaction()
-                        .replace(R.id.content, fragment)
-                        .commit();
+                androidx.fragment.app.FragmentTransaction transaction = getSupportFragmentManager()
+                        .beginTransaction().replace(R.id.content, fragment);
+                if (artistSearch != null) transaction.commitNow(); else transaction.commit();
                 return;
             }
         }

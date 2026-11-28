@@ -57,6 +57,9 @@ import java.util.concurrent.ThreadLocalRandom;
 @androidx.annotation.OptIn(markerClass = UnstableApi.class)
 public class AudioFragment extends Fragment {
     private static final String SEARCH_QUERY = "audio_search_query";
+    private static final String VOLATILE_SEARCH = "audio_volatile_search";
+    private static final String VOLATILE_SESSION = "audio_volatile_session";
+    private static final String SUPPRESS_AUTO_LOAD = "audio_suppress_auto_load";
     private static final String OFFLINE_MODE = "audio_offline_mode";
     private static final int MENU_LIBRARY = 1;
     private static final int MENU_REFRESH = 2;
@@ -67,6 +70,11 @@ public class AudioFragment extends Fragment {
     private static final int MENU_PLAYLIST_DELETE = 7;
 
     private String searchQuery = "";
+    private boolean volatileSearch;
+    private long volatileSearchSession = -1;
+    private boolean suppressAutomaticLoad;
+    @Nullable private String pendingArtistSearch;
+    private long pendingArtistSession;
     private boolean connectionFailed;
     private boolean offlineMode;
     private boolean actionPending;
@@ -90,6 +98,15 @@ public class AudioFragment extends Fragment {
     private View loadMore;
     private AlertDialog searchDialog;
     private AlertDialog playlistDialog;
+    private final Runnable artistSessionUpdates = this::clearStaleArtistSearch;
+
+    /** One in-memory handoff; neither query nor token is placed in fragment arguments. */
+    public static AudioFragment forArtistSearch(String artist, long sessionGeneration) {
+        AudioFragment fragment = new AudioFragment();
+        fragment.pendingArtistSearch = artist;
+        fragment.pendingArtistSession = sessionGeneration;
+        return fragment;
+    }
 
     private final Player.Listener playerListener = new Player.Listener() {
         @Override public void onEvents(@NonNull Player player, @NonNull Player.Events events) {
@@ -102,9 +119,20 @@ public class AudioFragment extends Fragment {
         super.onCreate(savedInstanceState);
         if (savedInstanceState != null) {
             searchQuery = savedInstanceState.getString(SEARCH_QUERY, "");
+            volatileSearch = savedInstanceState.getBoolean(VOLATILE_SEARCH, false);
+            volatileSearchSession = savedInstanceState.getLong(VOLATILE_SESSION, -1);
+            suppressAutomaticLoad = savedInstanceState.getBoolean(SUPPRESS_AUTO_LOAD, false);
             offlineMode = savedInstanceState.getBoolean(OFFLINE_MODE, false);
         }
         catalog = new ViewModelProvider(this, createCatalogFactory()).get(VkAudioViewModel.class);
+        if (volatileSearch) {
+            // A retained ViewModel survives rotation; process death deliberately drops the query.
+            searchQuery = catalog.isSearch() ? catalog.getQuery() : "";
+            if (!catalog.isSearch()) volatileSearch = false;
+        }
+        clearStaleArtistSearch();
+        if (suppressAutomaticLoad) actionMessage = R.string.audio_search_session_changed;
+        Session.addChangeListener(artistSessionUpdates);
         libraryState = catalog.getCurrentState();
     }
 
@@ -158,6 +186,7 @@ public class AudioFragment extends Fragment {
         refresh.setColorSchemeColors(ContextCompat.getColor(requireContext(), R.color.audio_accent));
         refresh.setOnChildScrollUpCallback((parent, child) -> list.canScrollVertically(-1));
         refresh.setOnRefreshListener(() -> {
+            suppressAutomaticLoad = false;
             actionMessage = 0;
             if (offlineMode) render(); else catalog.refresh();
         });
@@ -195,7 +224,23 @@ public class AudioFragment extends Fragment {
                         android.widget.Toast.LENGTH_LONG).show();
             }
         });
-        catalog.ensureLoaded();
+        boolean artistStarted = false;
+        if (pendingArtistSearch != null) {
+            String artist = pendingArtistSearch;
+            pendingArtistSearch = null;
+            synchronized (Session.class) {
+                if (Session.generation() == pendingArtistSession && Session.isAuthorized(requireContext())) {
+                    offlineMode = false;
+                    volatileSearch = true;
+                    volatileSearchSession = pendingArtistSession;
+                    searchQuery = artist;
+                    queueAdapter.setQuery("");
+                    catalog.search(artist);
+                    artistStarted = true;
+                }
+            }
+        }
+        if (!artistStarted && !suppressAutomaticLoad) catalog.ensureLoaded();
         render();
     }
 
@@ -218,6 +263,10 @@ public class AudioFragment extends Fragment {
                 .setEnabled(libraryState == null || !libraryState.loading);
         menu.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == MENU_LIBRARY) {
+                suppressAutomaticLoad = false;
+                actionMessage = 0;
+                volatileSearch = false;
+                volatileSearchSession = -1;
                 offlineMode = false;
                 setSearchQuery("");
                 catalog.showLibrary();
@@ -225,6 +274,10 @@ public class AudioFragment extends Fragment {
             } else if (item.getItemId() == MENU_PLAYLISTS) {
                 showPlaylists(null);
             } else if (item.getItemId() == MENU_OFFLINE) {
+                suppressAutomaticLoad = false;
+                actionMessage = 0;
+                volatileSearch = false;
+                volatileSearchSession = -1;
                 offlineMode = true;
                 setSearchQuery("");
                 render();
@@ -236,6 +289,7 @@ public class AudioFragment extends Fragment {
             } else if (item.getItemId() == MENU_PLAYLIST_DELETE && selectedPlaylist != null) {
                 confirmDeletePlaylist(selectedPlaylist);
             } else if (item.getItemId() == MENU_REFRESH) {
+                suppressAutomaticLoad = false;
                 actionMessage = 0;
                 if (offlineMode) render(); else catalog.refresh();
             }
@@ -266,6 +320,8 @@ public class AudioFragment extends Fragment {
                 .setPositiveButton(R.string.audio_search_network, (dialog, which) -> {
                     String query = input.getText().toString().trim();
                     if (!query.isEmpty()) {
+                        suppressAutomaticLoad = false;
+                        actionMessage = 0;
                         offlineMode = false;
                         searchQuery = query;
                         queueAdapter.setQuery("");
@@ -274,6 +330,8 @@ public class AudioFragment extends Fragment {
                     }
                 })
                 .setNegativeButton(R.string.audio_list_search_clear, (dialog, which) -> {
+                    volatileSearch = false;
+                    volatileSearchSession = -1;
                     setSearchQuery("");
                     if (catalog.isSearch()) catalog.showLibrary();
                 })
@@ -298,6 +356,22 @@ public class AudioFragment extends Fragment {
         if (queueAdapter != null) {
             queueAdapter.setQuery(query);
             render();
+        }
+    }
+
+    private void clearStaleArtistSearch() {
+        if (!volatileSearch || Session.generation() == volatileSearchSession) return;
+        volatileSearch = false;
+        volatileSearchSession = -1;
+        searchQuery = "";
+        offlineMode = false;
+        suppressAutomaticLoad = true;
+        actionMessage = R.string.audio_search_session_changed;
+        if (queueAdapter != null) queueAdapter.setQuery("");
+        if (catalog != null) catalog.clearSource();
+        if (searchDialog != null) {
+            searchDialog.dismiss();
+            searchDialog = null;
         }
     }
 
@@ -387,7 +461,11 @@ public class AudioFragment extends Fragment {
     @Override
     public void onSaveInstanceState(@NonNull Bundle state) {
         super.onSaveInstanceState(state);
-        state.putString(SEARCH_QUERY, searchQuery);
+        if (!volatileSearch) state.putString(SEARCH_QUERY, searchQuery);
+        else state.remove(SEARCH_QUERY);
+        state.putBoolean(VOLATILE_SEARCH, volatileSearch);
+        state.putBoolean(SUPPRESS_AUTO_LOAD, suppressAutomaticLoad);
+        if (volatileSearch) state.putLong(VOLATILE_SESSION, volatileSearchSession);
         state.putBoolean(OFFLINE_MODE, offlineMode);
     }
 
@@ -410,6 +488,11 @@ public class AudioFragment extends Fragment {
         loading = null;
         loadMore = null;
         super.onDestroyView();
+    }
+
+    @Override public void onDestroy() {
+        Session.removeChangeListener(artistSessionUpdates);
+        super.onDestroy();
     }
 
     private static Runnable weakRender(AudioFragment fragment) {
@@ -453,7 +536,7 @@ public class AudioFragment extends Fragment {
                 : hasRows || !searchQuery.trim().isEmpty() || catalog.getPlaylist() != null ? R.string.audio_list_no_results
                 : libraryState.totalCount > 0 ? R.string.audio_list_empty_unavailable : R.string.audio_list_empty);
         list.setVisibility(noMatches ? View.GONE : View.VISIBLE);
-        loadMore.setVisibility(!offlineMode && libraryState.hasMore && !libraryState.loading && libraryState.error == null
+        loadMore.setVisibility(!offlineMode && libraryState.loaded && libraryState.hasMore && !libraryState.loading && libraryState.error == null
                 ? View.VISIBLE : View.GONE);
         retry.setVisibility(!offlineMode && libraryState.error != null && !libraryState.loading ? View.VISIBLE : View.GONE);
         int message = !offlineMode && libraryState.error != null ? errorMessage(libraryState.error)
@@ -550,6 +633,10 @@ public class AudioFragment extends Fragment {
                 dialog.dismiss();
                 if (track != null) mutatePlaylist(selected, track, true);
                 else {
+                    suppressAutomaticLoad = false;
+                    actionMessage = 0;
+                    volatileSearch = false;
+                    volatileSearchSession = -1;
                     offlineMode = false;
                     setSearchQuery("");
                     catalog.showPlaylist(selected);

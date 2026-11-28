@@ -10,9 +10,13 @@ import static org.robolectric.Shadows.shadowOf;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
+import android.os.Bundle;
 import android.view.View;
+import android.view.ViewGroup;
+import android.widget.EditText;
 import android.widget.TextView;
 
+import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModel;
 import androidx.lifecycle.ViewModelProvider;
@@ -21,6 +25,7 @@ import com.vktea.MainActivity;
 import com.vktea.R;
 import com.vktea.api.VKApi;
 import com.vktea.audio.AudioPlaybackService;
+import com.vktea.audio.ArtistSearchRequest;
 import com.vktea.audio.catalog.VkAudioError;
 import com.vktea.audio.catalog.VkAudioPage;
 import com.vktea.audio.catalog.VkAudioRepository;
@@ -42,6 +47,7 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.Implementation;
 import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.LooperMode;
+import org.robolectric.shadows.ShadowDialog;
 
 import java.util.List;
 
@@ -58,6 +64,12 @@ public class AudioNavigationTest {
     @Before
     public void authorizeSyntheticSession() {
         ShadowVKApi.calls = 0;
+        OfflineCatalogRepository.searchCalls = 0;
+        OfflineCatalogRepository.lastQuery = null;
+        OfflineCatalogRepository.deferSearch = false;
+        OfflineCatalogRepository.libraryCalls = 0;
+        OfflineCatalogRepository.deferredCallback = null;
+        OfflineCatalogRepository.deferredRequest = null;
         Context context = RuntimeEnvironment.getApplication();
         context.getSharedPreferences("session", Context.MODE_PRIVATE).edit().clear().commit();
         Session.save(context, "synthetic-navigation-test-token", "1");
@@ -120,6 +132,139 @@ public class AudioNavigationTest {
         activityController.recreate();
         executeNavigation();
         assertTrue(currentFragment() instanceof SettingsFragment);
+    }
+
+    @Test public void artistSearchIsOneTimeAndSurvivesRotationWithoutAnotherRequest() {
+        launch(null);
+        Intent intent = ArtistSearchRequest.create(activity(), " Synthetic Artist ", Session.generation());
+        assertNotNull(intent);
+        Intent replay = new Intent(intent);
+        assertFalse(intent.toString().contains("Synthetic Artist"));
+        activityController.newIntent(intent);
+        executeNavigation();
+        assertTrue(currentFragment() instanceof AudioFragment);
+        assertEquals(1, OfflineCatalogRepository.searchCalls);
+        assertEquals("Synthetic Artist", OfflineCatalogRepository.lastQuery);
+        Bundle saved = new Bundle();
+        currentFragment().onSaveInstanceState(saved);
+        assertFalse(saved.containsKey("audio_search_query"));
+        activityController.recreate();
+        executeNavigation();
+        assertTrue(currentFragment() instanceof AudioFragment);
+        assertEquals(1, OfflineCatalogRepository.searchCalls);
+        activityController.newIntent(replay);
+        executeNavigation();
+        assertEquals(1, OfflineCatalogRepository.searchCalls);
+    }
+
+    @Test public void artistSearchColdStartConsumesTicketOnce() {
+        Intent intent = ArtistSearchRequest.create(RuntimeEnvironment.getApplication(),
+                "Synthetic Artist", Session.generation());
+        assertNotNull(intent);
+        activityController = Robolectric.buildActivity(MainActivity.class, intent).setup();
+        executeNavigation();
+        assertTrue(currentFragment() instanceof AudioFragment);
+        assertEquals(1, OfflineCatalogRepository.searchCalls);
+        assertNull(activity().getIntent().getAction());
+        activityController.recreate();
+        executeNavigation();
+        assertEquals(1, OfflineCatalogRepository.searchCalls);
+    }
+
+    @Test public void changingSessionCancelsAndClearsArtistSearchWithoutNewRequest() {
+        OfflineCatalogRepository.deferSearch = true;
+        launch(null);
+        Intent intent = ArtistSearchRequest.create(activity(), "Synthetic Artist", Session.generation());
+        activityController.newIntent(intent);
+        executeNavigation();
+        AudioFragment fragment = (AudioFragment) currentFragment();
+        VkAudioViewModel model = new ViewModelProvider(fragment).get(VkAudioViewModel.class);
+        assertTrue(model.isSearch());
+        assertTrue(model.getCurrentState().loading);
+        int libraryCalls = OfflineCatalogRepository.libraryCalls;
+        Session.save(activity(), "synthetic-new-token", "2");
+        shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertFalse(model.isSearch());
+        assertTrue(model.getCurrentState().items.isEmpty());
+        assertFalse(model.getCurrentState().loading);
+        assertTrue(OfflineCatalogRepository.deferredRequest.isCanceled());
+        assertEquals(libraryCalls, OfflineCatalogRepository.libraryCalls);
+        OfflineCatalogRepository.deferredCallback.onSuccess(new VkAudioPage(1,
+                java.util.Collections.singletonList(new VkAudioTrack(1, 1, "Old", "Old", 1, "", "", true)), 1));
+        assertTrue(model.getCurrentState().items.isEmpty());
+        assertEquals(1, OfflineCatalogRepository.searchCalls);
+        activityController.recreate();
+        executeNavigation();
+        assertEquals(libraryCalls, OfflineCatalogRepository.libraryCalls);
+        assertEquals(1, OfflineCatalogRepository.searchCalls);
+    }
+
+    @Test public void editingThenCancellingArtistSearchKeepsSessionProtectionAndPrivateSavedState() {
+        OfflineCatalogRepository.deferSearch = true;
+        launch(null);
+        Intent intent = ArtistSearchRequest.create(activity(), "Synthetic Artist", Session.generation());
+        activityController.newIntent(intent);
+        executeNavigation();
+        AudioFragment fragment = (AudioFragment) currentFragment();
+        VkAudioViewModel model = new ViewModelProvider(fragment).get(VkAudioViewModel.class);
+        fragment.showAudioSearch();
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        EditText input = findInput(dialog.getWindow().getDecorView());
+        assertNotNull(input);
+        input.setText("Edited synthetic text");
+        dialog.dismiss();
+        shadowOf(android.os.Looper.getMainLooper()).idle();
+        Bundle saved = new Bundle();
+        fragment.onSaveInstanceState(saved);
+        assertFalse(saved.containsKey("audio_search_query"));
+        assertEquals("Synthetic Artist", model.getQuery());
+        int libraryCalls = OfflineCatalogRepository.libraryCalls;
+        Session.save(activity(), "synthetic-new-token", "2");
+        shadowOf(android.os.Looper.getMainLooper()).idle();
+        assertFalse(model.isSearch());
+        assertTrue(OfflineCatalogRepository.deferredRequest.isCanceled());
+        activityController.recreate();
+        executeNavigation();
+        assertEquals(libraryCalls, OfflineCatalogRepository.libraryCalls);
+        assertEquals(1, OfflineCatalogRepository.searchCalls);
+    }
+
+    private static EditText findInput(View root) {
+        if (root instanceof EditText) return (EditText) root;
+        if (root instanceof ViewGroup) {
+            ViewGroup group = (ViewGroup) root;
+            for (int i = 0; i < group.getChildCount(); i++) {
+                EditText found = findInput(group.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    @Test public void forgedOrStaleArtistSearchNeverRequestsVk() {
+        launch(null);
+        Intent forged = new Intent(activity(), MainActivity.class)
+                .setAction("com.vktea.action.SEARCH_ARTIST")
+                .putExtra("com.vktea.extra.SEARCH_TICKET", "forged");
+        activityController.newIntent(forged);
+        executeNavigation();
+        assertEquals(0, OfflineCatalogRepository.searchCalls);
+        Intent stale = ArtistSearchRequest.create(activity(), "Synthetic Artist", Session.generation());
+        assertNotNull(stale);
+        Session.save(activity(), "synthetic-another-token", "2");
+        activityController.newIntent(stale);
+        executeNavigation();
+        assertEquals(0, OfflineCatalogRepository.searchCalls);
+    }
+
+    @Test public void invalidArtistDoesNotCreateSearchHandoff() {
+        launch(null);
+        assertNull(ArtistSearchRequest.create(activity(), "  ", Session.generation()));
+        assertNull(ArtistSearchRequest.create(activity(), activity().getString(R.string.audio_unknown_artist), Session.generation()));
+        char[] chars = new char[257];
+        java.util.Arrays.fill(chars, 'a');
+        assertNull(ArtistSearchRequest.create(activity(), new String(chars), Session.generation()));
+        assertEquals(0, OfflineCatalogRepository.searchCalls);
     }
 
     @Test
@@ -207,7 +352,33 @@ public class AudioNavigationTest {
     }
 
     static class OfflineCatalogRepository implements VkAudioRepository {
+        static int searchCalls;
+        static String lastQuery;
+        static int libraryCalls;
+        static boolean deferSearch;
+        static Callback<VkAudioPage> deferredCallback;
+        static Request deferredRequest;
+        @Override public Request search(String query, int offset, int count, Callback<VkAudioPage> callback) {
+            searchCalls++;
+            lastQuery = query;
+            if (deferSearch) {
+                deferredCallback = callback;
+                deferredRequest = new Request() {
+                    private boolean canceled;
+                    @Override public void cancel() { canceled = true; }
+                    @Override public boolean isCanceled() { return canceled; }
+                };
+                return deferredRequest;
+            }
+            callback.onError(new VkAudioError(VkAudioError.Kind.NETWORK));
+            return new Request() {
+                private boolean canceled;
+                @Override public void cancel() { canceled = true; }
+                @Override public boolean isCanceled() { return canceled; }
+            };
+        }
         @Override public Request getMyAudio(int offset, int count, Callback<VkAudioPage> callback) {
+            libraryCalls++;
             callback.onError(new VkAudioError(VkAudioError.Kind.NETWORK));
             return new Request() {
                 private boolean canceled;
