@@ -104,6 +104,7 @@ final class VkAudioMediaSourceFactory implements MediaSource.Factory {
     private final class ResolvedSource extends CompositeMediaSource<Integer> {
         private final MediaItem original;
         @Nullable private MediaSource child;
+        @Nullable private AudioOfflineCache.PlaybackLease cacheLease;
         @Nullable private VkAudioRepository.Request request;
         @Nullable private Handler playbackHandler;
         @Nullable private IOException failure;
@@ -128,16 +129,23 @@ final class VkAudioMediaSourceFactory implements MediaSource.Factory {
                     failure = unavailable(); return;
                 }
             }
-            File cached = application == null ? null : AudioOfflineCache.findFile(application, original.mediaId);
+            cacheLease = application == null ? null : AudioOfflineCache.acquireFile(application, original.mediaId);
+            File cached = cacheLease == null ? null : cacheLease.file;
             if (cached != null) {
                 synchronized (Session.class) {
                     if (sourceSession != Session.generation() || !authorized.getAsBoolean()) {
+                        cacheLease.close(); cacheLease = null;
                         failure = unavailable(); return;
                     }
-                    MediaItem.Builder local = original.buildUpon().setUri(Uri.fromFile(cached));
-                    if (cached.getName().endsWith(".m3u8")) local.setMimeType(MimeTypes.APPLICATION_M3U8);
-                    child = delegate.createMediaSource(local.build());
-                    prepareChildSource(0, child);
+                    try {
+                        MediaItem.Builder local = original.buildUpon().setUri(Uri.fromFile(cached));
+                        if (cached.getName().endsWith(".m3u8")) local.setMimeType(MimeTypes.APPLICATION_M3U8);
+                        child = delegate.createMediaSource(local.build());
+                        prepareChildSource(0, child);
+                    } catch (RuntimeException failure) {
+                        cacheLease.close(); cacheLease = null;
+                        throw failure;
+                    }
                 }
                 return;
             }
@@ -229,7 +237,8 @@ final class VkAudioMediaSourceFactory implements MediaSource.Factory {
             playbackHandler = null;
             if (child != null && sourceErrorListener != null) child.removeEventListener(sourceErrorListener);
             sourceErrorListener = null;
-            super.releaseSourceInternal();
+            try { super.releaseSourceInternal(); }
+            finally { if (cacheLease != null) { cacheLease.close(); cacheLease = null; } }
             child = null;
             failure = null;
         }

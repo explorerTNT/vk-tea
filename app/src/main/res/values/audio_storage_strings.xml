@@ -6,4 +6,10 @@
     <string name="audio_storage_usage">Сохранено: %1$d\nЗанято: %2$s из %3$s\n\nДанные приблизительные и могут измениться во время загрузки.</string>
     <string name="audio_storage_incomplete">Некоторые файлы не удалось проверить.</string>
     <string name="audio_storage_refresh">Обновить</string>
+    <string name="audio_storage_clear">Очистить кеш</string>
+    <string name="audio_storage_clear_confirm">Удалить сохранённую музыку текущего аккаунта с устройства? Аудиозаписи в VK останутся. Если кеш используется плеером или загрузкой, очистка не начнётся.</string>
+    <string name="audio_storage_clearing">Очищаем сохранённую музыку…</string>
+    <string name="audio_storage_cleared">Кеш аудиозаписей очищен</string>
+    <string name="audio_storage_busy">Кеш занят воспроизведением или загрузкой. Остановите воспроизведение и дождитесь завершения загрузки, затем попробуйте снова.</string>
+    <string name="audio_storage_clear_failed">Не удалось безопасно очистить кеш. Обновите данные и попробуйте снова.</string>
 </resources>

@@ -28,6 +28,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import okhttp3.Call;
@@ -46,22 +48,49 @@ public final class AudioOfflineCache {
     private static final OkHttpClient HTTP = new OkHttpClient.Builder()
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build();
     @Nullable private static Job job;
+    private static int transfers;
+    private static boolean cleaning, retirementQueued;
+    private static long retirementEvents;
+    private static final Map<String, Integer> leases = new HashMap<>();
+    private static final Map<String, Integer> trackLeases = new HashMap<>();
+    private static final Map<String, Integer> transferTracks = new HashMap<>();
+    interface AccountCleaner { boolean delete(Context context, String accountHash); }
+    interface ChildCleaner { boolean delete(File child); }
+    private static volatile AccountCleaner accountCleaner = AudioCacheTreeCleaner::deleteAccount;
+    private static volatile ChildCleaner childCleaner = AudioCacheTreeCleaner::deleteChild;
+    static void setAccountCleanerForTests(@Nullable AccountCleaner value) {
+        accountCleaner = value == null ? AudioCacheTreeCleaner::deleteAccount : value;
+    }
+    static void setChildCleanerForTests(@Nullable ChildCleaner value) {
+        childCleaner = value == null ? AudioCacheTreeCleaner::deleteChild : value;
+    }
     private AudioOfflineCache() {}
 
     public interface Callback { void onComplete(boolean success, String error); }
+    public enum ClearResult { CLEARED, BUSY, SESSION_CHANGED, FAILED }
+    public interface ClearCallback { void onComplete(ClearResult result); }
 
     public static void download(Context context, MediaItem item, Callback callback) {
         android.app.Application app = (android.app.Application) context.getApplicationContext();
-        String account = Session.getUserId(app);
-        String token = Session.getToken(app);
-        if (!VkAudioIds.isVk(item) || account == null || account.isEmpty() || token == null || token.isEmpty() || !Session.isAuthorized(app)) {
-            callback.onComplete(false, "Требуется действующая сессия и запись VK"); return;
+        Job next;
+        synchronized (Session.class) {
+            Session.Snapshot snapshot = Session.snapshot(app);
+            String account = snapshot.userId, token = snapshot.token;
+            if (!VkAudioIds.isVk(item) || account == null || account.isEmpty() || token == null || token.isEmpty()) {
+                callback.onComplete(false, "Требуется действующая сессия и запись VK"); return;
+            }
+            next = new Job(app, item, account, token, snapshot.generation, callback);
+            synchronized (LOCK) {
+                if (job != null || transfers != 0 || cleaning || trackLeaseCount(hash(account), item.mediaId) != 0
+                        || Session.audioCleanupPending(app, hash(account))) {
+                    if (Session.audioCleanupPending(app, hash(account))) resumeRetired(app);
+                    callback.onComplete(false, "Дождитесь завершения работы с хранилищем"); return;
+                }
+                job = next;
+            }
         }
-        Job next = new Job(app, item, account, token, callback);
-        synchronized (LOCK) {
-            if (job != null) { callback.onComplete(false, "Дождитесь завершения текущей загрузки"); return; }
-            job = next;
-        }
+        synchronized (Session.class) {
+        if (!active(next)) { finish(next, false, "Загрузка отменена"); return; }
         next.repository = VkAudioRepository.create(app);
         next.request = next.repository.getById(Collections.singletonList(AudioSources.apiId(app, item.mediaId)),
                 new VkAudioRepository.Callback<List<VkAudioTrack>>() {
@@ -71,20 +100,28 @@ public final class AudioOfflineCache {
                         for (VkAudioTrack track : tracks) if (item.mediaId.equals(track.mediaId())) { selected = track; break; }
                         if (selected == null || !selected.hasPlayableUrl()) { finish(next, false, "Аудиозапись недоступна"); return; }
                         String url = selected.url;
-                        WORKER.execute(() -> transfer(next, url));
+                        synchronized (LOCK) {
+                            if (!active(next) || cleaning) { finish(next, false, "Загрузка отменена"); return; }
+                            transfers++;
+                            String key = entryKey(hash(next.account), next.item.mediaId);
+                            transferTracks.put(key, transferTracks.containsKey(key) ? transferTracks.get(key) + 1 : 1);
+                            WORKER.execute(() -> transfer(next, url));
+                        }
                     }
                     @Override public void onError(VkAudioError ignored) { finish(next, false, "Не удалось получить аудиозапись"); }
                 });
+        }
     }
 
     private static void transfer(Job task, String url) {
         File temp = null;
         File hlsTemp = null;
         try {
+            if (!active(task)) { finish(task, false, "Загрузка отменена"); return; }
             File dir = directory(task.app, task.account);
             if (!dir.exists() && !dir.mkdirs()) throw new Exception();
             // Restore an interrupted replacement before discarding unfinished work.
-            synchronized (LOCK) { recoverReplacements(dir); }
+            synchronized (LOCK) { if (leaseCount(hash(task.account)) == 0) recoverReplacements(dir); }
             File[] stale = dir.listFiles((d, name) -> name.endsWith(".part") && !name.endsWith(".backup.part"));
             if (stale != null) for (File partial : stale) deleteTree(partial);
             temp = File.createTempFile("download-", ".part", dir);
@@ -159,7 +196,16 @@ public final class AudioOfflineCache {
                 finish(task, true, "Сохранено для прослушивания офлайн");
             }
         } catch (Exception ignored) { finish(task, false, "Не удалось сохранить аудиозапись"); }
-        finally { if (temp != null) temp.delete(); if (hlsTemp != null) deleteTree(hlsTemp); }
+        finally {
+            if (temp != null) temp.delete(); if (hlsTemp != null) deleteTree(hlsTemp);
+            synchronized (LOCK) {
+                transfers--;
+                String key = entryKey(hash(task.account), task.item.mediaId);
+                Integer count = transferTracks.get(key);
+                if (count == null || count <= 1) transferTracks.remove(key); else transferTracks.put(key, count - 1);
+            }
+            resumeRetired(task.app);
+        }
     }
 
     /** Restore the previous complete entry if either publication rename fails. */
@@ -178,9 +224,9 @@ public final class AudioOfflineCache {
             if (!payload.renameTo(target)) throw new Exception();
             published = true;
             if (!metadata.renameTo(oldMeta)) throw new Exception();
-            deleteTree(payloadBackup); metaBackup.delete();
+            if (deleteTree(payloadBackup)) metaBackup.delete();
         } catch (Exception failure) {
-            if (published) deleteTree(target);
+            if (published && !deleteTree(target)) throw failure;
             boolean restored = !movedOld || payloadBackup.renameTo(old);
             if (movedMeta && restored) metaBackup.renameTo(oldMeta);
             throw failure;
@@ -199,11 +245,15 @@ public final class AudioOfflineCache {
             File audioBackup = new File(audio.getPath() + ".backup.part");
             File hlsBackup = new File(hls.getPath() + ".backup.part");
             if (metadata.exists()) {
-                deleteTree(audioBackup); deleteTree(hlsBackup); metadataBackup.delete();
+                if (deleteTree(audioBackup) && deleteTree(hlsBackup)) metadataBackup.delete();
                 continue;
             }
-            if (audioBackup.exists()) { deleteTree(audio); deleteTree(hls); if (!audioBackup.renameTo(audio)) continue; }
-            if (hlsBackup.exists()) { deleteTree(hls); deleteTree(audio); if (!hlsBackup.renameTo(hls)) continue; }
+            if (audioBackup.exists()) {
+                if (!deleteTree(audio) || !deleteTree(hls) || !audioBackup.renameTo(audio)) continue;
+            }
+            if (hlsBackup.exists()) {
+                if (!deleteTree(hls) || !deleteTree(audio) || !hlsBackup.renameTo(hls)) continue;
+            }
             metadataBackup.renameTo(metadata);
         }
     }
@@ -248,8 +298,10 @@ public final class AudioOfflineCache {
     public static List<MediaItem> list(Context context) {
         String account = authorizedAccount(context);
         if (account == null) return Collections.emptyList();
+        synchronized (LOCK) {
+        if (cleaning || Session.audioCleanupPending(context, hash(account))) return Collections.emptyList();
         File dir = directory(context, account);
-        synchronized (LOCK) { recoverReplacements(dir); }
+        synchronized (LOCK) { if (job == null && transfers == 0 && leaseCount(hash(account)) == 0) recoverReplacements(dir); }
         File[] files = dir.listFiles((d, name) -> name.endsWith(".json"));
         if (files == null) return Collections.emptyList();
         List<MediaItem> result = new ArrayList<>();
@@ -269,6 +321,7 @@ public final class AudioOfflineCache {
                     .setIsPlayable(true).setMediaType(MediaMetadata.MEDIA_TYPE_MUSIC).setExtras(extras).build()).build());
         } catch (Exception ignored) { }
         return result;
+        }
     }
 
     @Nullable public static File findFile(Context context, String id) {
@@ -276,32 +329,207 @@ public final class AudioOfflineCache {
         if (account == null || VkAudioIds.apiId(id) == null) return null;
         File dir = directory(context, account);
         synchronized (LOCK) {
-            recoverReplacements(dir);
+            if (cleaning || Session.audioCleanupPending(context, hash(account))) return null;
+            if (job == null && transfers == 0 && leaseCount(hash(account)) == 0) recoverReplacements(dir);
             return metadataFile(dir, id).isFile() ? localFile(dir, id) : null;
         }
+    }
+
+    /** A cached source retains its account lease until Media3 releases all child sources. */
+    @Nullable static PlaybackLease acquireFile(Context context, String id) {
+        synchronized (Session.class) {
+            String account = authorizedAccount(context);
+            if (account == null || VkAudioIds.apiId(id) == null) return null;
+            String accountHash = hash(account);
+            synchronized (LOCK) {
+                String key = entryKey(accountHash, id);
+                if (cleaning || Session.audioCleanupPending(context, accountHash)
+                        || job != null && account.equals(job.account) && id.equals(job.item.mediaId)
+                        || transferTracks.containsKey(key)) return null;
+                File dir = directory(context, account);
+                if (leaseCount(accountHash) == 0) recoverReplacements(dir);
+                File file = metadataFile(dir, id).isFile() ? localFile(dir, id) : null;
+                if (file == null) return null;
+                leases.put(accountHash, leaseCount(accountHash) + 1);
+                trackLeases.put(key, trackLeases.containsKey(key) ? trackLeases.get(key) + 1 : 1);
+                return new PlaybackLease(context.getApplicationContext(), accountHash, key, file);
+            }
+        }
+    }
+
+    static final class PlaybackLease implements AutoCloseable {
+        final File file;
+        private final Context context;
+        private final String accountHash;
+        private final String entryKey;
+        private boolean closed;
+        PlaybackLease(Context context, String accountHash, String entryKey, File file) {
+            this.context = context; this.accountHash = accountHash; this.entryKey = entryKey; this.file = file;
+        }
+        @Override public void close() {
+            synchronized (LOCK) {
+                if (closed) return;
+                closed = true;
+                int count = leaseCount(accountHash);
+                if (count <= 1) leases.remove(accountHash); else leases.put(accountHash, count - 1);
+                Integer trackCount = trackLeases.get(entryKey);
+                if (trackCount == null || trackCount <= 1) trackLeases.remove(entryKey);
+                else trackLeases.put(entryKey, trackCount - 1);
+            }
+            resumeRetired(context);
+        }
+    }
+
+    private static int leaseCount(String accountHash) {
+        Integer count = leases.get(accountHash);
+        return count == null ? 0 : count;
+    }
+    private static String entryKey(String accountHash, String id) { return accountHash + "/" + id; }
+    private static int trackLeaseCount(String accountHash, String id) {
+        Integer count = trackLeases.get(entryKey(accountHash, id));
+        return count == null ? 0 : count;
+    }
+
+    /** One explicit user request, scoped to the session which opened the confirmation. */
+    public static void clearCurrent(Context context, long expectedGeneration, ClearCallback callback) {
+        Context app = context.getApplicationContext();
+        synchronized (Session.class) {
+            String account = authorizedAccount(app);
+            if (expectedGeneration != Session.generation() || account == null) {
+                MAIN.post(() -> callback.onComplete(ClearResult.SESSION_CHANGED)); return;
+            }
+            String accountHash = hash(account);
+            synchronized (LOCK) {
+                if (cleaning || job != null || transfers != 0 || leaseCount(accountHash) != 0
+                        || Session.audioCleanupPending(app, accountHash)) {
+                    if (Session.audioCleanupPending(app, accountHash)) resumeRetired(app);
+                    MAIN.post(() -> callback.onComplete(ClearResult.BUSY)); return;
+                }
+                cleaning = true;
+                WORKER.execute(() -> {
+                    boolean deleted = false;
+                    boolean valid;
+                    synchronized (Session.class) {
+                        valid = expectedGeneration == Session.generation()
+                                && account.equals(authorizedAccount(app))
+                                && !Session.audioCleanupPending(app, accountHash);
+                    }
+                    try { if (valid) deleted = accountCleaner.delete(app, accountHash); }
+                    catch (RuntimeException ignored) { /* Fail closed. */ }
+                    finally { synchronized (LOCK) { cleaning = false; } }
+                    ClearResult result = !valid || expectedGeneration != Session.generation()
+                            ? ClearResult.SESSION_CHANGED : deleted ? ClearResult.CLEARED : ClearResult.FAILED;
+                    MAIN.post(() -> callback.onComplete(expectedGeneration == Session.generation()
+                            ? result : ClearResult.SESSION_CHANGED));
+                    resumeRetired(app);
+                });
+            }
+        }
+    }
+
+    /** Retry persisted retirements after a session change, source release, worker exit or process restart. */
+    public static void resumeRetired(Context context) {
+        Context app = context.getApplicationContext();
+        final long scheduledEvents;
+        synchronized (LOCK) {
+            retirementEvents++;
+            if (retirementQueued) return;
+            retirementQueued = true;
+            scheduledEvents = retirementEvents;
+        }
+        WORKER.execute(() -> {
+            boolean again;
+            try {
+                for (String accountHash : Session.pendingAudioCleanups(app)) {
+                    if (Session.storageUnavailable()) break;
+                    synchronized (LOCK) {
+                        if (cleaning || transfers != 0 || leaseCount(accountHash) != 0) continue;
+                        cleaning = true;
+                    }
+                    boolean deleted = false;
+                    try { deleted = accountCleaner.delete(app, accountHash); }
+                    catch (RuntimeException ignored) { /* Keep the durable marker for a later retry. */ }
+                    finally { synchronized (LOCK) { cleaning = false; } }
+                    if (deleted) Session.finishAudioCleanup(app, accountHash);
+                }
+            } finally {
+                synchronized (LOCK) {
+                    retirementQueued = false;
+                    again = retirementEvents != scheduledEvents;
+                }
+            }
+            if (again) resumeRetired(app);
+        });
     }
     public static boolean isSaved(Context context, String id) { return findFile(context, id) != null; }
     public static boolean isDownloading(String id) { synchronized (LOCK) { return job != null && job.item.mediaId.equals(id); } }
     public static void cancel(String id) { synchronized (LOCK) { if (job != null && job.item.mediaId.equals(id)) cancelJob(job); } }
     public static void cancelAll() { synchronized (LOCK) { if (job != null) cancelJob(job); } }
-    public static void remove(Context context, String id) {
+    public static void remove(Context context, String id, long expectedGeneration, ClearCallback callback) {
+        Context app = context.getApplicationContext();
+        String account;
+        synchronized (Session.class) {
+            account = authorizedAccount(app);
+            synchronized (LOCK) {
+                if (expectedGeneration != Session.generation() || account == null || VkAudioIds.apiId(id) == null) {
+                    MAIN.post(() -> callback.onComplete(ClearResult.SESSION_CHANGED)); return;
+                }
+                if (cleaning || job != null || transfers != 0 || trackLeaseCount(hash(account), id) != 0
+                        || Session.audioCleanupPending(app, hash(account))) {
+                    if (Session.audioCleanupPending(app, hash(account))) resumeRetired(app);
+                    MAIN.post(() -> callback.onComplete(ClearResult.BUSY)); return;
+                }
+                cleaning = true;
+            }
+        }
+        WORKER.execute(() -> {
+            boolean valid;
+            synchronized (Session.class) {
+                valid = expectedGeneration == Session.generation() && account.equals(authorizedAccount(app))
+                        && !Session.audioCleanupPending(app, hash(account));
+            }
+            boolean deleted = false;
+            try {
+                if (valid) {
+                    File dir = directory(app, account);
+                    // Do not guess which side of an interrupted replacement is authoritative.
+                    if (!new File(metadataFile(dir, id).getPath() + ".backup.part").exists()
+                            && !new File(audioFile(dir, id).getPath() + ".backup.part").exists()
+                            && !new File(hlsDirectory(dir, id).getPath() + ".backup.part").exists()
+                            && AudioCacheTreeCleaner.validateChild(audioFile(dir, id))
+                            && AudioCacheTreeCleaner.validateChild(hlsDirectory(dir, id))
+                            && AudioCacheTreeCleaner.validateChild(metadataFile(dir, id))) {
+                        deleted = AudioCacheTreeCleaner.deleteChild(audioFile(dir, id))
+                                && AudioCacheTreeCleaner.deleteChild(hlsDirectory(dir, id))
+                                && AudioCacheTreeCleaner.deleteChild(metadataFile(dir, id));
+                    }
+                }
+            } catch (RuntimeException ignored) { /* Fail closed. */ }
+            finally { synchronized (LOCK) { cleaning = false; } }
+            ClearResult result = !valid || expectedGeneration != Session.generation()
+                    ? ClearResult.SESSION_CHANGED : deleted ? ClearResult.CLEARED : ClearResult.FAILED;
+            MAIN.post(() -> callback.onComplete(expectedGeneration == Session.generation() ? result : ClearResult.SESSION_CHANGED));
+            resumeRetired(app);
+        });
+    }
+    /** Test cleanup only; application flows always retire exactly one account. */
+    @androidx.annotation.VisibleForTesting
+    static void clearAll(Context context) {
         synchronized (LOCK) {
-            cancel(id);
-            String account = authorizedAccount(context);
-            if (account == null || VkAudioIds.apiId(id) == null) return;
-            File dir = directory(context, account);
-            recoverReplacements(dir);
-            metadataFile(dir, id).delete(); audioFile(dir, id).delete(); deleteTree(hlsDirectory(dir, id));
+            if (job != null || transfers != 0 || cleaning || !leases.isEmpty()) return;
+            cleaning = true;
+        }
+        try {
+            File root = new File(context.getNoBackupFilesDir(), "offline_audio");
+            String[] names = root.list();
+            if (names != null) for (String name : names) {
+                if (name.matches("[0-9a-f]{64}")) AudioCacheTreeCleaner.deleteAccount(context, name);
+            }
+        } finally {
+            synchronized (LOCK) { cleaning = false; }
         }
     }
-    /** Invalidates pending downloads and removes private audio for every account. */
-    public static void clearAll(Context context) {
-        synchronized (LOCK) {
-            if (job != null) cancelJob(job);
-            deleteTree(new File(context.getNoBackupFilesDir(), "offline_audio"));
-        }
-    }
-    private static void deleteTree(File f) { File[] children = f.listFiles(); if (children != null) for (File c : children) deleteTree(c); f.delete(); }
+    private static boolean deleteTree(File f) { return childCleaner.delete(f); }
     private static void cancelJob(Job task) {
         task.cancelled = true;
         if (task.request != null) task.request.cancel();
@@ -310,7 +538,8 @@ public final class AudioOfflineCache {
     }
     private static boolean active(Job task) {
         synchronized (LOCK) { return job == task && !task.cancelled && task.account.equals(Session.getUserId(task.app))
-                && task.token.equals(Session.getToken(task.app)); }
+                && task.token.equals(Session.getToken(task.app)) && task.generation == Session.generation()
+                && !Session.audioCleanupPending(task.app, hash(task.account)); }
     }
     private static void finish(Job task, boolean success, String message) {
         synchronized (LOCK) {
@@ -318,7 +547,9 @@ public final class AudioOfflineCache {
             job = null;
             if (task.repository != null) task.repository.close();
         }
-        MAIN.post(() -> task.callback.onComplete(success, message));
+        MAIN.post(() -> {
+            if (task.generation == Session.generation()) task.callback.onComplete(success, message);
+        });
     }
     @Nullable private static String authorizedAccount(Context c) {
         String id = Session.getUserId(c); return Session.isAuthorized(c) && id != null && !id.isEmpty() ? id : null;
@@ -363,8 +594,8 @@ public final class AudioOfflineCache {
         } catch (Exception impossible) { throw new IllegalStateException(impossible); }
     }
     private static final class Job {
-        final android.app.Application app; final MediaItem item; final String account, token; final Callback callback;
+        final android.app.Application app; final MediaItem item; final String account, token; final long generation; final Callback callback;
         boolean cancelled; @Nullable VkAudioRepository repository; @Nullable VkAudioRepository.Request request; @Nullable Call call;
-        Job(android.app.Application app, MediaItem item, String account, String token, Callback callback) { this.app = app; this.item = item; this.account = account; this.token = token; this.callback = callback; }
+        Job(android.app.Application app, MediaItem item, String account, String token, long generation, Callback callback) { this.app = app; this.item = item; this.account = account; this.token = token; this.generation = generation; this.callback = callback; }
     }
 }

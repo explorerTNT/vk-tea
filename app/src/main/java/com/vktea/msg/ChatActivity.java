@@ -1,12 +1,18 @@
 package com.vktea.msg;
 
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Rect;
 import android.graphics.Color;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.text.format.DateUtils;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -36,6 +42,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.Objects;
@@ -83,7 +90,17 @@ public class ChatActivity extends AppCompatActivity {
     @androidx.annotation.Nullable private String sessionUser;
     private long historyGeneration;
     private boolean sessionEnded;
-    private final Runnable sessionUpdates = this::synchronizeSession;
+    private boolean foregroundResumed;
+    private volatile boolean visibleReadEligible;
+    private long inReadCursor = -1;
+    private boolean readInFlight;
+    private long lastReadAttemptAt;
+    private final Handler readHandler = new Handler(Looper.getMainLooper());
+    private final Runnable delayedVisibleRead = this::scheduleVisibleReadAfterDebounce;
+    private final Set<Long> attemptedReadIds = new LinkedHashSet<>();
+    @androidx.annotation.Nullable private ViewTreeObserver.OnPreDrawListener pendingRead;
+    private final SharedPreferences.OnSharedPreferenceChangeListener privacyUpdates = (prefs, key) -> updateReadEligibility();
+    private final Runnable sessionUpdates = () -> { synchronizeSession(); updateReadEligibility(); };
     private final MessageLongPoll.Listener liveUpdates = this::onLiveMessagesChanged;
 
     protected void onLiveMessagesChanged() {
@@ -165,6 +182,13 @@ public class ChatActivity extends AppCompatActivity {
         LinearLayoutManager layout = new LinearLayoutManager(this);
         layout.setStackFromEnd(true);
         list.setLayoutManager(layout);
+        list.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override public void onScrolled(@androidx.annotation.NonNull RecyclerView recyclerView, int dx, int dy) {
+                scheduleVisibleRead();
+            }
+        });
+        getSharedPreferences("settings", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(privacyUpdates);
+        getSharedPreferences("chat_read_receipt_overrides", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(privacyUpdates);
         voicePlayer = createVoicePlayer();
         voicePlayer.setObserver((attachment, playing, position, duration) -> {
             if (adapter != null) adapter.setVoicePlayback(attachment, playing, position, duration);
@@ -214,7 +238,6 @@ public class ChatActivity extends AppCompatActivity {
             input.setEnabled(false);
         } else {
             loadHistory();
-            markReadIfAllowed();
             loadPinnedMessage();
         }
         ViewCompat.requestApplyInsets(root);
@@ -260,31 +283,146 @@ public class ChatActivity extends AppCompatActivity {
                 callback, "5.92");
     }
 
-    private void markReadIfAllowed() {
-        if (synchronizeSession() && !ChatPrivacyPreferences.hideReadReceipts(this, sessionUser, peerId)) markRead();
+    /** Read receipts are limited to incoming message rows that have actually reached a visible layout. */
+    private void updateReadEligibility() {
+        visibleReadEligible = foregroundResumed && liveStarted && hasWindowFocus() && !sessionEnded
+                && peerId != 0 && sessionGeneration == Session.generation() && Session.isAuthorized(this)
+                && !ChatPrivacyPreferences.hideReadReceipts(this, sessionUser, peerId);
+        if (visibleReadEligible) scheduleVisibleRead();
+        else {
+            readHandler.removeCallbacks(delayedVisibleRead);
+            clearPendingVisibleRead();
+        }
     }
 
-    protected void markRead() {
-        if (!synchronizeSession() || ChatPrivacyPreferences.hideReadReceipts(this, sessionUser, peerId)) return;
-        VKApi.get(this, "messages.markAsRead", "peer_id=" + peerId, new VKApi.Callback() {
-            @Override public void success(JSONObject response) { }
-            @Override public void error(Exception e) { }
-        });
+    private void scheduleVisibleRead() {
+        if (!visibleReadEligible || inReadCursor < 0 || readInFlight || list == null) return;
+        readHandler.removeCallbacks(delayedVisibleRead);
+        long elapsed = SystemClock.elapsedRealtime() - lastReadAttemptAt;
+        long delay = lastReadAttemptAt == 0 ? 600 : Math.max(600, 2000 - Math.max(0, elapsed));
+        readHandler.postDelayed(delayedVisibleRead, delay);
+    }
+
+    private void scheduleVisibleReadAfterDebounce() {
+        if (!visibleReadEligible || inReadCursor < 0 || readInFlight || list == null || pendingRead != null) return;
+        ViewTreeObserver observer = list.getViewTreeObserver();
+        if (!observer.isAlive()) return;
+        pendingRead = () -> {
+            clearPendingVisibleRead();
+            markVisibleIncoming();
+            return true;
+        };
+        observer.addOnPreDrawListener(pendingRead);
+        list.invalidate();
+    }
+
+    private void clearPendingVisibleRead() {
+        if (pendingRead == null) return;
+        if (list != null && list.getViewTreeObserver().isAlive())
+            list.getViewTreeObserver().removeOnPreDrawListener(pendingRead);
+        pendingRead = null;
+    }
+
+    private void markVisibleIncoming() {
+        if (!visibleReadEligible || inReadCursor < 0 || readInFlight || list == null || adapter == null || !list.isShown()
+                || !(list.getLayoutManager() instanceof LinearLayoutManager)) return;
+        if (list.isComputingLayout() || list.hasPendingAdapterUpdates()) {
+            scheduleVisibleRead();
+            return;
+        }
+        LinearLayoutManager layout = (LinearLayoutManager) list.getLayoutManager();
+        int first = layout.findFirstVisibleItemPosition(), last = layout.findLastVisibleItemPosition();
+        if (first == RecyclerView.NO_POSITION || last == RecyclerView.NO_POSITION) return;
+        Rect visibleList = new Rect();
+        if (!list.getGlobalVisibleRect(visibleList)) return;
+        List<ChatMessage> rows = adapter.currentMessages();
+        List<Long> ids = new ArrayList<>();
+        for (int position = Math.max(0, first); position <= last && position < rows.size(); position++) {
+            RecyclerView.ViewHolder holder = list.findViewHolderForAdapterPosition(position);
+            Rect visibleRow = new Rect();
+            if (holder == null || holder.getBindingAdapterPosition() != position
+                    || !holder.itemView.getGlobalVisibleRect(visibleRow) || !visibleRow.intersect(visibleList)) continue;
+            ChatMessage message = rows.get(position);
+            if (!message.out && message.id > inReadCursor && (message.peerId == 0 || message.peerId == peerId)
+                    && !attemptedReadIds.contains(message.id)) ids.add(message.id);
+            if (ids.size() >= 100) break;
+        }
+        if (ids.isEmpty()) return;
+        attemptedReadIds.addAll(ids);
+        // Limit memory across long-lived chats without triggering requests merely to retry a failure.
+        while (attemptedReadIds.size() > 5000) attemptedReadIds.remove(attemptedReadIds.iterator().next());
+        markRead(ids);
+    }
+
+    protected void markRead(List<Long> ids) {
+        if (ids.isEmpty()) return;
+        final long requestSession = sessionGeneration;
+        final String requestUser = sessionUser;
+        final long requestPeer = peerId;
+        final android.content.Context app = getApplicationContext();
+        StringBuilder messageIds = new StringBuilder();
+        for (long id : ids) {
+            if (messageIds.length() > 0) messageIds.append(',');
+            messageIds.append(id);
+        }
+        synchronized (Session.class) {
+            if (!visibleReadEligible || requestSession != Session.generation()
+                    || ChatPrivacyPreferences.hideReadReceipts(app, requestUser, requestPeer)) {
+                attemptedReadIds.removeAll(ids);
+                return;
+            }
+            readInFlight = true;
+            lastReadAttemptAt = SystemClock.elapsedRealtime();
+            VKApi.mutateGuarded(app, "messages.markAsRead", "message_ids=" + messageIds + "&peer_id=" + requestPeer,
+                    new VKApi.Callback() {
+                        @Override public void success(JSONObject response) {
+                            if (requestSession != sessionGeneration) return;
+                            readInFlight = false;
+                            scheduleVisibleRead();
+                        }
+                        @Override public void error(Exception e) {
+                            if (requestSession != sessionGeneration) return;
+                            readInFlight = false;
+                            if (e instanceof VKApi.RequestSuppressedException) attemptedReadIds.removeAll(ids);
+                        }
+                    }, () -> {
+                        synchronized (Session.class) {
+                            return visibleReadEligible && requestSession == Session.generation()
+                                    && Session.isAuthorized(app) && Objects.equals(requestUser, Session.getUserId(app))
+                                    && !ChatPrivacyPreferences.hideReadReceipts(app, requestUser, requestPeer);
+                        }
+                    });
+        }
+    }
+
+    private void updateIncomingReadCursor(@androidx.annotation.Nullable JSONObject conversation, boolean requirePeer) {
+        if (conversation == null) return;
+        JSONObject peer = conversation.optJSONObject("peer");
+        if (requirePeer && peer == null || peer != null && peer.optLong("id", 0) != peerId) return;
+        Object raw = conversation.opt("in_read");
+        if (!(raw instanceof Number)) return;
+        double number = ((Number) raw).doubleValue();
+        if (!Double.isFinite(number) || number < 0 || number > Long.MAX_VALUE || number != Math.rint(number)) return;
+        inReadCursor = Math.max(inReadCursor, ((Number) raw).longValue());
+        scheduleVisibleRead();
     }
 
     /** Планка закреплённого сообщения под шапкой чата + курсор прочитанного out_read. */
     private void loadPinnedMessage() {
         // ВАЖНО: messages.getConversations игнорирует peer_ids (отдаёт первый чат
         // списка) - закреп берём только через getConversationsById.
+        final long requestSession = sessionGeneration;
         VKApi.get(this, "messages.getConversationsById",
                 "peer_ids=" + peerId,
                 new VKApi.Callback() {
             @Override public void success(JSONObject response) {
+                if (!synchronizeSession() || requestSession != sessionGeneration) return;
                 try {
                     org.json.JSONArray items = response.optJSONObject("response")
                             .optJSONArray("items");
                     if (items == null || items.length() == 0) return;
                     org.json.JSONObject conversation = items.getJSONObject(0);
+                    if (items.length() == 1) updateIncomingReadCursor(conversation, true);
                     // Coffee: исходящее прочитано, когда его id <= conversation.out_read.
                     long outRead = conversation.optLong("out_read", 0);
                     if (outRead > 0 && adapter != null) {
@@ -368,10 +506,33 @@ public class ChatActivity extends AppCompatActivity {
             if (startedOnce) liveUpdates.onMessagesChanged();
             startedOnce = true;
         }
+        updateReadEligibility();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        foregroundResumed = true;
+        updateReadEligibility();
+    }
+
+    @Override protected void onPause() {
+        foregroundResumed = false;
+        visibleReadEligible = false;
+        readHandler.removeCallbacks(delayedVisibleRead);
+        clearPendingVisibleRead();
+        super.onPause();
+    }
+
+    @Override public void onWindowFocusChanged(boolean hasFocus) {
+        super.onWindowFocusChanged(hasFocus);
+        updateReadEligibility();
     }
 
     @Override protected void onStop() {
         liveStarted = false;
+        visibleReadEligible = false;
+        readHandler.removeCallbacks(delayedVisibleRead);
+        clearPendingVisibleRead();
         unsubscribeLiveUpdates();
         if (voicePlayer != null) voicePlayer.close();
         if (voiceRecorder != null) voiceRecorder.close();
@@ -382,6 +543,11 @@ public class ChatActivity extends AppCompatActivity {
     protected void unsubscribeLiveUpdates() { MessageLongPoll.get(this).removeListener(liveUpdates); }
 
     @Override protected void onDestroy() {
+        visibleReadEligible = false;
+        readHandler.removeCallbacks(delayedVisibleRead);
+        clearPendingVisibleRead();
+        getSharedPreferences("settings", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(privacyUpdates);
+        getSharedPreferences("chat_read_receipt_overrides", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(privacyUpdates);
         Session.removeChangeListener(sessionUpdates);
         historyGeneration++;
         if (forwarder != null) forwarder.close();
@@ -418,15 +584,12 @@ public class ChatActivity extends AppCompatActivity {
                         if (!historyCurrent(requestGeneration, requestSession)) return;
                         loading = false;
                         loadingView.setVisibility(View.GONE);
+                        JSONArray conversations = data.optJSONArray("conversations");
+                        if (conversations != null && conversations.length() == 1)
+                            updateIncomingReadCursor(conversations.optJSONObject(0), false);
                         boolean atEnd = adapter.getItemCount() == 0 ||
                                 ((LinearLayoutManager) list.getLayoutManager()).findLastVisibleItemPosition()
                                         >= adapter.getItemCount() - 2;
-                        Set<Long> previousIds = new HashSet<>();
-                        for (ChatMessage old : historyMessages) previousIds.add(old.id);
-                        boolean newIncoming = false;
-                        if (silent) for (ChatMessage message : messages) {
-                            if (!message.out && !previousIds.contains(message.id)) { newIncoming = true; break; }
-                        }
                         historyMessages.clear();
                         historyMessages.addAll(messages);
                         renderMessages();
@@ -437,7 +600,7 @@ public class ChatActivity extends AppCompatActivity {
                             stateView.setVisibility(View.GONE);
                             if (!silent || atEnd) list.scrollToPosition(adapter.getItemCount() - 1);
                         }
-                        if (newIncoming && liveStarted) markReadIfAllowed();
+                        scheduleVisibleRead();
                         if (livePending && liveStarted) { livePending = false; loadHistory(true); }
                     });
                 } catch (Exception ignored) {
@@ -465,6 +628,12 @@ public class ChatActivity extends AppCompatActivity {
         boolean sameUser = sessionUser != null && Objects.equals(sessionUser, current.userId)
                 && current.token != null && !current.token.isEmpty();
         sessionGeneration = current.generation;
+        visibleReadEligible = false;
+        readHandler.removeCallbacks(delayedVisibleRead);
+        inReadCursor = -1;
+        readInFlight = false;
+        lastReadAttemptAt = 0;
+        attemptedReadIds.clear();
         historyGeneration++;
         loading = false;
         livePending = false;

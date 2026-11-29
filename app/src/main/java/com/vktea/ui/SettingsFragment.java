@@ -66,7 +66,12 @@ public class SettingsFragment extends Fragment {
                 new androidx.appcompat.app.AlertDialog.Builder(requireContext())
                         .setTitle(R.string.settings_logout_confirm)
                         .setPositiveButton(R.string.ok, (d, w) -> {
-                            Session.clear(requireContext());
+                            try { Session.clear(requireContext()); }
+                            catch (IllegalStateException failure) {
+                                android.widget.Toast.makeText(requireContext(), R.string.session_storage_failed,
+                                        android.widget.Toast.LENGTH_LONG).show();
+                                return;
+                            }
                             android.content.Intent intent = new android.content.Intent(requireContext(), AuthActivity.class);
                             intent.setFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK | android.content.Intent.FLAG_ACTIVITY_CLEAR_TASK);
                             startActivity(intent);

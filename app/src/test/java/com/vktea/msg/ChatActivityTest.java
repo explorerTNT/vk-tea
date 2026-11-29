@@ -73,7 +73,8 @@ public class ChatActivityTest {
         assertEquals(1, list.getAdapter().getItemCount());
         assertEquals(View.GONE, activity.findViewById(R.id.chat_loading).getVisibility());
         assertEquals(View.GONE, activity.findViewById(R.id.chat_state).getVisibility());
-        assertEquals(1, activity.readCalls);
+        // The test has not laid out or displayed a message row yet.
+        assertEquals(0, activity.readCalls);
     }
 
     @Test public void chatPhotoViewerRetainsResponsePhotoIdentityAccessKeyAndCounts() throws Exception {
@@ -478,7 +479,8 @@ public class ChatActivityTest {
         assertEquals(2, activity.requests);
         deliver("{\"response\":{\"items\":[{\"id\":2,\"from_id\":42,\"text\":\"new\"},{\"id\":1,\"from_id\":42,\"text\":\"first\"}]}}");
         assertEquals(2, ((RecyclerView) activity.findViewById(R.id.chat_list)).getAdapter().getItemCount());
-        assertEquals(2, activity.readCalls);
+        // No visible layout was supplied, so loading alone does not send read receipts.
+        assertEquals(0, activity.readCalls);
     }
 
     @Test public void successfulAttachmentDuringHistoryLoadSchedulesRefresh() throws Exception {
@@ -532,7 +534,7 @@ public class ChatActivityTest {
         java.util.List<Long> requestForwardIds;
         MessageForwarder.Callback editing;
         @Override protected void requestHistory(VKApi.Callback callback) { requests++; pending = callback; }
-        @Override protected void markRead() { readCalls++; }
+        @Override protected void markRead(java.util.List<Long> ids) { readCalls++; }
         @Override protected void sendMessage(String text) {
             if (useRealSend) super.sendMessage(text);
             else { sendCalls++; sent = text; }

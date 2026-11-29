@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="session_storage_failed">Не удалось сохранить изменение сессии. Освободите место и перезапустите приложение: после перезапуска может восстановиться прежняя сессия.</string>
+</resources>

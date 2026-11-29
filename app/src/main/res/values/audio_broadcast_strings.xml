@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="audio_broadcast_turn_on">Транслировать в статус</string>
+    <string name="audio_broadcast_turn_off">Отключить трансляцию</string>
+    <string name="audio_broadcast_confirm_on">Текущая музыка будет отображаться в статусе вашей страницы VK и обновляться при смене трека. Её смогут видеть другие пользователи. После выхода из приложения последний статус может сохраниться — отключите трансляцию вручную.</string>
+    <string name="audio_broadcast_confirm_off">Отключить обновление и удалить музыкальный статус вашей страницы VK?</string>
+    <string name="audio_broadcast_clear_status">Очистить музыкальный статус</string>
+    <string name="audio_broadcast_confirm_clear_status">Очистить текущий музыкальный статус вашей страницы VK? Он будет удалён независимо от того, в каком приложении был установлен.</string>
+    <string name="audio_broadcast_enabled">Трансляция музыки включена</string>
+    <string name="audio_broadcast_disabled">Трансляция музыки отключена</string>
+    <string name="audio_broadcast_unknown">Не удалось подтвердить изменение статуса. Он мог измениться в VK; проверьте страницу.</string>
+    <string name="audio_broadcast_unavailable">Трек или сеанс изменился. Откройте меню снова.</string>
+    <string name="audio_offline_remove_unavailable">Не удалось удалить запись из кеша. Если она воспроизводится или загружается, остановите её и попробуйте снова.</string>
+</resources>

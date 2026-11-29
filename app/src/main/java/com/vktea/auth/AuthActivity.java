@@ -173,7 +173,8 @@ public class AuthActivity extends AppCompatActivity {
             JSONObject user = users != null ? users.optJSONObject(0) : null;
             if (response.httpStatus >= 200 && response.httpStatus < 300 && user != null
                     && user.optLong("id") > 0) {
-                Session.save(this, response.suppliedToken, user.optString("id"), response.suppliedSecret);
+                try { Session.save(this, response.suppliedToken, user.optString("id"), response.suppliedSecret); }
+                catch (IllegalStateException failure) { showStatus(R.string.session_storage_failed); return; }
                 TokenRevealDialog.show(this, response.suppliedToken);
             } else {
                 showStatus(R.string.token_invalid);
@@ -189,7 +190,8 @@ public class AuthActivity extends AppCompatActivity {
                 getSharedPreferences("auth", MODE_PRIVATE).edit()
                         .putString("trusted_hash", trustedHash).apply();
             }
-            Session.save(this, token, userId, json.optString("secret", null));
+            try { Session.save(this, token, userId, json.optString("secret", null)); }
+            catch (IllegalStateException failure) { passField.setText(""); showStatus(R.string.session_storage_failed); return; }
             AuthLog.log("branch", "SUCCESS user=" + userId + " secret=" + (json.optString("secret", "").isEmpty() ? "no" : "yes"));
             passField.setText("");
             TokenRevealDialog.show(this, token);

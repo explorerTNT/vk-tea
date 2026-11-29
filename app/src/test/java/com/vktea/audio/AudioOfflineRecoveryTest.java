@@ -31,6 +31,23 @@ public class AudioOfflineRecoveryTest {
 
     @Before public void setup() throws Exception {
         context = RuntimeEnvironment.getApplication();
+        AudioOfflineCache.setChildCleanerForTests(file -> {
+            try {
+                if (!Files.exists(file.toPath(), java.nio.file.LinkOption.NOFOLLOW_LINKS)) return true;
+                Files.walkFileTree(file.toPath(), new java.nio.file.SimpleFileVisitor<java.nio.file.Path>() {
+                    @Override public java.nio.file.FileVisitResult visitFile(java.nio.file.Path path,
+                            java.nio.file.attribute.BasicFileAttributes attrs) throws java.io.IOException {
+                        Files.delete(path); return java.nio.file.FileVisitResult.CONTINUE;
+                    }
+                    @Override public java.nio.file.FileVisitResult postVisitDirectory(java.nio.file.Path path,
+                            java.io.IOException error) throws java.io.IOException {
+                        if (error != null) throw error;
+                        Files.delete(path); return java.nio.file.FileVisitResult.CONTINUE;
+                    }
+                });
+                return true;
+            } catch (java.io.IOException ignored) { return false; }
+        });
         Session.save(context, "synthetic-token", ACCOUNT);
         dir = new File(new File(context.getNoBackupFilesDir(), "offline_audio"), hash(ACCOUNT));
         assertTrue(dir.mkdirs() || dir.isDirectory());
@@ -39,6 +56,7 @@ public class AudioOfflineRecoveryTest {
 
     @After public void cleanup() {
         AudioOfflineCache.clearAll(context);
+        AudioOfflineCache.setChildCleanerForTests(null);
         context.getSharedPreferences("session", Context.MODE_PRIVATE).edit().clear().commit();
     }
 

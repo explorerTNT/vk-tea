@@ -6,8 +6,11 @@ import static org.robolectric.Shadows.shadowOf;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Looper;
+import android.view.View;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import androidx.recyclerview.widget.RecyclerView;
+import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.appcompat.app.AlertDialog;
 import org.robolectric.shadows.ShadowDialog;
 import com.vktea.R;
@@ -27,6 +30,7 @@ import org.robolectric.annotation.Implements;
 import org.robolectric.annotation.LooperMode;
 import java.util.ArrayList;
 import java.util.List;
+import java.time.Duration;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28, shadows = ChatPrivacyTest.FakeApi.class)
@@ -42,6 +46,11 @@ public class ChatPrivacyTest {
         context.getSharedPreferences("session", Context.MODE_PRIVATE).edit()
                 .putString("access_token", "synthetic-token").putString("user_id", "101").commit();
         FakeApi.methods.clear();
+        FakeApi.parameters.clear();
+        FakeApi.guards.clear();
+        FakeApi.defer = false;
+        FakeApi.returnCursor = true;
+        FakeApi.cursor = 0;
     }
 
     @After public void cleanup() {
@@ -53,14 +62,116 @@ public class ChatPrivacyTest {
 
     private FakeChat open() {
         Intent intent = new Intent(context, FakeChat.class).putExtra(ChatActivity.EXTRA_PEER_ID, 42L);
-        controller = Robolectric.buildActivity(FakeChat.class, intent).setup();
+        controller = Robolectric.buildActivity(FakeChat.class, intent).setup().visible();
+        controller.get().onWindowFocusChanged(true);
         return controller.get();
     }
 
-    @Test public void defaultsToPreviousReadBehavior() {
+    private void layoutMessages() {
+        View root = controller.get().getWindow().getDecorView();
+        android.util.DisplayMetrics metrics = context.getResources().getDisplayMetrics();
+        int width = metrics.widthPixels, height = metrics.heightPixels;
+        root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, width, height);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(2500));
+        View list = controller.get().findViewById(R.id.chat_list);
+        list.getViewTreeObserver().dispatchOnPreDraw();
+        shadowOf(Looper.getMainLooper()).idle();
+    }
+
+    private void showIncoming(FakeChat chat, int id) throws Exception {
+        chat.history.success(new JSONObject("{response:{items:[{id:" + id + ",from_id:42,text:'Synthetic'}]}}"));
+        layoutMessages();
+    }
+
+    @Test public void defaultReadWaitsForAnIncomingMessageToBecomeVisible() throws Exception {
         assertFalse(ChatPrivacyPreferences.hideReadReceipts(context));
-        open();
+        FakeChat chat = open();
+        assertEquals(0, count("messages.markAsRead"));
+        showIncoming(chat, 1);
         assertEquals(1, count("messages.markAsRead"));
+        assertTrue(FakeApi.parameters.contains("message_ids=1&peer_id=42"));
+    }
+
+    @Test public void failedHistoryAndOutgoingOnlyNeverMarkConversationRead() throws Exception {
+        FakeChat chat = open();
+        chat.history.error(new Exception("synthetic"));
+        layoutMessages();
+        assertEquals(0, count("messages.markAsRead"));
+        chat.onLiveMessagesChanged();
+        chat.history.success(new JSONObject("{response:{items:[{id:6,out:1,text:'Synthetic'}]}}"));
+        layoutMessages();
+        assertEquals(0, count("messages.markAsRead"));
+    }
+
+    @Test public void unknownReadCursorDoesNotSendAnyMark() throws Exception {
+        FakeApi.returnCursor = false;
+        FakeChat chat = open();
+        showIncoming(chat, 5);
+        assertEquals(0, count("messages.markAsRead"));
+    }
+
+    @Test public void onlyIncomingIdsAfterReadCursorAreSentAndNotRepeated() throws Exception {
+        FakeApi.cursor = 4;
+        FakeChat chat = open();
+        chat.history.success(new JSONObject("{response:{items:[{id:5,from_id:42,text:'New'},"
+                + "{id:4,from_id:42,text:'Already read'},{id:3,from_id:42,text:'Older'}]}}"));
+        layoutMessages();
+        assertEquals(1, count("messages.markAsRead"));
+        assertTrue(FakeApi.parameters.contains("message_ids=5&peer_id=42"));
+        layoutMessages();
+        assertEquals(1, count("messages.markAsRead"));
+    }
+
+    @Test public void windowWithoutFocusDoesNotMarkUntilVisibleAgain() throws Exception {
+        FakeChat chat = open();
+        chat.focused = false;
+        chat.onWindowFocusChanged(false);
+        showIncoming(chat, 7);
+        assertEquals(0, count("messages.markAsRead"));
+        chat.focused = true;
+        chat.onWindowFocusChanged(true);
+        layoutMessages();
+        assertEquals(1, count("messages.markAsRead"));
+    }
+
+    @Test public void disablingReadAfterLayoutSuppressesStillQueuedNetworkDispatch() throws Exception {
+        FakeApi.defer = true;
+        FakeChat chat = open();
+        showIncoming(chat, 8);
+        assertEquals(1, FakeApi.guards.size());
+        ChatPrivacyPreferences.setHideReadReceipts(context, true);
+        assertFalse(FakeApi.guards.get(0).getAsBoolean());
+        assertEquals(0, count("messages.markAsRead"));
+    }
+
+    @Test public void newMessageIsNotMarkedWhileScrolledAwayFromIt() throws Exception {
+        FakeChat chat = open();
+        chat.history.success(history(40));
+        layoutMessages();
+        RecyclerView list = chat.findViewById(R.id.chat_list);
+        list.scrollToPosition(0);
+        layoutMessages();
+        LinearLayoutManager layout = (LinearLayoutManager) list.getLayoutManager();
+        assertTrue("test must be scrolled away from bottom",
+                layout.findLastVisibleItemPosition() < list.getAdapter().getItemCount() - 1);
+        FakeApi.parameters.clear();
+        chat.onLiveMessagesChanged();
+        chat.history.success(history(41));
+        layoutMessages();
+        assertTrue("newest message must remain outside viewport",
+                layout.findLastVisibleItemPosition() < list.getAdapter().getItemCount() - 1);
+        for (String params : FakeApi.parameters) {
+            assertFalse("new invisible message was marked", params.contains("41"));
+        }
+    }
+
+    private static JSONObject history(int newest) throws Exception {
+        org.json.JSONArray rows = new org.json.JSONArray();
+        for (int id = newest; id >= 1; id--) rows.put(new JSONObject().put("id", id)
+                .put("date", id).put("from_id", 42).put("text", "Synthetic " + id));
+        return new JSONObject().put("response", new JSONObject().put("items", rows));
     }
 
     @Test public void hideReadBlocksOpenAndNewMessagesUntilDisabled() throws Exception {
@@ -68,15 +179,15 @@ public class ChatPrivacyTest {
         FakeChat chat = open();
         assertEquals(0, count("messages.markAsRead"));
         chat.history.success(new JSONObject("{response:{items:[{id:1,from_id:42,text:'First'}]}}"));
-        shadowOf(Looper.getMainLooper()).idle();
+        layoutMessages();
         chat.onLiveMessagesChanged();
         chat.history.success(new JSONObject("{response:{items:[{id:2,from_id:42,text:'Second'}]}}"));
-        shadowOf(Looper.getMainLooper()).idle();
+        layoutMessages();
         assertEquals(0, count("messages.markAsRead"));
         ChatPrivacyPreferences.setHideReadReceipts(context, false);
         chat.onLiveMessagesChanged();
         chat.history.success(new JSONObject("{response:{items:[{id:3,from_id:42,text:'Third'}]}}"));
-        shadowOf(Looper.getMainLooper()).idle();
+        layoutMessages();
         assertEquals(1, count("messages.markAsRead"));
     }
 
@@ -118,10 +229,11 @@ public class ChatPrivacyTest {
         assertFalse(ChatPrivacyPreferences.hideReadReceipts(context, "101", 43));
     }
 
-    @Test public void explicitSendOverridesGlobalHide() {
+    @Test public void explicitSendOverridesGlobalHide() throws Exception {
         ChatPrivacyPreferences.setHideReadReceipts(context, true);
         ChatPrivacyPreferences.setReadMode(context, "101", 42, ChatPrivacyPreferences.ReadMode.SEND);
-        open();
+        FakeChat chat = open();
+        showIncoming(chat, 1);
         assertEquals(1, count("messages.markAsRead"));
     }
 
@@ -164,6 +276,8 @@ public class ChatPrivacyTest {
 
     public static class FakeChat extends ChatActivity {
         VKApi.Callback history;
+        boolean focused = true;
+        @Override public boolean hasWindowFocus() { return focused; }
         @Override protected void requestHistory(VKApi.Callback callback) { history = callback; }
         @Override protected void subscribeLiveUpdates() { }
         @Override protected void unsubscribeLiveUpdates() { }
@@ -172,11 +286,29 @@ public class ChatPrivacyTest {
     @Implements(value = VKApi.class, isInAndroidSdk = false)
     public static class FakeApi {
         static final List<String> methods = new ArrayList<>();
+        static final List<String> parameters = new ArrayList<>();
+        static final List<java.util.function.BooleanSupplier> guards = new ArrayList<>();
+        static boolean defer;
+        static boolean returnCursor;
+        static long cursor;
         @Implementation protected static void get(Context context, String method, String params, VKApi.Callback callback) {
             methods.add(method);
+            if (returnCursor && "messages.getConversationsById".equals(method)) {
+                try { callback.success(new JSONObject("{response:{items:[{peer:{id:42},in_read:" + cursor + "}]}}")); }
+                catch (org.json.JSONException ignored) { throw new AssertionError(ignored); }
+            }
         }
         @Implementation protected static void get(Context context, String method, String params, VKApi.Callback callback, String version) {
             methods.add(method);
+        }
+        @Implementation protected static void mutateGuarded(Context context, String method, String params,
+                                                             VKApi.Callback callback, java.util.function.BooleanSupplier guard) {
+            if (defer) { guards.add(guard); return; }
+            if (guard.getAsBoolean()) {
+                methods.add(method); parameters.add(params);
+                try { callback.success(new JSONObject("{response:1}")); }
+                catch (org.json.JSONException ignored) { throw new AssertionError(ignored); }
+            }
         }
     }
 }

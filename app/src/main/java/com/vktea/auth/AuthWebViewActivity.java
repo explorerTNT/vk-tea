@@ -64,7 +64,10 @@ public class AuthWebViewActivity extends AppCompatActivity {
             String userId = json.optString("user_id", "0");
             if (!result.networkFailure && result.httpStatus >= 200 && result.httpStatus < 300
                     && !token.isEmpty() && json.optLong("user_id", 0) > 0) {
-                Session.save(this, token, userId, json.optString("secret", null));
+                try { Session.save(this, token, userId, json.optString("secret", null)); }
+                catch (IllegalStateException failure) {
+                    Toast.makeText(this, R.string.session_storage_failed, Toast.LENGTH_LONG).show(); finish(); return;
+                }
                 TokenRevealDialog.show(this, token);
             } else {
                 Toast.makeText(this, AuthErrors.isRateLimited(result)

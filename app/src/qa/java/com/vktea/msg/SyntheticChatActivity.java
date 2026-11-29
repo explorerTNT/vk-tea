@@ -106,7 +106,7 @@ public final class SyntheticChatActivity extends ChatActivity {
     }
     @Override protected void subscribeLiveUpdates() { poll.addListener(listener); }
     @Override protected void unsubscribeLiveUpdates() { poll.removeListener(listener); }
-    @Override protected void markRead() { }
+    @Override protected void markRead(java.util.List<Long> ids) { }
     @Override protected void requestHistory(VKApi.Callback callback) {
         try {
             JSONObject root = new JSONObject("{\"response\":{\"profiles\":[{\"id\":42,\"first_name\":\"Тестовый\",\"last_name\":\"собеседник\",\"online\":1}],\"items\":[{\"id\":12,\"from_id\":42,\"date\":1235,\"text\":\"Тестовое голосовое\",\"attachments\":[{\"type\":\"audio_message\",\"audio_message\":{\"duration\":2,\"link_mp3\":\"https://audio.vk.com/synthetic.wav\"}}]},{\"id\":11,\"from_id\":42,\"date\":1234,\"text\":\"Тестовое сообщение для пересылки\",\"attachments\":[{\"type\":\"doc\",\"doc\":{\"title\":\"Тестовый документ\",\"size\":123}}]}]}}");

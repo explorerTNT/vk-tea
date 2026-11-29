@@ -13,6 +13,7 @@ import org.json.JSONException;
 import java.io.IOException;
 import java.security.MessageDigest;
 import java.util.Locale;
+import java.util.function.BooleanSupplier;
 
 public class VKApi {
 
@@ -25,6 +26,10 @@ public class VKApi {
     /** The request belonged to a session that is no longer current. */
     public static final class SessionChangedException extends Exception {
         public SessionChangedException() { super("Session changed"); }
+    }
+    /** An optional request guard rejected the request before network dispatch. */
+    public static final class RequestSuppressedException extends Exception {
+        public RequestSuppressedException() { super("Request suppressed"); }
     }
 
     private static final String API_HOST = "api.vk.com";
@@ -74,6 +79,12 @@ public class VKApi {
         get(context, method, params, callback, MUTATION_CLIENT, version);
     }
 
+    /** Guard is evaluated on the network thread immediately before dispatch, and must be thread-safe. */
+    public static void mutateGuarded(Context context, String method, String params, Callback callback,
+                                     BooleanSupplier guard) {
+        get(context, method, params, callback, MUTATION_CLIENT, null, guard);
+    }
+
     /** Package-private transport injection is used only by offline synthetic tests. */
     static void get(Context context, String method, String params, Callback callback,
                     okhttp3.OkHttpClient client) {
@@ -82,6 +93,11 @@ public class VKApi {
 
     static void get(Context context, String method, String params, Callback callback,
                     okhttp3.OkHttpClient client, String version) {
+        get(context, method, params, callback, client, version, null);
+    }
+
+    static void get(Context context, String method, String params, Callback callback,
+                    okhttp3.OkHttpClient client, String version, BooleanSupplier guard) {
         Session.Snapshot snapshot = Session.snapshot(context);
         if (snapshot.token == null || snapshot.token.isEmpty()) {
             dispatch(snapshot.generation, callback, null, new Exception("Authentication required"));
@@ -112,6 +128,15 @@ public class VKApi {
                 if (snapshot.generation != Session.generation()) {
                     dispatch(snapshot.generation, callback, null, new SessionChangedException());
                     return;
+                }
+                if (guard != null) {
+                    boolean permitted;
+                    try { permitted = guard.getAsBoolean(); }
+                    catch (RuntimeException ignored) { permitted = false; }
+                    if (!permitted) {
+                        dispatch(snapshot.generation, callback, null, new RequestSuppressedException());
+                        return;
+                    }
                 }
                 try (okhttp3.Response response = client.newCall(request).execute()) {
                     if (client == MUTATION_CLIENT && !response.isSuccessful()) {

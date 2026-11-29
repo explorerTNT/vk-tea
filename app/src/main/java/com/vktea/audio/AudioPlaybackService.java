@@ -35,6 +35,7 @@ public class AudioPlaybackService extends MediaSessionService {
     @Nullable private AudioQueueStore queueStore;
     @Nullable private AudioSleepTimer sleepTimer;
     @Nullable private AudioHttpRecovery httpRecovery;
+    @Nullable private AudioBroadcastController audioBroadcast;
     @Nullable private String accountId;
     private final Handler checkpointHandler = new Handler(Looper.getMainLooper());
     private final Runnable checkpoint = new Runnable() {
@@ -54,6 +55,11 @@ public class AudioPlaybackService extends MediaSessionService {
     private boolean stopReceiverRegistered;
     private final Runnable widgetSessionListener = () -> {
         if (sessionAvailable() && player != null) {
+            // A refreshed session must opt in again; never keep the previous session's status publisher.
+            if (audioBroadcast != null && AudioBroadcastController.current() != audioBroadcast) {
+                audioBroadcast.close();
+                audioBroadcast = new AudioBroadcastController(this, player);
+            }
             AudioWidgetProvider.publish(this, this, accountId, player);
         }
     };
@@ -128,6 +134,7 @@ public class AudioPlaybackService extends MediaSessionService {
         httpRecovery = new AudioHttpRecovery(player, new Handler(Looper.getMainLooper()),
                 sourceErrors, this::sessionAvailable, Session::generation);
         sleepTimer = new AudioSleepTimer(this, player);
+        audioBroadcast = new AudioBroadcastController(this, player);
         queueStore.restore(player, accountId);
         // Prepare without playing so external transport controls can resume after restoration.
         if (player.getMediaItemCount() > 0) player.prepare();
@@ -194,6 +201,10 @@ public class AudioPlaybackService extends MediaSessionService {
         if (httpRecovery != null) {
             httpRecovery.close();
             httpRecovery = null;
+        }
+        if (audioBroadcast != null) {
+            audioBroadcast.close();
+            audioBroadcast = null;
         }
         if (player != null) player.removeListener(queueListener);
         AudioSources.clear();

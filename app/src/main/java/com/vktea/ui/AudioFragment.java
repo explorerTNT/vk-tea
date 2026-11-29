@@ -71,6 +71,7 @@ public class AudioFragment extends Fragment {
     private static final int MENU_PLAYLIST_DELETE = 7;
     private static final int MENU_RECOMMENDATIONS = 8;
     private static final int MENU_OFFLINE_STORAGE = 9;
+    private static final int MENU_CLEAR_AUDIO_STATUS = 10;
 
     private String searchQuery = "";
     private boolean volatileSearch;
@@ -294,6 +295,8 @@ public class AudioFragment extends Fragment {
         menu.getMenu().add(0, MENU_PLAYLISTS, 1, R.string.audio_playlists);
         menu.getMenu().add(0, MENU_OFFLINE, 2, R.string.audio_offline_library);
         menu.getMenu().add(0, MENU_OFFLINE_STORAGE, 3, R.string.audio_storage_menu);
+        menu.getMenu().add(0, MENU_CLEAR_AUDIO_STATUS, 4, R.string.audio_broadcast_clear_status)
+                .setEnabled(AudioUi.canClearBroadcastStatus());
         menu.getMenu().add(0, MENU_RECOMMENDATIONS, 3, R.string.audio_personal_recommendations)
                 .setCheckable(true).setChecked(!offlineMode && catalog.isPersonalRecommendations());
         VkAudioPlaylist selectedPlaylist = !offlineMode ? catalog.getPlaylist() : null;
@@ -320,6 +323,8 @@ public class AudioFragment extends Fragment {
                 showPlaylists(null);
             } else if (item.getItemId() == MENU_OFFLINE_STORAGE) {
                 com.vktea.audio.AudioCacheManagerDialog.show(requireActivity());
+            } else if (item.getItemId() == MENU_CLEAR_AUDIO_STATUS) {
+                AudioUi.showClearBroadcastStatus(requireActivity(), menuSession);
             } else if (item.getItemId() == MENU_RECOMMENDATIONS) {
                 showPersonalRecommendations(menuSession);
             } else if (item.getItemId() == MENU_OFFLINE) {

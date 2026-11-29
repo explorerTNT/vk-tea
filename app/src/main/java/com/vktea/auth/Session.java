@@ -13,19 +13,26 @@ public class Session {
     private static final String KEY_TOKEN = "access_token";
     private static final String KEY_USER_ID = "user_id";
     private static final String KEY_SECRET = "secret";
+    private static final String AUDIO_RETIRE_PREFIX = "audio_retire_";
+    private static volatile boolean persistenceFault;
 
     public static void save(Context context, String token, String userId) {
         save(context, token, userId, null);
     }
 
     public static synchronized void save(Context context, String token, String userId, String secret) {
+        if (persistenceFault) throw new IllegalStateException("Session storage unavailable");
         String previousUser = getUserId(context);
-        prefs(context).edit()
+        SharedPreferences.Editor edit = prefs(context).edit()
                 .putString(KEY_TOKEN, token)
                 .putString(KEY_USER_ID, userId)
-                .putString(KEY_SECRET, secret != null ? secret : "")
-                .apply();
+                .putString(KEY_SECRET, secret != null ? secret : "");
+        if (previousUser != null && !previousUser.isEmpty() && !previousUser.equals(userId)) {
+            edit.putBoolean(AUDIO_RETIRE_PREFIX + audioAccountHash(previousUser), true);
+        }
+        boolean persisted = edit.commit();
         GENERATION.incrementAndGet();
+        if (!persisted) failClosed(context);
         com.vktea.audio.AudioWidgetProvider.clear(context);
         com.vktea.msg.MessageLongPoll.sessionChanged();
         if (previousUser != null && !previousUser.equals(userId)) {
@@ -37,24 +44,31 @@ public class Session {
     }
 
     public static boolean isAuthorized(Context context) {
-        return prefs(context).contains(KEY_TOKEN);
+        return !persistenceFault && prefs(context).contains(KEY_TOKEN);
     }
 
     public static String getToken(Context context) {
-        return prefs(context).getString(KEY_TOKEN, null);
+        return persistenceFault ? null : prefs(context).getString(KEY_TOKEN, null);
     }
 
     public static String getUserId(Context context) {
-        return prefs(context).getString(KEY_USER_ID, null);
+        return persistenceFault ? null : prefs(context).getString(KEY_USER_ID, null);
     }
 
     public static String getSecret(Context context) {
-        return prefs(context).getString(KEY_SECRET, null);
+        return persistenceFault ? null : prefs(context).getString(KEY_SECRET, null);
     }
 
     public static synchronized void clear(Context context) {
-        prefs(context).edit().clear().apply();
+        if (persistenceFault) throw new IllegalStateException("Session storage unavailable");
+        String previousUser = getUserId(context);
+        SharedPreferences.Editor edit = prefs(context).edit().remove(KEY_TOKEN).remove(KEY_USER_ID).remove(KEY_SECRET);
+        if (previousUser != null && !previousUser.isEmpty()) {
+            edit.putBoolean(AUDIO_RETIRE_PREFIX + audioAccountHash(previousUser), true);
+        }
+        boolean persisted = edit.commit();
         GENERATION.incrementAndGet();
+        if (!persisted) failClosed(context);
         com.vktea.audio.AudioWidgetProvider.clear(context);
         com.vktea.msg.MessageLongPoll.sessionChanged();
         clearAudioData(context);
@@ -66,8 +80,54 @@ public class Session {
     @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
     private static void clearAudioData(Context context) {
         com.vktea.audio.AudioPlayback.stop(context);
+        com.vktea.audio.AudioOfflineCache.cancelAll();
         context.getSharedPreferences("audio_queue", Context.MODE_PRIVATE).edit().clear().apply();
-        com.vktea.audio.AudioOfflineCache.clearAll(context);
+        com.vktea.audio.AudioOfflineCache.resumeRetired(context);
+    }
+
+    public static String audioAccountHash(String account) {
+        try {
+            byte[] bytes = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(account.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder value = new StringBuilder();
+            for (byte b : bytes) value.append(String.format(java.util.Locale.ROOT, "%02x", b & 255));
+            return value.toString();
+        } catch (java.security.NoSuchAlgorithmException impossible) { throw new IllegalStateException(impossible); }
+    }
+
+    public static boolean audioCleanupPending(Context context, String hash) {
+        return persistenceFault || prefs(context).getBoolean(AUDIO_RETIRE_PREFIX + hash, false);
+    }
+
+    public static boolean storageUnavailable() { return persistenceFault; }
+
+    @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
+    private static void failClosed(Context context) {
+        persistenceFault = true;
+        com.vktea.audio.AudioWidgetProvider.clear(context);
+        com.vktea.msg.MessageLongPoll.sessionChanged();
+        com.vktea.audio.AudioPlayback.stop(context);
+        com.vktea.audio.AudioSources.clearPrivateAccess();
+        notifyChangeListeners();
+        throw new IllegalStateException("Could not persist session change");
+    }
+
+    public static java.util.Set<String> pendingAudioCleanups(Context context) {
+        java.util.Set<String> result = new java.util.HashSet<>();
+        for (String key : prefs(context).getAll().keySet()) {
+            if (key.startsWith(AUDIO_RETIRE_PREFIX)) {
+                String hash = key.substring(AUDIO_RETIRE_PREFIX.length());
+                if (hash.matches("[0-9a-f]{64}") && prefs(context).getBoolean(key, false)) result.add(hash);
+            }
+        }
+        return result;
+    }
+
+    public static synchronized boolean finishAudioCleanup(Context context, String hash) {
+        if (persistenceFault) return false;
+        boolean saved = prefs(context).edit().remove(AUDIO_RETIRE_PREFIX + hash).commit();
+        if (!saved) prefs(context).edit().putBoolean(AUDIO_RETIRE_PREFIX + hash, true).apply();
+        return saved;
     }
 
     private static SharedPreferences prefs(Context context) {
@@ -106,6 +166,7 @@ public class Session {
     }
 
     public static synchronized Snapshot snapshot(Context context) {
+        if (persistenceFault) return new Snapshot(null, null, null, GENERATION.get());
         SharedPreferences values = prefs(context);
         return new Snapshot(values.getString(KEY_TOKEN, null), values.getString(KEY_SECRET, null),
                 values.getString(KEY_USER_ID, null), GENERATION.get());

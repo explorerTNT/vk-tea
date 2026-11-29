@@ -123,6 +123,25 @@ public class VKApiSessionTest {
         assertEquals(1, requests.get());
     }
 
+    @Test public void guardedMutationIsSuppressedBeforeNetworkWhenPrivacyChanges() throws Exception {
+        release.countDown();
+        VKApi.get(context, "messages.markAsRead", "message_ids=1&peer_id=42", callback(),
+                client(false, false), null, () -> false);
+        awaitCompletion();
+        assertNull(success);
+        assertTrue(failure instanceof VKApi.RequestSuppressedException);
+        assertEquals(0, requests.get());
+    }
+
+    @Test public void throwingGuardFailsClosed() throws Exception {
+        release.countDown();
+        VKApi.get(context, "messages.markAsRead", "message_ids=1&peer_id=42", callback(),
+                client(false, false), null, () -> { throw new IllegalStateException(); });
+        awaitCompletion();
+        assertTrue(failure instanceof VKApi.RequestSuppressedException);
+        assertEquals(0, requests.get());
+    }
+
     private VKApi.Callback callback() {
         return new VKApi.Callback() {
             @Override public void success(JSONObject response) { success = response; completions++; }

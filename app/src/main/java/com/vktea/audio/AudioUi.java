@@ -118,11 +118,16 @@ public final class AudioUi {
         if (AudioOfflineCache.isDownloading(id)) {
             AudioOfflineCache.cancel(id);
         } else if (AudioOfflineCache.isSaved(application, id)) {
+            long removalSession = Session.generation();
             new AlertDialog.Builder(activity).setMessage(R.string.audio_offline_remove_confirm)
                     .setPositiveButton(R.string.audio_offline_remove, (dialog, which) -> {
-                        AudioOfflineCache.remove(application, id);
-                        Toast.makeText(application, R.string.audio_offline_removed, Toast.LENGTH_SHORT).show();
-                        if (onChanged != null) onChanged.run();
+                        AudioOfflineCache.remove(application, id, removalSession, result -> {
+                            if (removalSession != Session.generation()) return;
+                            boolean removed = result == AudioOfflineCache.ClearResult.CLEARED;
+                            Toast.makeText(application, removed ? R.string.audio_offline_removed : R.string.audio_offline_remove_unavailable,
+                                    Toast.LENGTH_SHORT).show();
+                            if (removed && onChanged != null) onChanged.run();
+                        });
                     }).setNegativeButton(android.R.string.cancel, null).show();
         } else {
             AudioOfflineCache.download(application, item, (success, error) -> {
@@ -178,6 +183,30 @@ public final class AudioUi {
         showActions(activity, anchor, player, player.getCurrentMediaItemIndex());
     }
 
+    /** The server may retain a status from a previous process or another client. */
+    public static boolean canClearBroadcastStatus() {
+        AudioBroadcastController target = AudioBroadcastController.current();
+        return target != null && !target.isPending();
+    }
+
+    public static void showClearBroadcastStatus(Activity activity, long expectedSession) {
+        AudioBroadcastController target = AudioBroadcastController.current();
+        if (target == null || target.isPending() || expectedSession != Session.generation()) {
+            Toast.makeText(activity, R.string.audio_broadcast_unavailable, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        new AlertDialog.Builder(activity)
+                .setTitle(R.string.audio_broadcast_clear_status)
+                .setMessage(R.string.audio_broadcast_confirm_clear_status)
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.audio_broadcast_clear_status, (dialog, which) -> {
+                    if (AudioBroadcastController.current() != target || expectedSession != Session.generation()
+                            || !target.setEnabled(false, null)) {
+                        Toast.makeText(activity, R.string.audio_broadcast_unavailable, Toast.LENGTH_LONG).show();
+                    }
+                }).show();
+    }
+
     public static void showActions(Activity activity, View anchor, Player player, int index) {
         if (index < 0 || index >= player.getMediaItemCount()) return;
         MediaItem selected = player.getMediaItemAt(index);
@@ -217,6 +246,13 @@ public final class AudioUi {
                 .setEnabled(ArtistSearchRequest.usableArtist(activity, selected.mediaMetadata.artist) != null);
         popup.getMenu().add(0, 8, 7, R.string.audio_share);
         if (player != null) popup.getMenu().add(0, 9, 8, R.string.audio_sleep_timer);
+        AudioBroadcastController broadcast = AudioBroadcastController.current();
+        if (player != null && broadcast != null) {
+            boolean enabled = broadcast.isEnabled();
+            popup.getMenu().add(0, 10, 9, enabled ? R.string.audio_broadcast_turn_off : R.string.audio_broadcast_turn_on)
+                    .setEnabled(!broadcast.isPending() && (enabled || VkAudioIds.isVk(selected)
+                            && current != null && selected.mediaId.equals(current.mediaId)));
+        }
         popup.setOnMenuItemClickListener(action -> {
             switch (action.getItemId()) {
                 case 1: toggleSaved(activity, selected); return true;
@@ -268,6 +304,26 @@ public final class AudioUi {
                     return true;
                 case 9:
                     showSleepTimer(activity);
+                    return true;
+                case 10:
+                    AudioBroadcastController target = AudioBroadcastController.current();
+                    if (target == null || target != broadcast || Session.generation() != menuSessionGeneration) {
+                        Toast.makeText(activity, R.string.audio_broadcast_unavailable, Toast.LENGTH_SHORT).show();
+                        return true;
+                    }
+                    boolean turnOn = !target.isEnabled();
+                    new AlertDialog.Builder(activity)
+                            .setTitle(turnOn ? R.string.audio_broadcast_turn_on : R.string.audio_broadcast_turn_off)
+                            .setMessage(turnOn ? R.string.audio_broadcast_confirm_on : R.string.audio_broadcast_confirm_off)
+                            .setNegativeButton(android.R.string.cancel, null)
+                            .setPositiveButton(turnOn ? R.string.audio_broadcast_turn_on : R.string.audio_broadcast_turn_off,
+                                    (dialog, which) -> {
+                                        if (AudioBroadcastController.current() != target
+                                                || Session.generation() != menuSessionGeneration
+                                                || !target.setEnabled(turnOn, selected.mediaId)) {
+                                            Toast.makeText(activity, R.string.audio_broadcast_unavailable, Toast.LENGTH_LONG).show();
+                                        }
+                                    }).show();
                     return true;
                 default: return false;
             }

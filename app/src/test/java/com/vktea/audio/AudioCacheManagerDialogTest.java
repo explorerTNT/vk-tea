@@ -28,6 +28,7 @@ import java.nio.file.Files;
 import java.security.MessageDigest;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28)
@@ -98,6 +99,59 @@ public class AudioCacheManagerDialogTest {
             if (info != null && info.isShowing()) info.dismiss();
             if (!hostClosed) host.close();
             activity.getSharedPreferences("session", 0).edit().clear().commit();
+        }
+    }
+
+    @Test public void cleanupRequiresConfirmationAndReportsBusyWithoutClaimingSuccess() throws Exception {
+        ActivityController<Host> host = Robolectric.buildActivity(Host.class).setup();
+        Host activity = host.get();
+        Session.save(activity, "synthetic-token", "41");
+        AtomicInteger calls = new AtomicInteger();
+        try {
+            AudioCacheManagerDialog.show(activity, (context, generation, callback) -> {
+                calls.incrementAndGet();
+                assertEquals(Session.generation(), generation);
+                callback.onComplete(AudioOfflineCache.ClearResult.BUSY);
+            });
+            AlertDialog info = (AlertDialog) ShadowDialog.getLatestDialog();
+            await(() -> info.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled());
+            info.getButton(AlertDialog.BUTTON_NEUTRAL).performClick();
+            shadowOf(Looper.getMainLooper()).idle();
+            AlertDialog confirm = (AlertDialog) ShadowDialog.getLatestDialog();
+            assertNotSame(info, confirm);
+            assertEquals(0, calls.get());
+            confirm.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals(1, calls.get());
+            assertEquals(activity.getString(R.string.audio_storage_busy),
+                    ((TextView) info.findViewById(android.R.id.message)).getText().toString());
+            assertTrue(info.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled());
+        } finally {
+            activity.getSharedPreferences("session", 0).edit().clear().commit();
+            host.close();
+        }
+    }
+
+    @Test public void sessionChangeDismissesConfirmationWithoutCleaningOtherAccount() throws Exception {
+        ActivityController<Host> host = Robolectric.buildActivity(Host.class).setup();
+        Host activity = host.get();
+        Session.save(activity, "synthetic-token", "41");
+        AtomicInteger calls = new AtomicInteger();
+        try {
+            AudioCacheManagerDialog.show(activity, (context, generation, callback) -> calls.incrementAndGet());
+            AlertDialog info = (AlertDialog) ShadowDialog.getLatestDialog();
+            await(() -> info.getButton(AlertDialog.BUTTON_NEUTRAL).isEnabled());
+            info.getButton(AlertDialog.BUTTON_NEUTRAL).performClick();
+            shadowOf(Looper.getMainLooper()).idle();
+            AlertDialog confirm = (AlertDialog) ShadowDialog.getLatestDialog();
+            Session.save(activity, "new-synthetic-token", "42");
+            shadowOf(Looper.getMainLooper()).idle();
+            assertFalse(info.isShowing());
+            assertFalse(confirm.isShowing());
+            assertEquals(0, calls.get());
+        } finally {
+            activity.getSharedPreferences("session", 0).edit().clear().commit();
+            host.close();
         }
     }
 
