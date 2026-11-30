@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class HlsOfflineDownloaderTest {
     @Rule public TemporaryFolder temp = new TemporaryFolder();
@@ -95,5 +96,62 @@ public class HlsOfflineDownloaderTest {
     @Test public void rejectsNetworkProtocolsAndSeparateRenditions() throws Exception {
         try { snapshot("#EXTM3U\n#EXTINF:1,\nfile:///private\n#EXT-X-ENDLIST\n", 1024); fail(); } catch (IOException expected) { }
         try { snapshot("#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,URI=\"audio.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO=\"a\"\nvideo.m3u8\n", 1024); fail(); } catch (IOException expected) { }
+    }
+
+    @Test public void permitsLegacyAllowCacheYesAnywhereInFiniteMediaPlaylist() throws Exception {
+        put("https://cdn.example/path/segment", "audio");
+        for (String manifest : new String[] {
+                "#EXTM3U\n#EXT-X-ALLOW-CACHE:YES\n#EXTINF:1,\nsegment\n#EXT-X-ENDLIST\n",
+                "#EXTM3U\n#EXTINF:1,\nsegment\n#EXT-X-ALLOW-CACHE:YES\n#EXT-X-ENDLIST\n"
+        }) {
+            File dir = snapshot(manifest, 4096);
+            assertTrue(HlsOfflineDownloader.valid(dir));
+            assertTrue(read(new File(dir, "index.m3u8")).contains("#EXT-X-ALLOW-CACHE:YES\n"));
+        }
+    }
+
+    @Test public void cacheForbiddenMalformedAndDuplicateAreRejectedBeforeFetching() throws Exception {
+        String[] manifests = {
+                "#EXTM3U\n#EXTINF:1,\nsegment\n#EXT-X-ALLOW-CACHE:NO\n#EXT-X-ENDLIST\n",
+                "#EXTM3U\n#EXTINF:1,\nsegment\n#EXT-X-ALLOW-CACHE:yes\n#EXT-X-ENDLIST\n",
+                "#EXTM3U\n#EXT-X-ALLOW-CACHE:YES\n#EXTINF:1,\nsegment\n#EXT-X-ALLOW-CACHE:YES\n#EXT-X-ENDLIST\n",
+                "#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=64000\n#EXT-X-ALLOW-CACHE:YES\nmedia.m3u8\n"
+        };
+        for (String manifest : manifests) {
+            File dir = temp.newFolder();
+            File initial = new File(dir, "initial.part");
+            Files.write(initial.toPath(), manifest.getBytes(StandardCharsets.UTF_8));
+            AtomicInteger calls = new AtomicInteger();
+            HlsOfflineDownloader downloader = new HlsOfflineDownloader((url, destination, remaining) -> {
+                calls.incrementAndGet();
+                throw new IOException("Unexpected fetch");
+            }, () -> true, dir, 4096);
+            try { downloader.download("https://cdn.example/master.m3u8", initial); fail("expected rejection"); }
+            catch (IOException expected) { }
+            assertEquals(0, calls.get());
+            assertFalse(new File(dir, "complete").exists());
+        }
+    }
+
+    @Test public void classifiesPlaylistFailuresWithoutExposingSignedAddresses() throws Exception {
+        String[] manifests = {
+                "#EXTM3U\n#EXT-X-ALLOW-CACHE:NO\n#EXTINF:1,\nsegment\n#EXT-X-ENDLIST\n",
+                "#EXTM3U\n#EXTINF:1,\n#EXT-X-BYTERANGE:999999999999999999999999@0\nsegment\n#EXT-X-ENDLIST\n",
+                "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,KEYFORMAT=\"com.example.drm\",URI=\"key\"\n#EXTINF:1,\nsegment\n#EXT-X-ENDLIST\n"
+        };
+        AudioOfflineFailure.Reason[] reasons = {
+                AudioOfflineFailure.Reason.HLS_UNSUPPORTED,
+                AudioOfflineFailure.Reason.HLS_INVALID,
+                AudioOfflineFailure.Reason.HLS_PROTECTED
+        };
+        put("https://cdn.example/path/segment", "audio");
+        for (int i = 0; i < manifests.length; i++) {
+            try { snapshot(manifests[i], 4096); fail("expected rejection"); }
+            catch (AudioOfflineFailure failure) {
+                assertEquals(reasons[i], failure.reason);
+                assertFalse(failure.toString().contains("secret"));
+                assertNull(failure.getCause());
+            }
+        }
     }
 }

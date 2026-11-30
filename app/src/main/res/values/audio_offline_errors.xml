@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="audio_offline_http_denied">Сервер аудио отклонил запрос (HTTP %1$d). Ссылка или доступ к записи могут быть недействительны.</string>
+    <string name="audio_offline_http_missing">Сервер аудио не нашёл файл (HTTP 404). Ссылка могла устареть.</string>
+    <string name="audio_offline_http_limited">Сервер аудио ограничил количество запросов (HTTP 429). Попробуйте позже.</string>
+    <string name="audio_offline_http_redirect">Сервер аудио вернул перенаправление (HTTP %1$d). Сохранение остановлено.</string>
+    <string name="audio_offline_http_server">Ошибка сервера аудио (HTTP %1$d). Попробуйте позже.</string>
+    <string name="audio_offline_http_other">Не удалось получить аудиоданные (HTTP %1$d).</string>
+    <string name="audio_offline_network_error">Не удалось загрузить аудиоданные. Проверьте соединение.</string>
+    <string name="audio_offline_timeout">Сервер аудио не ответил вовремя. Попробуйте позже.</string>
+    <string name="audio_offline_io_error">Не удалось прочитать или сохранить аудиоданные. Проверьте соединение и место на устройстве.</string>
+    <string name="audio_offline_hls_protected">Поток использует неподдерживаемую защиту для офлайн-сохранения.</string>
+    <string name="audio_offline_hls_unsupported">Этот формат потока пока не поддерживается для офлайн-сохранения.</string>
+    <string name="audio_offline_hls_invalid">Получен неполный или некорректный список фрагментов аудио.</string>
+    <string name="audio_offline_unsupported_audio">Формат аудиофайла не поддерживается для офлайн-сохранения.</string>
+    <string name="audio_offline_limit">Превышен допустимый размер при сохранении аудиозаписи.</string>
+    <string name="audio_offline_storage_error">Не удалось записать аудио на устройство. Проверьте доступное место.</string>
+    <string name="audio_offline_invalid_response">Сервер вернул пустые или неполные аудиоданные.</string>
+    <string name="audio_offline_cancelled">Загрузка отменена.</string>
+    <string name="audio_offline_generic_error">Не удалось сохранить аудиозапись.</string>
+</resources>
