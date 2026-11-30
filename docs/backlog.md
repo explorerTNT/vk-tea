@@ -88,7 +88,7 @@
 - [ ] P1 **Локальная БД** - `data/*`, `orm/*` (vk-orm) → Room или свой SQLite-кеш друзей/групп/диалогов. Частично: [зашифрованный снимок друзей](friends-offline-cache.md), не полноценная БД; группы и диалоги не кешируются этим механизмом.
 - [x] P1 **Автообновление приложения** - `CaffeineOTA` → проверка GitHub Releases + скачивание APK — готово: `UpdateChecker`/`UpdateInstaller` (чек при запуске + из настроек, PackageInstaller-сессия с фолбэком DownloadManager)
 - [ ] P2 **Синхронизация контактов** - `ContactsSyncAdapterService` (скорее DROP)
-- [ ] P2 **Шаринг в VK из других приложений** - `SendActivity`, `VkChooserTargetService`
+- [ ] P2 **Шаринг в VK из других приложений** - `SendActivity`, `VkChooserTargetService`. Частично: системный `ACTION_SEND` / `ACTION_SEND_MULTIPLE` для текста, ссылок и JPEG/PNG с выбором стены, сообщества или диалога и подтверждением. Direct Share / `VkChooserTargetService`, другие форматы и проверка отправки с реальным аккаунтом остаются открыты.
 - [ ] DROP Firebase Analytics, Flurry, Facebook SDK, старый GCM, MoPub, BillingActivity, HockeyApp
 
 ## 8. UI-кит из оригинала
