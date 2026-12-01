@@ -43,6 +43,12 @@ import okhttp3.Response;
 public final class AudioOfflineCache {
     private static final long MAX_TRACK = 128L * 1024 * 1024;
     private static final long MAX_TOTAL = 512L * 1024 * 1024;
+    static final long MIN_FREE_BYTES = 16L * 1024 * 1024;
+    interface FreeSpace { long bytes(File directory); }
+    private static volatile FreeSpace freeSpace = File::getUsableSpace;
+    static void setFreeSpaceForTests(@Nullable FreeSpace value) {
+        freeSpace = value == null ? File::getUsableSpace : value;
+    }
     private static final Object LOCK = new Object();
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor();
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
@@ -79,6 +85,46 @@ public final class AudioOfflineCache {
     public enum ClearResult { CLEARED, BUSY, SESSION_CHANGED, FAILED }
     public interface ClearCallback { void onComplete(ClearResult result); }
 
+    /** A batch may cancel only the specific job it successfully started. */
+    public interface DownloadRequest { void cancel(); }
+    public enum BatchStartStatus { STARTED, ALREADY_SAVED, BUSY, INVALID }
+    public static final class BatchStart {
+        public final BatchStartStatus status;
+        @Nullable public final DownloadRequest request;
+        private BatchStart(BatchStartStatus status, @Nullable DownloadRequest request) {
+            this.status = status; this.request = request;
+        }
+    }
+
+    /** Atomically skips complete entries; failures to start never invoke the callback. */
+    public static BatchStart startForBatch(Context context, MediaItem item, long expectedGeneration, Callback callback) {
+        android.app.Application app = (android.app.Application) context.getApplicationContext();
+        Job next;
+        synchronized (Session.class) {
+            Session.Snapshot snapshot = Session.snapshot(app);
+            String account = snapshot.userId, token = snapshot.token;
+            if (snapshot.generation != expectedGeneration || !VkAudioIds.isVk(item)
+                    || account == null || account.isEmpty() || token == null || token.isEmpty())
+                return new BatchStart(BatchStartStatus.INVALID, null);
+            next = new Job(app, item, account, token, snapshot.generation, callback);
+            synchronized (LOCK) {
+                String accountHash = hash(account);
+                if (job != null || transfers != 0 || cleaning || trackLeaseCount(accountHash, item.mediaId) != 0
+                        || Session.audioCleanupPending(app, accountHash))
+                    return new BatchStart(BatchStartStatus.BUSY, null);
+                File dir = directory(app, account);
+                if (leaseCount(accountHash) == 0) recoverReplacements(dir);
+                if (metadataFile(dir, item.mediaId).isFile() && localFile(dir, item.mediaId) != null)
+                    return new BatchStart(BatchStartStatus.ALREADY_SAVED, null);
+                job = next;
+            }
+        }
+        startJob(next);
+        return new BatchStart(BatchStartStatus.STARTED, () -> {
+            synchronized (LOCK) { if (job == next) cancelJob(next); }
+        });
+    }
+
     public static void download(Context context, MediaItem item, Callback callback) {
         android.app.Application app = (android.app.Application) context.getApplicationContext();
         Job next;
@@ -98,6 +144,12 @@ public final class AudioOfflineCache {
                 job = next;
             }
         }
+        startJob(next);
+    }
+
+    private static void startJob(Job next) {
+        MediaItem item = next.item;
+        android.app.Application app = next.app;
         synchronized (Session.class) {
         if (!active(next)) { finish(next, false, "Загрузка отменена"); return; }
         try {
@@ -135,6 +187,7 @@ public final class AudioOfflineCache {
             if (!active(task)) { finish(task, false, "Загрузка отменена"); return; }
             File dir = directory(task.app, task.account);
             if (!dir.exists() && !dir.mkdirs()) throw new AudioOfflineFailure(AudioOfflineFailure.Reason.STORAGE);
+            ensureSpace(dir, 0);
             // Restore an interrupted replacement before discarding unfinished work.
             synchronized (LOCK) { if (leaseCount(hash(task.account)) == 0) recoverReplacements(dir); }
             File[] stale = dir.listFiles((d, name) -> name.endsWith(".part") && !name.endsWith(".backup.part"));
@@ -178,6 +231,7 @@ public final class AudioOfflineCache {
                 }
                 long declared = response.body().contentLength();
                 if (declared > MAX_TRACK) { finish(task, false, "Файл превышает 128 МБ"); return; }
+                ensureSpace(dir, Math.max(0, declared));
                 long total = 0;
                 try (InputStream in = response.body().byteStream(); FileOutputStream out = openOutput(temp)) {
                     byte[] header = new byte[16];
@@ -186,6 +240,7 @@ public final class AudioOfflineCache {
                     if (!supportedAudio(header, headerLength)) {
                         throw new AudioOfflineFailure(AudioOfflineFailure.Reason.UNSUPPORTED_AUDIO);
                     }
+                    ensureSpace(dir, headerLength);
                     writeStorage(out, header, headerLength);
                     total = headerLength;
                     byte[] buffer = new byte[32768]; int n;
@@ -193,6 +248,7 @@ public final class AudioOfflineCache {
                         if (!active(task)) throw new Exception();
                         total += n;
                         if (total > MAX_TRACK) { finish(task, false, "Файл превышает 128 МБ"); return; }
+                        ensureSpace(dir, n);
                         writeStorage(out, buffer, n);
                     }
                     syncStorage(out);
@@ -322,12 +378,16 @@ public final class AudioOfflineCache {
         validateResponse(response);
         long declared = response.body().contentLength();
         if (declared > limit) throw new AudioOfflineFailure(AudioOfflineFailure.Reason.LIMIT);
+        File parent = destination.getParentFile();
+        if (parent == null) throw new AudioOfflineFailure(AudioOfflineFailure.Reason.STORAGE);
+        ensureSpace(parent, Math.max(0, declared));
         long total = 0;
         try (InputStream in = response.body().byteStream(); FileOutputStream out = openOutput(destination)) {
             byte[] buffer = new byte[32768]; int n;
             while ((n = readNetwork(in, buffer, 0, buffer.length)) != -1) {
                 if (!active(task)) throw new Exception();
                 total += n; if (total > limit) throw new AudioOfflineFailure(AudioOfflineFailure.Reason.LIMIT);
+                ensureSpace(parent, n);
                 writeStorage(out, buffer, n);
             }
             syncStorage(out);
@@ -366,6 +426,12 @@ public final class AudioOfflineCache {
     private static void writeStorage(FileOutputStream output, byte[] bytes, int length) throws AudioOfflineFailure {
         try { output.write(bytes, 0, length); }
         catch (IOException error) { throw new AudioOfflineFailure(AudioOfflineFailure.Reason.STORAGE); }
+    }
+
+    private static void ensureSpace(File directory, long bytes) throws AudioOfflineFailure {
+        long available = freeSpace.bytes(directory);
+        if (available < MIN_FREE_BYTES || bytes > available - MIN_FREE_BYTES)
+            throw new AudioOfflineFailure(AudioOfflineFailure.Reason.NO_SPACE);
     }
 
     private static void syncStorage(FileOutputStream output) throws AudioOfflineFailure {

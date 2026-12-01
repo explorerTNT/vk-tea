@@ -1,0 +1,18 @@
+<resources>
+    <string name="audio_batch_menu">Сохранить загруженные записи</string>
+    <string name="audio_batch_title">Пакетное сохранение</string>
+    <string name="audio_batch_start">Сохранить</string>
+    <string name="audio_batch_cancel">Остановить</string>
+    <string name="audio_batch_close">Закрыть</string>
+    <string name="audio_batch_selection">Доступных загруженных записей: %1$d. Уже сохранённые будут пропущены.</string>
+    <string name="audio_batch_partial">Сохранены будут только загруженные в список записи. Чтобы включить остальные, сначала загрузите следующие страницы.</string>
+    <string name="audio_batch_too_many">За один раз можно сохранить до %1$d записей. Откройте более короткий плейлист или результаты поиска.</string>
+    <string name="audio_batch_running">Сохраняем записи</string>
+    <string name="audio_batch_cancelling">Останавливаем сохранение…</string>
+    <string name="audio_batch_complete">Обработка завершена</string>
+    <string name="audio_batch_cancelled">Сохранение остановлено</string>
+    <string name="audio_batch_session_changed">Аккаунт изменился. Откройте актуальный список записей.</string>
+    <string name="audio_batch_failed">Сохранение остановлено из-за ошибки</string>
+    <string name="audio_batch_start_failed">Не удалось начать сохранение. Проверьте выбранные записи и состояние хранилища.</string>
+    <string name="audio_batch_progress">Обработано: %1$d из %2$d. Сохранено: %3$d; пропущено: %4$d; ошибок: %5$d.</string>
+</resources>

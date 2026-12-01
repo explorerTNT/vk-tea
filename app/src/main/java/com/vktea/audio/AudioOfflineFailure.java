@@ -10,7 +10,7 @@ import java.net.SocketTimeoutException;
 /** Sanitized failure categories; never attach a URL, server body or nested exception. */
 final class AudioOfflineFailure extends IOException {
     enum Reason { HLS_UNSUPPORTED, HLS_INVALID, HLS_PROTECTED, UNSUPPORTED_AUDIO,
-        LIMIT, RESPONSE, STORAGE, NETWORK, TIMEOUT, IO, HTTP, CANCELLED }
+        LIMIT, RESPONSE, STORAGE, NO_SPACE, NETWORK, TIMEOUT, IO, HTTP, CANCELLED }
 
     final Reason reason;
     final int status;
@@ -50,6 +50,7 @@ final class AudioOfflineFailure extends IOException {
             case UNSUPPORTED_AUDIO: return context.getString(R.string.audio_offline_unsupported_audio);
             case LIMIT: return context.getString(R.string.audio_offline_limit);
             case STORAGE: return context.getString(R.string.audio_offline_storage_error);
+            case NO_SPACE: return context.getString(R.string.audio_offline_no_space);
             case RESPONSE: return context.getString(R.string.audio_offline_invalid_response);
             case CANCELLED: return context.getString(R.string.audio_offline_cancelled);
             default: return context.getString(R.string.audio_offline_generic_error);

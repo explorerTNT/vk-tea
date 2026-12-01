@@ -1,0 +1,4 @@
+<resources>
+    <string name="audio_batch_insufficient_space">Недостаточно свободного места для сохранения аудио.</string>
+    <string name="audio_batch_storage_busy">Хранилище занято. Дождитесь завершения другой операции и повторите.</string>
+</resources>
