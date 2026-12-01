@@ -50,6 +50,9 @@ public class AudioCacheManagerDialogTest {
             await(() -> info.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled());
             TextView message = info.findViewById(android.R.id.message);
             assertNotNull(message); assertTrue(message.getText().toString().contains("1"));
+            assertEquals(activity.getString(R.string.audio_storage_usage, 1,
+                            android.text.format.Formatter.formatFileSize(activity, 3)),
+                    message.getText().toString());
             assertEquals(activity.getString(R.string.audio_storage_refresh),
                     info.getButton(AlertDialog.BUTTON_POSITIVE).getText().toString());
             info.getButton(AlertDialog.BUTTON_POSITIVE).performClick();

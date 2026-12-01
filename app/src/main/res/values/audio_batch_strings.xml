@@ -1,5 +1,12 @@
 <resources>
     <string name="audio_batch_menu">Сохранить загруженные записи</string>
+    <string name="audio_batch_library_menu">Сохранить всю мою музыку</string>
+    <string name="audio_batch_library_selection">Приложение последовательно загрузит и сохранит доступные записи из вашей музыкальной библиотеки, независимо от открытого поиска или плейлиста. Уже сохранённые записи будут пропущены. Сохранение работает, пока процесс приложения активен; после его завершения запустите сохранение снова.</string>
+    <string name="audio_batch_library_mode">Задание: вся моя музыкальная библиотека</string>
+    <string name="audio_batch_selection_mode">Задание: загруженные записи списка</string>
+    <string name="audio_batch_library_preparing">Получаем список записей или сохраняем текущую запись…</string>
+    <string name="audio_batch_progress_unknown">Обработано: %1$d. Сохранено: %2$d; пропущено: %3$d; ошибок: %4$d.</string>
+    <string name="audio_batch_progress_library">Обработано: %1$d; записей по данным VK: %2$d. Сохранено: %3$d; пропущено: %4$d; ошибок: %5$d.</string>
     <string name="audio_batch_title">Пакетное сохранение</string>
     <string name="audio_batch_start">Сохранить</string>
     <string name="audio_batch_cancel">Остановить</string>

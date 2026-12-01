@@ -125,8 +125,7 @@ public final class AudioCacheManagerDialog {
             if (host == null || window == null || !current(host, window, session)
                     || result.sessionChanged || generation != inspection.get()) return;
             String text = host.getString(R.string.audio_storage_usage, result.tracks,
-                    Formatter.formatFileSize(host, result.bytes),
-                    Formatter.formatFileSize(host, AudioCacheStorageStats.LIMIT));
+                    Formatter.formatFileSize(host, result.bytes));
             if (result.incomplete) text += "\n" + host.getString(R.string.audio_storage_incomplete);
             window.setMessage(text);
             window.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);

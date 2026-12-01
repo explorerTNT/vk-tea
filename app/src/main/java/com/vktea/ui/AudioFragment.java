@@ -73,6 +73,7 @@ public class AudioFragment extends Fragment {
     private static final int MENU_OFFLINE_STORAGE = 9;
     private static final int MENU_CLEAR_AUDIO_STATUS = 10;
     private static final int MENU_BATCH_SAVE = 11;
+    private static final int MENU_BATCH_SAVE_LIBRARY = 12;
 
     private String searchQuery = "";
     private boolean volatileSearch;
@@ -297,6 +298,7 @@ public class AudioFragment extends Fragment {
         menu.getMenu().add(0, MENU_OFFLINE, 2, R.string.audio_offline_library);
         menu.getMenu().add(0, MENU_OFFLINE_STORAGE, 3, R.string.audio_storage_menu);
         menu.getMenu().add(0, MENU_BATCH_SAVE, 3, R.string.audio_batch_menu);
+        menu.getMenu().add(0, MENU_BATCH_SAVE_LIBRARY, 3, R.string.audio_batch_library_menu);
         menu.getMenu().add(0, MENU_CLEAR_AUDIO_STATUS, 4, R.string.audio_broadcast_clear_status)
                 .setEnabled(AudioUi.canClearBroadcastStatus());
         menu.getMenu().add(0, MENU_RECOMMENDATIONS, 3, R.string.audio_personal_recommendations)
@@ -327,6 +329,8 @@ public class AudioFragment extends Fragment {
                 com.vktea.audio.AudioCacheManagerDialog.show(requireActivity());
             } else if (item.getItemId() == MENU_BATCH_SAVE) {
                 showBatchSave(menuSession);
+            } else if (item.getItemId() == MENU_BATCH_SAVE_LIBRARY) {
+                showBatchSaveLibrary(menuSession);
             } else if (item.getItemId() == MENU_CLEAR_AUDIO_STATUS) {
                 AudioUi.showClearBroadcastStatus(requireActivity(), menuSession);
             } else if (item.getItemId() == MENU_RECOMMENDATIONS) {
@@ -355,6 +359,18 @@ public class AudioFragment extends Fragment {
             return true;
         });
         menu.show();
+    }
+
+    /** Always uses the current account's library, independent of the visible catalog. */
+    private void showBatchSaveLibrary(long menuSession) {
+        if (!isAdded() || getView() == null) return;
+        synchronized (Session.class) {
+            if (menuSession != Session.generation() || !Session.isAuthorized(requireContext())) {
+                showTrackSessionChanged();
+                return;
+            }
+            com.vktea.audio.AudioBatchSaveDialog.showLibrary(requireActivity(), menuSession);
+        }
     }
 
     /** A batch contains only the currently loaded rows, never another account's snapshot. */

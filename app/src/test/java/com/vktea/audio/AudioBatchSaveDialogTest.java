@@ -93,6 +93,49 @@ public class AudioBatchSaveDialogTest {
         activity.finish();
     }
 
+    @Test public void libraryStartsWithoutVisibleRowsShowsUnknownTotalAndCanBeCancelled() {
+        AppCompatActivity activity = Robolectric.buildActivity(AppCompatActivity.class).setup().get();
+        Session.save(activity, "synthetic-token", "41");
+        FakeBackend backend = new FakeBackend(activity);
+        AudioBatchQueue queue = new AudioBatchQueue(backend, new Handler(Looper.getMainLooper()));
+        AudioBatchSaveDialog.showLibrary(activity, Session.generation(), queue);
+        shadowOf(Looper.getMainLooper()).idle();
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertTrue(message(dialog).contains(activity.getString(R.string.audio_batch_library_selection)));
+        assertTrue(dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled());
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertNotNull(backend.pageCompletion);
+        assertTrue(message(dialog).contains(activity.getString(R.string.audio_batch_library_mode)));
+        assertTrue(message(dialog).contains(activity.getString(R.string.audio_batch_progress_unknown, 0, 0, 0, 0)));
+        assertFalse(message(dialog).contains("из 0"));
+        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).performClick();
+        assertTrue(backend.pageCancelled);
+        dialog.dismiss();
+        activity.finish();
+    }
+
+    @Test public void loadedRowsDialogReportsCurrentlyRunningLibraryAndPageFailure() {
+        AppCompatActivity activity = Robolectric.buildActivity(AppCompatActivity.class).setup().get();
+        Session.save(activity, "synthetic-token", "41");
+        FakeBackend backend = new FakeBackend(activity);
+        AudioBatchQueue queue = new AudioBatchQueue(backend, new Handler(Looper.getMainLooper()));
+        assertTrue(queue.startLibrary(Session.generation()));
+        shadowOf(Looper.getMainLooper()).idle();
+        MediaItem track = new MediaItem.Builder().setMediaId("vk-audio:41_1").build();
+        AudioBatchSaveDialog.show(activity, Collections.singletonList(track), false, Session.generation(), queue);
+        shadowOf(Looper.getMainLooper()).idle();
+        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertTrue(message(dialog).contains(activity.getString(R.string.audio_batch_library_mode)));
+        assertFalse(dialog.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled());
+        backend.pageCompletion.error();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertTrue(message(dialog).contains(activity.getString(R.string.audio_batch_failed)));
+        assertTrue(message(dialog).contains(activity.getString(R.string.audio_batch_library_mode)));
+        dialog.dismiss();
+        activity.finish();
+    }
+
     private static String message(AlertDialog dialog) {
         return ((TextView) dialog.findViewById(android.R.id.message)).getText().toString();
     }
@@ -100,12 +143,20 @@ public class AudioBatchSaveDialogTest {
     private static final class FakeBackend implements AudioBatchQueue.Backend {
         final AppCompatActivity activity;
         AudioBatchQueue.Completion completion;
+        AudioBatchQueue.PageCompletion pageCompletion;
+        boolean pageCancelled;
         boolean cancelled;
         FakeBackend(AppCompatActivity activity) { this.activity = activity; }
         @Override public long session() { return Session.generation(); }
         @Override public boolean authorized() { return Session.isAuthorized(activity); }
         @Override public long freeBytes() { return Long.MAX_VALUE; }
         @Override public boolean isSaved(String id) { return false; }
+        @Override public void openLibrary() { }
+        @Override public AudioBatchQueue.Request loadLibraryPage(int offset, int count, long generation,
+                                                                 AudioBatchQueue.PageCompletion callback) {
+            pageCompletion = callback;
+            return () -> pageCancelled = true;
+        }
         @Override public AudioBatchQueue.StartResult start(MediaItem item, long expectedSession, AudioBatchQueue.Completion callback) {
             completion = callback;
             return new AudioBatchQueue.StartResult(AudioBatchQueue.StartStatus.STARTED, () -> cancelled = true);

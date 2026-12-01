@@ -10,6 +10,10 @@ import androidx.media3.common.util.UnstableApi;
 
 import com.vktea.R;
 import com.vktea.auth.Session;
+import com.vktea.audio.catalog.VkAudioRepository;
+import com.vktea.audio.catalog.VkAudioPage;
+import com.vktea.audio.catalog.VkAudioTrack;
+import com.vktea.audio.catalog.VkAudioError;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -28,11 +32,13 @@ public final class AudioBatchQueue {
     public static final class Snapshot {
         public final Status status;
         public final int total, processed, saved, skipped, failed;
+        public final boolean libraryMode, totalKnown;
         public final String currentTitle, message;
         private Snapshot(AudioBatchQueue queue) {
             status = queue.status; total = queue.total; processed = queue.processed;
             saved = queue.saved; skipped = queue.skipped; failed = queue.failed;
             currentTitle = queue.currentTitle; message = queue.message;
+            libraryMode = queue.libraryMode; totalKnown = queue.totalKnown;
         }
     }
 
@@ -43,7 +49,19 @@ public final class AudioBatchQueue {
         final Request request;
         StartResult(StartStatus status, @Nullable Request request) { this.status = status; this.request = request; }
     }
-    interface Completion { void complete(boolean success, String message); }
+    interface Completion {
+        void complete(boolean success, String message);
+        default void unavailable() { complete(false, ""); }
+    }
+    interface PageCompletion { void success(LibraryPage page); void error(); }
+    static final class LibraryPage {
+        final int total, consumed;
+        final List<VkAudioTrack> items;
+        final boolean totalKnown;
+        LibraryPage(int total, int consumed, List<VkAudioTrack> items, boolean totalKnown) {
+            this.total = total; this.consumed = consumed; this.items = items; this.totalKnown = totalKnown;
+        }
+    }
     interface Backend {
         long session();
         boolean authorized();
@@ -51,6 +69,12 @@ public final class AudioBatchQueue {
         boolean isSaved(String id);
         StartResult start(MediaItem item, long expectedSession, Completion callback);
         String text(int resource);
+        default void openLibrary() { throw new UnsupportedOperationException(); }
+        default Request loadLibraryPage(int offset, int count, long generation, PageCompletion callback) { throw new UnsupportedOperationException(); }
+        default StartResult startLibraryTrack(VkAudioTrack track, long generation, Completion callback) {
+            return start(track.toMediaItem(), generation, callback);
+        }
+        default void closeLibrary() { }
     }
 
     private static AudioBatchQueue instance;
@@ -59,6 +83,7 @@ public final class AudioBatchQueue {
         if (instance == null) {
             Context app = context.getApplicationContext();
             instance = new AudioBatchQueue(new Backend() {
+                private VkAudioRepository library;
                 @Override public long session() { return Session.generation(); }
                 @Override public boolean authorized() { return Session.isAuthorized(app); }
                 @Override public long freeBytes() { return app.getNoBackupFilesDir().getUsableSpace(); }
@@ -73,6 +98,41 @@ public final class AudioBatchQueue {
                     }
                 }
                 @Override public String text(int resource) { return app.getString(resource); }
+                @Override public void openLibrary() { library = VkAudioRepository.create(app); }
+                @Override public Request loadLibraryPage(int offset, int count, long generation, PageCompletion callback) {
+                    synchronized (Session.class) {
+                        if (Session.generation() != generation || !Session.isAuthorized(app) || library == null) {
+                            callback.error(); return () -> { };
+                        }
+                        VkAudioRepository.Request request = library.getMyAudio(offset, count, new VkAudioRepository.Callback<VkAudioPage>() {
+                            @Override public void onSuccess(VkAudioPage page) {
+                                callback.success(new LibraryPage(page.totalCount, page.consumedCount, page.items, true));
+                            }
+                            @Override public void onError(VkAudioError error) { callback.error(); }
+                        });
+                        return request::cancel;
+                    }
+                }
+                @Override public StartResult startLibraryTrack(VkAudioTrack track, long generation, Completion callback) {
+                    synchronized (Session.class) {
+                        if (Session.generation() != generation || !Session.isAuthorized(app))
+                            return new StartResult(StartStatus.INVALID, null);
+                        synchronized (AudioSources.class) {
+                            AudioSources.rememberTracks(app, Collections.singletonList(track));
+                            AudioOfflineCache.BatchStart result = AudioOfflineCache.startForLibrary(app, track.toMediaItem(), generation,
+                                    (outcome, message) -> {
+                                        if (outcome == AudioOfflineCache.BatchOutcome.UNAVAILABLE
+                                                || outcome == AudioOfflineCache.BatchOutcome.SKIPPED_UNSUPPORTED) callback.unavailable();
+                                        else callback.complete(outcome == AudioOfflineCache.BatchOutcome.SUCCESS, message);
+                                    });
+                            Request handle = result.request == null ? null : result.request::cancel;
+                            return new StartResult(StartStatus.valueOf(result.status.name()), handle);
+                        }
+                    }
+                }
+                @Override public void closeLibrary() {
+                    if (library != null) { library.close(); library = null; }
+                }
             }, new Handler(Looper.getMainLooper()));
             Session.addChangeListener(instance::sessionChanged);
         }
@@ -83,6 +143,10 @@ public final class AudioBatchQueue {
     private final Handler main;
     private final ArrayList<Listener> listeners = new ArrayList<>();
     private List<MediaItem> items = Collections.emptyList();
+    private List<VkAudioTrack> libraryItems = Collections.emptyList();
+    private boolean libraryMode, totalKnown = true, libraryOpen, pageInFlight, libraryLastPage;
+    private int libraryOffset;
+    static final int LIBRARY_PAGE_SIZE = 200;
     private Status status = Status.IDLE;
     private int total, processed, saved, skipped, failed, index;
     private long session, run, attempt, revision;
@@ -103,6 +167,7 @@ public final class AudioBatchQueue {
         LinkedHashMap<String, MediaItem> distinct = new LinkedHashMap<>();
         for (MediaItem item : input) if (item != null && !distinct.containsKey(item.mediaId)) distinct.put(item.mediaId, item);
         if (distinct.isEmpty()) return false;
+        libraryMode = false; totalKnown = true;
         items = new ArrayList<>(distinct.values());
         total = items.size(); processed = saved = skipped = failed = index = 0;
         session = expectedSessionGeneration; currentTitle = message = ""; request = null;
@@ -112,9 +177,34 @@ public final class AudioBatchQueue {
         return true;
     }
 
+    /** Streams the current account's library one bounded page at a time. */
+    public boolean startLibrary(long expectedSessionGeneration) {
+        requireMain();
+        if (status == Status.RUNNING || status == Status.CANCELLING || !backend.authorized()
+                || backend.session() != expectedSessionGeneration) return false;
+        try { backend.openLibrary(); libraryOpen = true; }
+        catch (RuntimeException ignored) { return false; }
+        if (!backend.authorized() || backend.session() != expectedSessionGeneration) {
+            closeLibrary(); return false;
+        }
+        items = Collections.emptyList(); libraryItems = Collections.emptyList();
+        libraryMode = true; totalKnown = false; libraryLastPage = false; pageInFlight = false;
+        libraryOffset = total = processed = saved = skipped = failed = index = 0;
+        session = expectedSessionGeneration; currentTitle = message = ""; request = null;
+        status = Status.RUNNING; long currentRun = ++run;
+        publish(); main.post(() -> advance(currentRun));
+        return true;
+    }
+
     public void cancel() {
         requireMain();
         if (status != Status.RUNNING) return;
+        if (pageInFlight) {
+            Request page = request;
+            finish(Status.CANCELLED, "");
+            if (page != null) page.cancel();
+            return;
+        }
         if (request == null) { finish(Status.CANCELLED, ""); return; }
         status = Status.CANCELLING;
         Request owned = request;
@@ -127,6 +217,7 @@ public final class AudioBatchQueue {
         if (status != Status.RUNNING && status != Status.CANCELLING) {
             if (session != backend.session()) {
                 total = processed = saved = skipped = failed = index = 0;
+                libraryMode = false; totalKnown = false;
                 session = backend.session();
                 finish(Status.IDLE, "");
             }
@@ -142,11 +233,63 @@ public final class AudioBatchQueue {
     }
 
     private boolean currentSession() { return backend.authorized() && session == backend.session(); }
+    private void loadNextPage(long currentRun) {
+        if (pageInFlight) return;
+        pageInFlight = true;
+        currentTitle = "";
+        long currentAttempt = ++attempt;
+        int offset = libraryOffset;
+        publish();
+        if (currentRun != run || status != Status.RUNNING) return;
+        try {
+            Request started = backend.loadLibraryPage(offset, LIBRARY_PAGE_SIZE, session, new PageCompletion() {
+                @Override public void success(LibraryPage page) { main.post(() -> pageLoaded(currentRun, currentAttempt, offset, page)); }
+                @Override public void error() { main.post(() -> pageFailed(currentRun, currentAttempt)); }
+            });
+            if (currentRun != run || status != Status.RUNNING || !pageInFlight) {
+                if (started != null) started.cancel();
+            } else if (started == null) {
+                pageFailed(currentRun, currentAttempt);
+            } else request = started;
+        } catch (RuntimeException ignored) { pageFailed(currentRun, currentAttempt); }
+    }
+    private void pageFailed(long currentRun, long currentAttempt) {
+        if (run != currentRun || attempt != currentAttempt || status != Status.RUNNING || !pageInFlight) return;
+        request = null; pageInFlight = false;
+        if (!currentSession()) { sessionChanged(); return; }
+        failed++; finish(Status.FAILED, backend.text(R.string.audio_batch_library_page_error));
+    }
+    private void pageLoaded(long currentRun, long currentAttempt, int offset, LibraryPage page) {
+        if (run != currentRun || attempt != currentAttempt || status != Status.RUNNING || !pageInFlight) return;
+        request = null; pageInFlight = false;
+        if (!currentSession()) { sessionChanged(); return; }
+        if (page == null || page.items == null || page.consumed < 0 || page.consumed > LIBRARY_PAGE_SIZE
+                || page.items.size() > page.consumed || (page.totalKnown && page.total < 0)
+                || (long) offset + page.consumed > Integer.MAX_VALUE
+                || (page.totalKnown && (long) offset + page.consumed > page.total)
+                || (page.consumed == 0 && page.totalKnown && offset < page.total)) {
+            failed++; finish(Status.FAILED, backend.text(R.string.audio_batch_library_page_error)); return;
+        }
+        int nextOffset = offset + page.consumed;
+        libraryItems = new ArrayList<>();
+        for (VkAudioTrack track : page.items) if (track != null) libraryItems.add(track);
+        int unparsed = page.consumed - libraryItems.size();
+        processed += unparsed; skipped += unparsed;
+        index = 0; libraryOffset = nextOffset; totalKnown = page.totalKnown;
+        if (totalKnown) total = page.total;
+        libraryLastPage = page.totalKnown ? nextOffset >= page.total : page.consumed < LIBRARY_PAGE_SIZE;
+        publish(); main.post(() -> advance(currentRun));
+    }
     private void advance(long currentRun) {
         if (currentRun != run || status != Status.RUNNING) return;
         if (!currentSession()) { sessionChanged(); return; }
-        if (index >= items.size()) { finish(Status.COMPLETED, ""); return; }
-        MediaItem item = items.get(index);
+        if (libraryMode && index >= libraryItems.size()) {
+            if (libraryLastPage) { finish(Status.COMPLETED, ""); return; }
+            loadNextPage(currentRun); return;
+        }
+        if (!libraryMode && index >= items.size()) { finish(Status.COMPLETED, ""); return; }
+        VkAudioTrack libraryTrack = libraryMode ? libraryItems.get(index) : null;
+        MediaItem item = libraryMode ? libraryTrack.toMediaItem() : items.get(index);
         currentTitle = item.mediaMetadata.title == null ? "" : item.mediaMetadata.title.toString();
         if (currentTitle.length() > 160) currentTitle = currentTitle.substring(0, 160);
         if (!VkAudioIds.isVk(item) || Boolean.FALSE.equals(item.mediaMetadata.isPlayable)) {
@@ -162,7 +305,12 @@ public final class AudioBatchQueue {
                 failed++; finish(Status.FAILED, backend.text(R.string.audio_batch_insufficient_space)); return;
             }
             final long currentAttempt = ++attempt;
-            StartResult result = backend.start(item, session, (ok, text) -> main.post(() -> completed(currentRun, currentAttempt, ok, text)));
+            Completion completion = new Completion() {
+                @Override public void complete(boolean ok, String text) { main.post(() -> completed(currentRun, currentAttempt, ok, false, text)); }
+                @Override public void unavailable() { main.post(() -> completed(currentRun, currentAttempt, false, true, "")); }
+            };
+            StartResult result = libraryMode ? backend.startLibraryTrack(libraryTrack, session, completion)
+                    : backend.start(item, session, completion);
             if (result != null && result.status == StartStatus.STARTED) request = result.request;
             if (!currentSession()) { sessionChanged(); return; }
             if (result == null || result.status == null) { failed++; finish(Status.FAILED, backend.text(R.string.audio_batch_start_failed)); return; }
@@ -183,19 +331,26 @@ public final class AudioBatchQueue {
         }
     }
 
-    private void completed(long currentRun, long currentAttempt, boolean ok, String detail) {
+    private void completed(long currentRun, long currentAttempt, boolean ok, boolean unavailable, String detail) {
         if (run != currentRun || attempt != currentAttempt || (status != Status.RUNNING && status != Status.CANCELLING)) return;
         request = null;
         if (!currentSession()) { sessionChanged(); return; }
         if (status == Status.CANCELLING) { finish(Status.CANCELLED, ""); return; }
         processed++; index++;
+        if (unavailable && libraryMode) { skipped++; publish(); main.post(() -> advance(currentRun)); return; }
         if (!ok) { failed++; finish(Status.FAILED, detail == null ? "" : detail); return; }
         saved++; publish(); main.post(() -> advance(currentRun));
     }
 
     private void finish(Status result, String detail) {
         run++; status = result; message = detail; currentTitle = ""; request = null;
-        items = Collections.emptyList(); publish();
+        items = Collections.emptyList(); libraryItems = Collections.emptyList(); pageInFlight = false;
+        closeLibrary(); publish();
+    }
+    private void closeLibrary() {
+        if (!libraryOpen) return;
+        libraryOpen = false;
+        try { backend.closeLibrary(); } catch (RuntimeException ignored) { }
     }
     private void publish() {
         Snapshot state = new Snapshot(this);

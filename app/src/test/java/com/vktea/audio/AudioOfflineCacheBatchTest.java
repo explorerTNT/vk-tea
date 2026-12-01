@@ -11,6 +11,7 @@ import com.vktea.auth.Session;
 import com.vktea.audio.catalog.VkAudioPage;
 import com.vktea.audio.catalog.VkAudioRepository;
 import com.vktea.audio.catalog.VkAudioTrack;
+import com.vktea.audio.catalog.VkAudioError;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -43,6 +44,7 @@ public class AudioOfflineCacheBatchTest {
     private final List<FakeRepository> repositories = new ArrayList<>();
     private final AtomicInteger httpRequests = new AtomicInteger();
     private boolean resolve;
+    private int responseMode;
 
     @Before public void setup() {
         context = RuntimeEnvironment.getApplication();
@@ -56,7 +58,7 @@ public class AudioOfflineCacheBatchTest {
                             MediaType.parse("audio/mpeg"))).build();
         }).build();
         AudioOfflineCache.setTransportForTests(ignored -> {
-            FakeRepository repository = new FakeRepository(resolve);
+            FakeRepository repository = new FakeRepository(resolve, responseMode);
             repositories.add(repository);
             return repository;
         }, client);
@@ -169,6 +171,91 @@ public class AudioOfflineCacheBatchTest {
         assertArrayEquals(before, Files.readAllBytes(saved.toPath()));
     }
 
+    @Test public void libraryOutcomesDistinguishUnavailableFromNetworkFailureAndSuccess() throws Exception {
+        resolve = true;
+        for (int mode = 1; mode <= 4; mode++) {
+            responseMode = mode;
+            AtomicReference<AudioOfflineCache.BatchOutcome> result = new AtomicReference<>();
+            AudioOfflineCache.BatchStart start = AudioOfflineCache.startForLibrary(context, item(20 + mode),
+                    Session.generation(), (outcome, message) -> result.set(outcome));
+            assertEquals(AudioOfflineCache.BatchStartStatus.STARTED, start.status);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (result.get() == null && System.nanoTime() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle();
+                Thread.sleep(5);
+            }
+            assertEquals(mode == 4 ? AudioOfflineCache.BatchOutcome.FAILURE : AudioOfflineCache.BatchOutcome.UNAVAILABLE,
+                    result.get());
+        }
+        assertEquals(0, httpRequests.get());
+        responseMode = 0;
+        AtomicReference<AudioOfflineCache.BatchOutcome> saved = new AtomicReference<>();
+        AudioOfflineCache.BatchStart start = AudioOfflineCache.startForLibrary(context, item(25),
+                Session.generation(), (outcome, message) -> saved.set(outcome));
+        assertEquals(AudioOfflineCache.BatchStartStatus.STARTED, start.status);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (saved.get() == null && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle();
+            Thread.sleep(5);
+        }
+        assertEquals(AudioOfflineCache.BatchOutcome.SUCCESS, saved.get());
+        assertEquals(1, httpRequests.get());
+    }
+
+    @Test public void librarySkipsDefinitiveUnsupportedHlsButStopsOnMalformedAndHttp() throws Exception {
+        String[] bodies = {"#EXTM3U\n#EXT-X-ALLOW-CACHE:NO\n",
+                "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,KEYFORMAT=\"com.widevine\"\n",
+                "#EXTM3U\n#EXTINF:5\n", "#EXTM3U\n"};
+        for (int i = 0; i < bodies.length; i++) {
+            final int mode = i;
+            OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain ->
+                    new Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                            .code(mode == 3 ? 503 : 200).message("Synthetic")
+                            .body(ResponseBody.create(bodies[mode].getBytes(StandardCharsets.UTF_8),
+                                    MediaType.parse("application/vnd.apple.mpegurl"))).build()).build();
+            AudioOfflineCache.setTransportForTests(ignored -> new FakeRepository(true, 0), client);
+            AtomicReference<AudioOfflineCache.BatchOutcome> result = new AtomicReference<>();
+            AudioOfflineCache.BatchStart start = AudioOfflineCache.startForLibrary(context, item(30 + i),
+                    Session.generation(), (outcome, message) -> result.set(outcome));
+            assertEquals(AudioOfflineCache.BatchStartStatus.STARTED, start.status);
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+            while (result.get() == null && System.nanoTime() < deadline) {
+                shadowOf(Looper.getMainLooper()).idle();
+                Thread.sleep(5);
+            }
+            assertEquals(mode < 2 ? AudioOfflineCache.BatchOutcome.SKIPPED_UNSUPPORTED
+                    : AudioOfflineCache.BatchOutcome.FAILURE, result.get());
+        }
+    }
+
+    @Test public void directTrackOverSizeLimitIsSkippedInLibraryModeOnly() throws Exception {
+        OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {
+            ResponseBody body = new ResponseBody() {
+                final okio.Buffer bytes = new okio.Buffer().writeUtf8("ID3 synthetic");
+                @Override public MediaType contentType() { return MediaType.parse("audio/mpeg"); }
+                @Override public long contentLength() { return 128L * 1024 * 1024 + 1; }
+                @Override public okio.BufferedSource source() { return bytes; }
+            };
+            return new Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                    .code(200).message("Synthetic").body(body).build();
+        }).build();
+        AudioOfflineCache.setTransportForTests(ignored -> new FakeRepository(true, 0), client);
+        AtomicReference<AudioOfflineCache.BatchOutcome> result = new AtomicReference<>();
+        assertEquals(AudioOfflineCache.BatchStartStatus.STARTED,
+                AudioOfflineCache.startForLibrary(context, item(40), Session.generation(),
+                        (outcome, message) -> result.set(outcome)).status);
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
+        while (result.get() == null && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle();
+            Thread.sleep(5);
+        }
+        assertEquals(AudioOfflineCache.BatchOutcome.SKIPPED_UNSUPPORTED, result.get());
+        AtomicReference<Boolean> legacy = new AtomicReference<>();
+        AudioOfflineCache.download(context, item(41), (success, message) -> legacy.set(success));
+        await(legacy);
+        assertEquals(Boolean.FALSE, legacy.get());
+    }
+
     @Test public void spaceExhaustedDuringWriteDiscardsPartialAndKeepsSavedTrack() throws Exception {
         resolve = true;
         File saved = saveInitialTrack(7);
@@ -217,7 +304,8 @@ public class AudioOfflineCacheBatchTest {
     private static final class FakeRepository implements VkAudioRepository {
         final FakeRequest request = new FakeRequest();
         final boolean resolve;
-        FakeRepository(boolean resolve) { this.resolve = resolve; }
+        final int responseMode;
+        FakeRepository(boolean resolve, int responseMode) { this.resolve = resolve; this.responseMode = responseMode; }
         @Override public Request getMyAudio(int offset, int count, Callback<VkAudioPage> callback) {
             throw new UnsupportedOperationException();
         }
@@ -225,9 +313,11 @@ public class AudioOfflineCacheBatchTest {
             if (resolve) {
                 int id = Integer.parseInt(ids.get(0).split("_")[1]);
                 VkAudioTrack track = new VkAudioTrack(id, 94021, "Synthetic", "Track", 4,
-                        "https://example.invalid/audio.mp3", "", true);
+                        responseMode == 3 ? "" : "https://example.invalid/audio.mp3", "", responseMode != 2);
                 new Handler(Looper.getMainLooper()).post(() -> {
-                    if (!request.isCanceled()) callback.onSuccess(Collections.singletonList(track));
+                    if (request.isCanceled()) return;
+                    if (responseMode == 4) callback.onError(new VkAudioError(VkAudioError.Kind.NETWORK));
+                    else callback.onSuccess(responseMode == 1 ? Collections.emptyList() : Collections.singletonList(track));
                 });
             }
             return request;

@@ -42,7 +42,6 @@ import okhttp3.Response;
 @UnstableApi
 public final class AudioOfflineCache {
     private static final long MAX_TRACK = 128L * 1024 * 1024;
-    private static final long MAX_TOTAL = 512L * 1024 * 1024;
     static final long MIN_FREE_BYTES = 16L * 1024 * 1024;
     interface FreeSpace { long bytes(File directory); }
     private static volatile FreeSpace freeSpace = File::getUsableSpace;
@@ -82,6 +81,8 @@ public final class AudioOfflineCache {
     private AudioOfflineCache() {}
 
     public interface Callback { void onComplete(boolean success, String error); }
+    public enum BatchOutcome { SUCCESS, UNAVAILABLE, SKIPPED_UNSUPPORTED, FAILURE }
+    public interface BatchCallback { void onComplete(BatchOutcome outcome, String message); }
     public enum ClearResult { CLEARED, BUSY, SESSION_CHANGED, FAILED }
     public interface ClearCallback { void onComplete(ClearResult result); }
 
@@ -98,6 +99,17 @@ public final class AudioOfflineCache {
 
     /** Atomically skips complete entries; failures to start never invoke the callback. */
     public static BatchStart startForBatch(Context context, MediaItem item, long expectedGeneration, Callback callback) {
+        return startBatch(context, item, expectedGeneration, callback, null);
+    }
+
+    /** Like startForBatch, but distinguishes an unavailable track from an uncertain failure. */
+    public static BatchStart startForLibrary(Context context, MediaItem item, long expectedGeneration, BatchCallback callback) {
+        if (callback == null) throw new IllegalArgumentException("callback");
+        return startBatch(context, item, expectedGeneration, null, callback);
+    }
+
+    private static BatchStart startBatch(Context context, MediaItem item, long expectedGeneration,
+                                         @Nullable Callback callback, @Nullable BatchCallback batchCallback) {
         android.app.Application app = (android.app.Application) context.getApplicationContext();
         Job next;
         synchronized (Session.class) {
@@ -106,7 +118,7 @@ public final class AudioOfflineCache {
             if (snapshot.generation != expectedGeneration || !VkAudioIds.isVk(item)
                     || account == null || account.isEmpty() || token == null || token.isEmpty())
                 return new BatchStart(BatchStartStatus.INVALID, null);
-            next = new Job(app, item, account, token, snapshot.generation, callback);
+            next = new Job(app, item, account, token, snapshot.generation, callback, batchCallback);
             synchronized (LOCK) {
                 String accountHash = hash(account);
                 if (job != null || transfers != 0 || cleaning || trackLeaseCount(accountHash, item.mediaId) != 0
@@ -160,7 +172,13 @@ public final class AudioOfflineCache {
                         if (!active(next)) { finish(next, false, "Загрузка отменена"); return; }
                         VkAudioTrack selected = null;
                         for (VkAudioTrack track : tracks) if (item.mediaId.equals(track.mediaId())) { selected = track; break; }
-                        if (selected == null || !selected.hasPlayableUrl()) { finish(next, false, "Аудиозапись недоступна"); return; }
+                        if (selected == null || !selected.hasPlayableUrl()) {
+                            synchronized (LOCK) {
+                                if (active(next)) next.unavailable = true;
+                                finish(next, false, "Аудиозапись недоступна");
+                            }
+                            return;
+                        }
                         String url = selected.url;
                         synchronized (LOCK) {
                             if (!active(next) || cleaning) { finish(next, false, "Загрузка отменена"); return; }
@@ -217,11 +235,6 @@ public final class AudioOfflineCache {
                     if (treeBytes(hlsTemp) > MAX_TRACK) throw new AudioOfflineFailure(AudioOfflineFailure.Reason.LIMIT);
                     synchronized (LOCK) {
                         if (!active(task)) throw new Exception();
-                        File target = hlsDirectory(dir, task.item.mediaId);
-                        long existing = treeBytes(target) + (audioFile(dir, task.item.mediaId).isFile() ? audioFile(dir, task.item.mediaId).length() : 0);
-                        if (usedBytes(dir) - existing + treeBytes(hlsTemp) > MAX_TOTAL) {
-                            finish(task, false, "Офлайн-хранилище заполнено (512 МБ)"); return;
-                        }
                         File metaTemp = writeMetadataSafely(dir, task.item);
                         try { publishSafely(dir, task.item.mediaId, hlsTemp, metaTemp, true); }
                         finally { metaTemp.delete(); }
@@ -230,7 +243,7 @@ public final class AudioOfflineCache {
                     return;
                 }
                 long declared = response.body().contentLength();
-                if (declared > MAX_TRACK) { finish(task, false, "Файл превышает 128 МБ"); return; }
+                if (declared > MAX_TRACK) { finishUnsupported(task, "Файл превышает 128 МБ"); return; }
                 ensureSpace(dir, Math.max(0, declared));
                 long total = 0;
                 try (InputStream in = response.body().byteStream(); FileOutputStream out = openOutput(temp)) {
@@ -247,7 +260,7 @@ public final class AudioOfflineCache {
                     while ((n = readNetwork(in, buffer, 0, buffer.length)) != -1) {
                         if (!active(task)) throw new Exception();
                         total += n;
-                        if (total > MAX_TRACK) { finish(task, false, "Файл превышает 128 МБ"); return; }
+                        if (total > MAX_TRACK) { finishUnsupported(task, "Файл превышает 128 МБ"); return; }
                         ensureSpace(dir, n);
                         writeStorage(out, buffer, n);
                     }
@@ -256,11 +269,6 @@ public final class AudioOfflineCache {
                 if (total == 0 || (declared >= 0 && declared != total)) throw new AudioOfflineFailure(AudioOfflineFailure.Reason.RESPONSE);
                 synchronized (LOCK) {
                     if (!active(task)) throw new Exception();
-                    File audio = audioFile(dir, task.item.mediaId);
-                    long existing = (audio.isFile() ? audio.length() : 0) + treeBytes(hlsDirectory(dir, task.item.mediaId));
-                    if (usedBytes(dir) - existing + total > MAX_TOTAL) {
-                        finish(task, false, "Офлайн-хранилище заполнено (512 МБ)"); return;
-                    }
                     File metaTemp = writeMetadataSafely(dir, task.item);
                     try { publishSafely(dir, task.item.mediaId, temp, metaTemp, false); }
                     finally { metaTemp.delete(); }
@@ -268,7 +276,12 @@ public final class AudioOfflineCache {
                 finish(task, true, "Сохранено для прослушивания офлайн");
             }
         } catch (AudioOfflineFailure failure) {
-            finish(task, false, failure.describe(task.app));
+            if (failure.reason == AudioOfflineFailure.Reason.HLS_UNSUPPORTED
+                    || failure.reason == AudioOfflineFailure.Reason.HLS_PROTECTED) {
+                finishUnsupported(task, failure.describe(task.app));
+            } else {
+                finish(task, false, failure.describe(task.app));
+            }
         } catch (IOException ignored) {
             finish(task, false, task.app.getString(com.vktea.R.string.audio_offline_io_error));
         } catch (Exception ignored) {
@@ -722,9 +735,21 @@ public final class AudioOfflineCache {
         }
     }
 
+    private static void finishUnsupported(Job task, String message) {
+        synchronized (LOCK) {
+            // Cancellation or a previous result must keep its original outcome.
+            if (job == task && !task.cancelled && !task.completionPending) task.unsupported = true;
+            finish(task, false, message);
+        }
+    }
+
     private static void deliver(Job task, boolean success, String message) {
+        BatchOutcome outcome = success ? BatchOutcome.SUCCESS : task.unavailable ? BatchOutcome.UNAVAILABLE
+                : task.unsupported ? BatchOutcome.SKIPPED_UNSUPPORTED : BatchOutcome.FAILURE;
         MAIN.post(() -> {
-            if (task.generation == Session.generation()) task.callback.onComplete(success, message);
+            if (task.generation != Session.generation()) return;
+            if (task.batchCallback != null) task.batchCallback.onComplete(outcome, message);
+            else if (task.callback != null) task.callback.onComplete(success, message);
         });
     }
     @Nullable private static String authorizedAccount(Context c) {
@@ -746,11 +771,6 @@ public final class AudioOfflineCache {
         if (files != null) for (File child : files) size += treeBytes(child);
         return size;
     }
-    private static long usedBytes(File dir) {
-        long size = 0; File[] files = dir.listFiles((d, n) -> n.endsWith(".audio") || n.endsWith(".hls"));
-        if (files != null) for (File f : files) size += treeBytes(f);
-        return size;
-    }
     static boolean supportedAudio(byte[] b, int n) {
         if (n < 4) return false;
         // Recognise common audio containers, not HTML, JSON, or HLS manifests,
@@ -770,10 +790,19 @@ public final class AudioOfflineCache {
         } catch (Exception impossible) { throw new IllegalStateException(impossible); }
     }
     private static final class Job {
-        final android.app.Application app; final MediaItem item; final String account, token; final long generation; final Callback callback;
+        final android.app.Application app; final MediaItem item; final String account, token; final long generation;
+        @Nullable final Callback callback; @Nullable final BatchCallback batchCallback;
+        boolean unavailable, unsupported;
         boolean cancelled; @Nullable VkAudioRepository repository; @Nullable VkAudioRepository.Request request; @Nullable Call call;
         boolean workerActive, completionPending, completionSuccess;
         String completionMessage = "";
-        Job(android.app.Application app, MediaItem item, String account, String token, long generation, Callback callback) { this.app = app; this.item = item; this.account = account; this.token = token; this.generation = generation; this.callback = callback; }
+        Job(android.app.Application app, MediaItem item, String account, String token, long generation, Callback callback) {
+            this(app, item, account, token, generation, callback, null);
+        }
+        Job(android.app.Application app, MediaItem item, String account, String token, long generation,
+            @Nullable Callback callback, @Nullable BatchCallback batchCallback) {
+            this.app = app; this.item = item; this.account = account; this.token = token;
+            this.generation = generation; this.callback = callback; this.batchCallback = batchCallback;
+        }
     }
 }

@@ -20,7 +20,6 @@ import java.util.concurrent.Executors;
 
 /** Read-only, approximate storage information. No cache or playback lock is held during I/O. */
 final class AudioCacheStorageStats {
-    static final long LIMIT = 512L * 1024 * 1024;
     private static final ExecutorService WORKER = Executors.newSingleThreadExecutor(r -> {
         Thread thread = new Thread(r, "vk-tea-audio-storage-stats");
         thread.setDaemon(true);
