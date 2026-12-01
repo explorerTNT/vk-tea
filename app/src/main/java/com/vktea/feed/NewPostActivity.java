@@ -23,7 +23,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /** Создание записи на стену. Схема экрана повторяет Coffee update_status.xml. */
-public class NewPostActivity extends AppCompatActivity {
+public class NewPostActivity extends com.vktea.ui.TeaActivity {
 
     /** Открыть экран сразу с выбором фото (кнопка «Фото» на профиле). */
     public static final String EXTRA_PICK_PHOTO = "pick_photo";

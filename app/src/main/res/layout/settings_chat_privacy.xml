@@ -8,7 +8,7 @@
         android:paddingEnd="16dp"
         android:paddingBottom="4dp"
         android:text="@string/settings_chat_privacy"
-        android:textColor="@color/post_time"
+        android:textColor="?attr/teaPostTime"
         android:textSize="13sp" />
 
     <androidx.appcompat.widget.SwitchCompat
@@ -19,7 +19,7 @@
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
         android:text="@string/settings_hide_read_receipts"
-        android:textColor="@color/almost_black"
+        android:textColor="?attr/teaAlmostBlack"
         android:textSize="15sp" />
 
     <TextView
@@ -29,7 +29,7 @@
         android:paddingEnd="16dp"
         android:paddingBottom="8dp"
         android:text="@string/settings_hide_read_receipts_details"
-        android:textColor="@color/post_time"
+        android:textColor="?attr/teaPostTime"
         android:textSize="13sp" />
 
     <TextView
@@ -40,7 +40,7 @@
         android:paddingEnd="16dp"
         android:paddingBottom="8dp"
         android:text="@string/settings_chat_individual_hint"
-        android:textColor="@color/almost_black"
+        android:textColor="?attr/teaAlmostBlack"
         android:textSize="13sp" />
 
     <TextView
@@ -50,6 +50,6 @@
         android:paddingEnd="16dp"
         android:paddingBottom="8dp"
         android:text="@string/settings_typing_notice"
-        android:textColor="@color/post_time"
+        android:textColor="?attr/teaPostTime"
         android:textSize="13sp" />
 </merge>

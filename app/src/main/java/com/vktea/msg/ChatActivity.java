@@ -47,7 +47,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.Objects;
 
-public class ChatActivity extends AppCompatActivity {
+public class ChatActivity extends com.vktea.ui.TeaActivity {
     public static final String EXTRA_PEER_ID = "peer_id";
     public static final String EXTRA_TITLE = "title";
     public static final String EXTRA_PHOTO = "photo";

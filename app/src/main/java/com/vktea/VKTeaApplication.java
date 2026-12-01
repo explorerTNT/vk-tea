@@ -6,6 +6,7 @@ public class VKTeaApplication extends Application {
     @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
     @Override public void onCreate() {
         super.onCreate();
+        com.vktea.ui.AppearanceSettings.apply(this);
         com.vktea.audio.AudioOfflineCache.resumeRetired(this);
     }
 }

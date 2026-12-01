@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <androidx.swiperefreshlayout.widget.SwipeRefreshLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/feed_refresh"
     android:layout_width="match_parent"
@@ -13,7 +13,7 @@
             android:id="@+id/feed_new_posts"
             android:layout_width="match_parent"
             android:layout_height="40dp"
-            android:background="@color/vk_blue"
+            android:background="?attr/teaBrandBar"
             android:gravity="center"
             android:textColor="@color/text_on_color"
             android:textSize="14sp"
@@ -24,7 +24,7 @@
             android:id="@+id/stories_row"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:background="@color/bg_card"
+            android:background="?attr/teaSurface"
             android:clipToPadding="false"
             android:paddingStart="8dp"
             android:paddingEnd="8dp"
@@ -36,7 +36,7 @@
             android:id="@+id/feed_list"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:background="@color/bg_window"
+            android:background="?attr/teaPageBackground"
             android:clipToPadding="false" />
     </LinearLayout>
 

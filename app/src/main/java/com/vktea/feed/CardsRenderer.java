@@ -80,15 +80,22 @@ public class CardsRenderer {
         lp.setMargins(m, m, m, 0);
         box.setLayoutParams(lp);
         box.setPadding(m, m, m, m);
-        box.setBackgroundColor(0xFFF0F2F5);
+        box.setBackgroundColor(com.vktea.ui.TeaColors.get(ctx, R.color.surface));
         return box;
+    }
+
+    /** Keep optional secondary and accent colors readable for user-authored palettes. */
+    private static int readableOnCard(Context context, int color) {
+        int background = com.vktea.ui.TeaColors.get(context, R.color.surface);
+        if (androidx.core.graphics.ColorUtils.calculateContrast(color, background) >= 4.5) return color;
+        return com.vktea.ui.TeaColors.get(context, R.color.almost_black);
     }
 
     private static void renderPoll(LinearLayout container, Post post, Post.Card card, Context ctx) {
         LinearLayout box = cardBg(ctx);
         TextView question = new TextView(ctx);
         question.setText(card.title);
-        question.setTextColor(0xFF2E3033);
+        question.setTextColor(com.vktea.ui.TeaColors.get(ctx, R.color.almost_black));
         question.setTextSize(16);
         question.setTypeface(null, android.graphics.Typeface.BOLD);
         box.addView(question);
@@ -107,7 +114,7 @@ public class CardsRenderer {
                         ? ctx.getString(R.string.card_poll_option_rate, option.text, Math.round(option.rate * 100))
                         : ctx.getString(R.string.card_poll_option, option.text));
                 label.setTextSize(15);
-                label.setTextColor(option.id == card.pollAnswerId ? 0xFF4774A8 : 0xFF2E3033);
+                label.setTextColor(readableOnCard(ctx, com.vktea.ui.TeaColors.get(ctx, option.id == card.pollAnswerId ? R.color.post_name : R.color.almost_black)));
                 row.addView(label);
 
                 ProgressBar bar = new ProgressBar(ctx, null, android.R.attr.progressBarStyleHorizontal);
@@ -121,7 +128,7 @@ public class CardsRenderer {
                 TextView optionView = new TextView(ctx);
                 optionView.setText(option.text);
                 optionView.setTextSize(15);
-                optionView.setTextColor(0xFF2E3033);
+                optionView.setTextColor(com.vktea.ui.TeaColors.get(ctx, R.color.almost_black));
                 optionView.setPadding(0, dp(ctx, 8), 0, dp(ctx, 8));
                 optionView.setBackground(androidx.appcompat.content.res.AppCompatResources.getDrawable(ctx, android.R.drawable.list_selector_background));
                 optionView.setOnClickListener(v -> vote(post, card, option.id, container));
@@ -135,7 +142,7 @@ public class CardsRenderer {
                         ctx.getString(R.string.poll_voted_suffix), ctx.getString(R.string.poll_anonymous))
                 : ctx.getString(R.string.card_poll_votes, card.pollTotal, ctx.getString(R.string.poll_voted_suffix)));
         meta.setTextSize(13);
-        meta.setTextColor(0xFF909499);
+        meta.setTextColor(readableOnCard(ctx, com.vktea.ui.TeaColors.get(ctx, R.color.post_time)));
         LinearLayout.LayoutParams metaLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         metaLp.topMargin = dp(ctx, 8);
@@ -179,7 +186,7 @@ public class CardsRenderer {
 
         ImageView play = new ImageView(ctx);
         play.setImageResource(R.drawable.exo_controls_play);
-        play.setColorFilter(0xFF4774A8);
+        play.setColorFilter(readableOnCard(ctx, com.vktea.ui.TeaColors.get(ctx, R.color.post_name)));
         LinearLayout.LayoutParams playLp = new LinearLayout.LayoutParams(dp(ctx, 40), dp(ctx, 40));
         play.setLayoutParams(playLp);
         row.addView(play);
@@ -192,7 +199,7 @@ public class CardsRenderer {
 
         TextView title = new TextView(ctx);
         title.setText(card.title);
-        title.setTextColor(0xFF4774A8);
+        title.setTextColor(readableOnCard(ctx, com.vktea.ui.TeaColors.get(ctx, R.color.post_name)));
         title.setTextSize(15);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         texts.addView(title);
@@ -200,7 +207,7 @@ public class CardsRenderer {
         TextView sub = new TextView(ctx);
         sub.setText(card.duration > 0 ? ctx.getString(R.string.card_audio_subtitle_duration,
                 card.subtitle, card.duration / 60, card.duration % 60) : card.subtitle);
-        sub.setTextColor(0xFF909499);
+        sub.setTextColor(readableOnCard(ctx, com.vktea.ui.TeaColors.get(ctx, R.color.post_time)));
         sub.setTextSize(14);
         texts.addView(sub);
         row.addView(texts);
@@ -231,7 +238,7 @@ public class CardsRenderer {
         }
         TextView title = new TextView(ctx);
         title.setText(card.title);
-        title.setTextColor(linkColor);
+        title.setTextColor(readableOnCard(ctx, linkColor));
         title.setTextSize(15);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(
@@ -242,7 +249,7 @@ public class CardsRenderer {
         if (!card.subtitle.isEmpty()) {
             TextView sub = new TextView(ctx);
             sub.setText(card.subtitle);
-            sub.setTextColor(0xFF909499);
+            sub.setTextColor(readableOnCard(ctx, com.vktea.ui.TeaColors.get(ctx, R.color.post_time)));
             sub.setTextSize(13);
             box.addView(sub);
         }
@@ -259,7 +266,7 @@ public class CardsRenderer {
         TextView t = new TextView(ctx);
         t.setText(sub.isEmpty() ? ctx.getString(R.string.card_attachment_title, ctx.getString(iconTitle), title)
                 : ctx.getString(R.string.card_attachment_title_subtitle, ctx.getString(iconTitle), title, sub));
-        t.setTextColor(0xFF2E3033);
+        t.setTextColor(com.vktea.ui.TeaColors.get(ctx, R.color.almost_black));
         t.setTextSize(15);
         row.addView(t);
         if (!card.linkUrl.isEmpty()) {
@@ -287,7 +294,7 @@ public class CardsRenderer {
         LinearLayout box = cardBg(ctx);
         TextView title = new TextView(ctx);
         title.setText(ctx.getString(R.string.card_album_title, card.title));
-        title.setTextColor(0xFF4774A8);
+        title.setTextColor(readableOnCard(ctx, com.vktea.ui.TeaColors.get(ctx, R.color.post_name)));
         title.setTextSize(15);
         title.setTypeface(null, android.graphics.Typeface.BOLD);
         box.addView(title);

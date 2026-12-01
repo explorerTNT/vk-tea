@@ -45,7 +45,7 @@ import java.util.Objects;
 import java.util.UUID;
 
 /** The external Android share entry point; nothing is uploaded before confirmation. */
-public class ExternalShareActivity extends AppCompatActivity {
+public class ExternalShareActivity extends com.vktea.ui.TeaActivity {
     private BottomSheetDialog sheet;
     private Model model;
     private TextView status, destination;

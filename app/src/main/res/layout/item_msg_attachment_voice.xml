@@ -40,7 +40,7 @@
             android:id="@+id/chat_attachment_subtitle"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textColor="@color/post_time"
+            android:textColor="?attr/teaPostTime"
             android:textSize="12sp" />
     </LinearLayout>
 </LinearLayout>

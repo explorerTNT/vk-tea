@@ -4,7 +4,7 @@
     android:id="@+id/chat_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/vk_blue"
+    android:background="?attr/teaBrandBar"
     android:orientation="vertical">
 
     <com.google.android.material.appbar.MaterialToolbar
@@ -76,7 +76,7 @@
         android:id="@+id/chat_pinned_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/bg_card"
+        android:background="?attr/teaSurface"
         android:gravity="center_vertical"
         android:minHeight="48dp"
         android:orientation="horizontal"
@@ -92,7 +92,7 @@
             android:layout_marginEnd="10dp"
             android:contentDescription="@null"
             android:src="@drawable/ic_pin"
-            app:tint="@color/vk_blue" />
+            app:tint="?attr/teaVkBlue" />
 
         <TextView
             android:id="@+id/chat_pinned_text"
@@ -109,7 +109,7 @@
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
-        android:background="@color/chat_bg">
+        android:background="?attr/teaChatBackground">
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/chat_list"
@@ -125,7 +125,7 @@
             android:layout_height="32dp"
             android:layout_gravity="center"
             android:contentDescription="@string/chat_loading"
-            android:indeterminateTint="@color/vk_blue" />
+            android:indeterminateTint="?attr/teaVkBlue" />
 
         <LinearLayout
             android:id="@+id/chat_state"
@@ -157,7 +157,7 @@
         android:id="@+id/chat_context_bar"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/bg_card"
+        android:background="?attr/teaSurface"
         android:gravity="center_vertical"
         android:minHeight="40dp"
         android:orientation="horizontal"
@@ -170,7 +170,7 @@
             android:layout_marginStart="16dp"
             android:contentDescription="@null"
             android:src="@drawable/ic_ab_forward"
-            app:tint="@color/vk_blue" />
+            app:tint="?attr/teaVkBlue" />
 
         <TextView
             android:id="@+id/chat_context_text"
@@ -200,7 +200,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:minHeight="48dp"
-        android:background="@color/bg_card"
+        android:background="?attr/teaSurface"
         android:gravity="bottom"
         android:orientation="horizontal">
 
@@ -212,7 +212,7 @@
             android:contentDescription="@string/chat_attach_file"
             android:padding="12dp"
             android:src="@drawable/ic_chat_attach"
-            app:tint="@color/vk_blue" />
+            app:tint="?attr/teaVkBlue" />
 
         <androidx.appcompat.widget.AppCompatImageButton
             android:id="@+id/chat_voice"
@@ -222,7 +222,7 @@
             android:contentDescription="@string/chat_voice_record"
             android:padding="12dp"
             android:src="@drawable/ic_chat_mic"
-            app:tint="@color/vk_blue" />
+            app:tint="?attr/teaVkBlue" />
 
         <EditText
             android:id="@+id/chat_input"
@@ -253,6 +253,6 @@
             android:padding="12dp"
             android:scaleType="centerInside"
             android:src="@drawable/ic_menu_send"
-            app:tint="@color/vk_blue" />
+            app:tint="?attr/teaVkBlue" />
     </LinearLayout>
 </LinearLayout>

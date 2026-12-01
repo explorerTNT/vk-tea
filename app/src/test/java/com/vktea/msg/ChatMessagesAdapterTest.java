@@ -45,6 +45,66 @@ public class ChatMessagesAdapterTest {
         @Override public void onAuthorClicked(long fromId) { authorClicks.add(fromId); }
     }, images);
 
+    @Test public void amoledMessageTextRemainsReadableForBothDirectionsAndSelection() {
+        ContextThemeWrapper context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VKTea);
+        context.getTheme().applyStyle(R.style.TeaPaletteNight, true);
+        context.getTheme().applyStyle(R.style.TeaPaletteAMOLED, true);
+        for (boolean outgoing : new boolean[]{false, true}) {
+            adapter.replaceAll(Collections.singletonList(message(outgoing, 12, "Synthetic")));
+            ChatMessagesAdapter.Holder holder = adapter.onCreateViewHolder(new FrameLayout(context), outgoing ? 1 : 0);
+            adapter.setSelectedIds(null);
+            adapter.onBindViewHolder(holder, 0);
+            assertEquals(0xffe4e8ec, holder.text.getCurrentTextColor());
+            adapter.setSelectedIds(Collections.singleton(12L));
+            adapter.onBindViewHolder(holder, 0);
+            assertEquals(0xffe4e8ec, holder.text.getCurrentTextColor());
+        }
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void selectedIndicatorSurvivesUnchangedOrUnreadableHighlightAndIsClearedWhenRecycled() {
+        int dark = 0xff767676, white = 0xffffffff;
+        assertEquals(dark, ChatMessagesAdapter.selectionBackground(dark, white, dark));
+        assertEquals(dark, ChatMessagesAdapter.selectionBackground(dark, white, white));
+        ContextThemeWrapper context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VKTea);
+        context.getTheme().applyStyle(R.style.TeaPaletteNight, true);
+        context.getTheme().applyStyle(R.style.TeaPaletteAMOLED, true);
+        adapter.replaceAll(Collections.singletonList(message(false, 12, "Synthetic")));
+        ChatMessagesAdapter.Holder holder = adapter.onCreateViewHolder(new FrameLayout(context), 0);
+        adapter.setSelectedIds(Collections.singleton(12L));
+        adapter.onBindViewHolder(holder, 0);
+        assertTrue(holder.row.isSelected());
+        assertTrue(holder.row.getBackground() instanceof android.graphics.drawable.GradientDrawable);
+        android.graphics.Bitmap rendered = android.graphics.Bitmap.createBitmap(80, 40, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.drawable.Drawable outline = holder.row.getBackground();
+        outline.setBounds(0, 0, rendered.getWidth(), rendered.getHeight());
+        outline.draw(new android.graphics.Canvas(rendered));
+        int borderPixel = rendered.getPixel(40, 0);
+        assertTrue("Outline must be visible against the black page", android.graphics.Color.alpha(borderPixel) > 0);
+        assertEquals(white & 0x00ffffff, borderPixel & 0x00ffffff);
+        assertEquals(0, android.graphics.Color.alpha(rendered.getPixel(40, 20)));
+        adapter.setSelectedIds(null);
+        adapter.onBindViewHolder(holder, 0);
+        assertFalse(holder.row.isSelected());
+        assertNull(holder.row.getBackground());
+    }
+
+    @Test public void linksUseReadableFallbackWhenAccentMatchesBubble() {
+        assertEquals(0xffffffff, ChatMessagesAdapter.readableLinkColor(0xff242728, 0xff242728, 0xffffffff));
+        assertEquals(0xff91b9df, ChatMessagesAdapter.readableLinkColor(0xff91b9df, 0xff242728, 0xffffffff));
+        ContextThemeWrapper context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VKTea);
+        context.getTheme().applyStyle(R.style.TeaPaletteNight, true);
+        context.getTheme().applyStyle(R.style.TeaPaletteAMOLED, true);
+        adapter.replaceAll(Collections.singletonList(message(false, 12, "https://example.invalid")));
+        ChatMessagesAdapter.Holder holder = adapter.onCreateViewHolder(new FrameLayout(context), 0);
+        adapter.onBindViewHolder(holder, 0);
+        android.text.Spanned body = (android.text.Spanned) holder.text.getText();
+        android.text.style.ForegroundColorSpan[] links = body.getSpans(0, body.length(), android.text.style.ForegroundColorSpan.class);
+        assertEquals(1, links.length);
+        int background = holder.bubble.getBackgroundTintList().getDefaultColor();
+        assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(links[0].getForegroundColor(), background) >= 4.5);
+    }
+
     @Test public void appendingHistoryKeepsExistingRowsInsteadOfRemovingThem() {
         List<ChatMessage> history = new ArrayList<>();
         for (int i = 1; i <= 40; i++) history.add(message(false, i, "Сообщение " + i));

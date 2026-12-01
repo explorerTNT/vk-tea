@@ -34,7 +34,7 @@ public final class MenuOrderDialog {
         int padding = Math.round(16 * context.getResources().getDisplayMetrics().density);
         hint.setPadding(padding, padding, padding, padding / 2);
         hint.setText(R.string.menu_order_hint);
-        hint.setTextColor(androidx.core.content.ContextCompat.getColor(context, R.color.almost_black));
+        hint.setTextColor(com.vktea.ui.TeaColors.get(context, R.color.almost_black));
         root.addView(hint);
         RecyclerView list = new RecyclerView(context);
         list.setLayoutManager(new LinearLayoutManager(context));

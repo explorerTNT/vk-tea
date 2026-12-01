@@ -48,6 +48,21 @@ public class LeftMenuExpandedSectionsTest {
         adapter.onBindViewHolder(holder, position);
         return holder;
     }
+    @Test public void amoledRowsKeepTheirPaletteOnPreAndroid11() {
+        ContextThemeWrapper context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VKTea);
+        context.getTheme().applyStyle(R.style.TeaPaletteNight, true);
+        context.getTheme().applyStyle(R.style.TeaPaletteAMOLED, true);
+        LeftMenuAdapter adapter = new LeftMenuAdapter(entries(), null, R.id.menu_friends);
+        RecyclerView.ViewHolder selected = adapter.onCreateViewHolder(new FrameLayout(context), adapter.getItemViewType(2));
+        adapter.onBindViewHolder(selected, 2);
+        assertEquals(0xff30383f, ((android.graphics.drawable.ColorDrawable) selected.itemView.getBackground()).getColor());
+        assertEquals(0xff91b9df, ((TextView) selected.itemView.findViewById(R.id.menu_title)).getCurrentTextColor());
+        RecyclerView.ViewHolder normal = adapter.onCreateViewHolder(new FrameLayout(context), adapter.getItemViewType(3));
+        adapter.onBindViewHolder(normal, 3);
+        assertEquals(0xff000000, ((android.graphics.drawable.ColorDrawable) normal.itemView.getBackground()).getColor());
+        assertEquals(0xffe4e8ec, ((TextView) normal.itemView.findViewById(R.id.menu_title)).getCurrentTextColor());
+    }
+
     @Test public void expandedFriendsAreBoundedAndActionsStayIndependent() {
         List<MenuEntry> entries = entries();
         final int[] toggled = {0}, refreshed = {0};

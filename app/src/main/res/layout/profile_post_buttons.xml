@@ -5,7 +5,7 @@
     android:id="@+id/profile_post_buttons"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="@color/bg_card"
+    android:background="?attr/teaSurface"
     android:orientation="horizontal">
 
     <FrameLayout
