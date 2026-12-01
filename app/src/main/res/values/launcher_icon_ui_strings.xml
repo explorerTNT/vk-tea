@@ -1,0 +1,16 @@
+<resources>
+    <string name="launcher_icon_settings_title">Иконка приложения</string>
+    <string name="launcher_icon_settings_summary">Иконка приложения: %1$s</string>
+    <string name="launcher_icon_default">Классическая</string>
+    <string name="launcher_icon_tea">Чайная</string>
+    <string name="launcher_icon_night">Ночная</string>
+    <string name="launcher_icon_mint">Мятная</string>
+    <string name="launcher_icon_apply">Применить</string>
+    <string name="launcher_icon_error">Не удалось сменить иконку. Попробуйте ещё раз.</string>
+    <string name="launcher_icon_launcher_delay">На рабочем столе новая иконка может появиться не сразу.</string>
+    <item type="id" name="launcher_icon_options" />
+    <item type="id" name="launcher_icon_option_default" />
+    <item type="id" name="launcher_icon_option_tea" />
+    <item type="id" name="launcher_icon_option_night" />
+    <item type="id" name="launcher_icon_option_mint" />
+</resources>
