@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="stickers_title">Стикеры</string>
+    <string name="stickers_choose">Выберите стикер для отправки</string>
+    <string name="stickers_loading">Загрузка стикеров…</string>
+    <string name="stickers_sending">Отправка стикера…</string>
+    <string name="stickers_sent">Стикер отправлен</string>
+    <string name="stickers_empty">Доступных стикеров нет</string>
+    <string name="stickers_retry">Повторить загрузку</string>
+    <string name="stickers_pack_fallback">Набор %1$d</string>
+    <string name="stickers_item_description">Стикер %1$d</string>
+    <string name="stickers_error_auth">Сессия изменилась или недоступна. Откройте чат заново.</string>
+    <string name="stickers_error_auth_uncertain">Сессия изменилась во время отправки. Проверьте чат перед повтором и откройте его заново.</string>
+    <string name="stickers_error_access">Стикеры недоступны для этого аккаунта или токена.</string>
+    <string name="stickers_error_rate">Слишком много запросов. Попробуйте позже.</string>
+    <string name="stickers_error_unconfirmed">Отправка не подтверждена. Проверьте чат перед повтором.</string>
+    <string name="stickers_error_network">Не удалось загрузить стикеры. Проверьте соединение.</string>
+    <string name="stickers_error_unavailable">Не удалось загрузить стикеры.</string>
+</resources>

@@ -215,6 +215,16 @@
             app:tint="@color/vk_blue" />
 
         <androidx.appcompat.widget.AppCompatImageButton
+            android:id="@+id/chat_stickers"
+            android:layout_width="48dp"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:contentDescription="@string/chat_sticker_button"
+            android:padding="12dp"
+            android:src="@drawable/ic_chat_sticker"
+            app:tint="@color/vk_blue" />
+
+        <androidx.appcompat.widget.AppCompatImageButton
             android:id="@+id/chat_voice"
             android:layout_width="48dp"
             android:layout_height="48dp"

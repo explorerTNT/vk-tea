@@ -1,0 +1,35 @@
+package com.vktea.msg;
+
+import android.content.Context;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+
+/** Async, session-bound sticker operations. Callbacks arrive on the main thread. */
+interface StickerRepository extends AutoCloseable {
+    interface Callback<T> { void success(T value); void error(StickerError error); }
+    interface Request { void cancel(); }
+    Request load(Callback<List<StickerPack>> callback);
+    Request send(long peerId, long stickerId, int randomId, Callback<Long> callback);
+    @Override void close();
+    static StickerRepository create(Context context) { return new VkStickerRepository(context.getApplicationContext()); }
+}
+
+enum StickerError { AUTH, ACCESS, NETWORK, RATE_LIMITED, UNAVAILABLE, INVALID, UNCONFIRMED, METHOD_UNAVAILABLE }
+
+final class StickerItem {
+    final long id;
+    final String imageUrl;
+    StickerItem(long id, String imageUrl) { this.id = id; this.imageUrl = imageUrl; }
+}
+
+final class StickerPack {
+    final long id;
+    final String title;
+    final List<StickerItem> stickers;
+    StickerPack(long id, String title, List<StickerItem> stickers) {
+        this.id = id;
+        this.title = title == null ? "" : title;
+        this.stickers = Collections.unmodifiableList(new ArrayList<>(stickers));
+    }
+}
