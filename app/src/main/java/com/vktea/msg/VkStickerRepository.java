@@ -1,0 +1,268 @@
+package com.vktea.msg;
+
+import android.content.Context;
+import android.os.Handler;
+import android.os.Looper;
+import com.vktea.api.VKApi;
+import com.vktea.auth.Session;
+import org.json.JSONArray;
+import org.json.JSONObject;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.TimeUnit;
+import okhttp3.Call;
+import okhttp3.FormBody;
+import okhttp3.HttpUrl;
+import okhttp3.OkHttpClient;
+import okhttp3.Protocol;
+import okhttp3.Response;
+
+/** VK-only, bounded nonlogging transport. A confirmed selection is never retried. */
+final class VkStickerRepository implements StickerRepository {
+    interface Sessions { Credentials get(); }
+    static final class Credentials {
+        final String token, secret, user;
+        final long generation;
+        Credentials(String token, String secret, String user, long generation) {
+            this.token = clean(token); this.secret = clean(secret); this.user = clean(user); this.generation = generation;
+        }
+        boolean matches(Credentials other) {
+            return other != null && generation == other.generation && token.equals(other.token)
+                    && secret.equals(other.secret) && user.equals(other.user);
+        }
+        private static String clean(String value) { return value == null ? "" : value; }
+    }
+    private final OkHttpClient client;
+    private final HttpUrl endpoint;
+    private final Sessions sessions;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Set<Operation<?>> operations = ConcurrentHashMap.newKeySet();
+    private Set<Long> allowed = Collections.emptySet();
+    private Credentials loadedSession;
+    private volatile boolean closed;
+
+    VkStickerRepository(Context context) {
+        this(new OkHttpClient(), HttpUrl.get("https://api.vk.com/"), () -> {
+            Session.Snapshot s = Session.snapshot(context);
+            return new Credentials(s.token, s.secret, s.userId, s.generation);
+        });
+    }
+    VkStickerRepository(OkHttpClient original, HttpUrl endpoint, Sessions sessions) {
+        this.endpoint = endpoint; this.sessions = sessions;
+        client = original.newBuilder().protocols(Collections.singletonList(Protocol.HTTP_1_1))
+                .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false)
+                .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).callTimeout(30, TimeUnit.SECONDS)
+                .addNetworkInterceptor(chain -> {
+                    Response response = chain.proceed(chain.request());
+                    return response.code() == 503 ? response.newBuilder().header("Retry-After", "2147483647").build() : response;
+                }).build();
+    }
+
+    @Override public Request load(Callback<List<StickerPack>> callback) {
+        CatalogRequest request = new CatalogRequest(callback, sessions.get());
+        LinkedHashMap<String, String> args = new LinkedHashMap<>();
+        args.put("type", "stickers"); args.put("merchant", "google");
+        args.put("filters", "purchased,active,promoted,free,new"); args.put("func_v", "2");
+        args.put("force_inapp", "0"); args.put("no_inapp", "1");
+        request.active = execute("execute.getStickerProducts", args, false, request, VkStickerRepository::parse, true, request.session);
+        return request;
+    }
+
+    private final class CatalogRequest implements Request, Callback<List<StickerPack>> {
+        final Callback<List<StickerPack>> callback; final Credentials session;
+        Request active; boolean canceled, fallbackUsed;
+        CatalogRequest(Callback<List<StickerPack>> callback, Credentials session) { this.callback = callback; this.session = session; }
+        @Override public void cancel() { canceled = true; if (active != null) active.cancel(); }
+        @Override public void success(List<StickerPack> value) { if (!canceled && !closed) callback.success(value); }
+        @Override public void error(StickerError error) {
+            if (canceled || closed) return;
+            if (error != StickerError.METHOD_UNAVAILABLE || fallbackUsed) {
+                callback.error(error == StickerError.METHOD_UNAVAILABLE ? StickerError.UNAVAILABLE : error); return;
+            }
+            fallbackUsed = true;
+            LinkedHashMap<String, String> args = new LinkedHashMap<>();
+            args.put("type", "stickers"); args.put("merchant", "google");
+            args.put("filters", "purchased"); args.put("extended", "1");
+            active = execute("store.getProducts", args, false, this, VkStickerRepository::parseProducts, true, session);
+        }
+    }
+
+    @Override public Request send(long peerId, long stickerId, int randomId, Callback<Long> callback) {
+        Credentials session = sessions.get();
+        if (peerId == 0 || peerId == Long.MIN_VALUE || peerId == 2_000_000_000L || stickerId <= 0 || randomId == 0)
+            return invalid(callback, StickerError.INVALID);
+        if (loadedSession == null || !loadedSession.matches(session) || !allowed.contains(stickerId))
+            return invalid(callback, StickerError.ACCESS);
+        LinkedHashMap<String, String> args = new LinkedHashMap<>();
+        if (peerId > 2_000_000_000L) args.put("chat_id", Long.toString(peerId - 2_000_000_000L));
+        else args.put("peer_id", Long.toString(peerId));
+        args.put("sticker_id", Long.toString(stickerId));
+        args.put("random_id", Integer.toString(randomId));
+        return execute("messages.send", args, true, callback, root -> {
+            Object value = root.opt("response");
+            if (!(value instanceof Number) || ((Number) value).longValue() <= 0) throw new IllegalArgumentException();
+            return ((Number) value).longValue();
+        }, false, session);
+    }
+
+    interface Parser<T> { T parse(JSONObject root) throws Exception; }
+    private <T> Request invalid(Callback<T> callback, StickerError error) {
+        Operation<T> operation = new Operation<>(callback, sessions.get(), false); operations.add(operation);
+        operation.deliver(null, error); return operation;
+    }
+    private <T> Request execute(String method, LinkedHashMap<String, String> args, boolean post,
+                                Callback<T> callback, Parser<T> parser, boolean installing, Credentials required) {
+        Credentials snapshot = sessions.get();
+        Operation<T> operation = new Operation<>(callback, snapshot, installing); operations.add(operation);
+        if (closed) { operation.cancel(); return operation; }
+        if (snapshot == null || snapshot.token.isEmpty() || snapshot.user.isEmpty()) { operation.deliver(null, StickerError.AUTH); return operation; }
+        if (required != null && !required.matches(snapshot)) { operation.deliver(null, StickerError.AUTH); return operation; }
+        LinkedHashMap<String, String> fields = new LinkedHashMap<>();
+        fields.put("v", "5.82"); fields.put("lang", Locale.getDefault().getLanguage());
+        fields.put("https", "1"); fields.put("access_token", snapshot.token); fields.putAll(args);
+        if (!snapshot.secret.isEmpty()) fields.put("sig", signature(method, fields, snapshot.secret));
+        HttpUrl.Builder url = endpoint.newBuilder().addPathSegments("method/" + method);
+        FormBody.Builder form = new FormBody.Builder();
+        for (Map.Entry<String, String> entry : fields.entrySet()) {
+            if (post) form.add(entry.getKey(), entry.getValue()); else url.addQueryParameter(entry.getKey(), entry.getValue());
+        }
+        okhttp3.Request.Builder request = new okhttp3.Request.Builder().url(url.build()).header("User-Agent", VKApi.userAgent());
+        if (post) request.post(form.build());
+        operation.call = client.newCall(request.build());
+        synchronized (Session.class) {
+            if (closed || operation.canceled) { operation.cancel(); return operation; }
+            if (!snapshot.matches(sessions.get())) { operation.deliver(null, StickerError.AUTH); return operation; }
+            operation.call.enqueue(new okhttp3.Callback() {
+            @Override public void onFailure(Call call, java.io.IOException ignored) {
+                operation.deliver(null, post ? StickerError.UNCONFIRMED : StickerError.NETWORK);
+            }
+            @Override public void onResponse(Call call, Response response) {
+                try (Response received = response) {
+                    if (!received.isSuccessful()) {
+                        operation.deliver(null, received.code() == 429 ? StickerError.RATE_LIMITED
+                                : post ? StickerError.UNCONFIRMED : StickerError.UNAVAILABLE);
+                    } else if (received.body() == null || received.body().source().request(4 * 1024 * 1024 + 1L)
+                            && received.body().source().buffer().size() > 4 * 1024 * 1024) {
+                        operation.deliver(null, post ? StickerError.UNCONFIRMED : StickerError.UNAVAILABLE);
+                    } else {
+                        JSONObject root = new JSONObject(received.body().string());
+                        JSONObject error = root.optJSONObject("error");
+                        if (error == null) operation.deliver(parser.parse(root), null);
+                        else {
+                            int code = error.optInt("error_code", 0);
+                            operation.deliver(null, code == 3 && method.equals("execute.getStickerProducts") ? StickerError.METHOD_UNAVAILABLE
+                                    : code == 5 || code == 17 || code == 25 ? StickerError.AUTH
+                                    : code == 6 || code == 9 || code == 29 ? StickerError.RATE_LIMITED
+                                    : code == 7 || code == 15 || code == 901 || code == 902 ? StickerError.ACCESS : StickerError.UNAVAILABLE);
+                        }
+                    }
+                } catch (Exception ignored) { operation.deliver(null, post ? StickerError.UNCONFIRMED : StickerError.UNAVAILABLE); }
+            }
+            });
+        }
+        return operation;
+    }
+    private final class Operation<T> implements Request {
+        final Callback<T> callback; final Credentials snapshot; final boolean installing;
+        volatile Call call; volatile boolean canceled;
+        Operation(Callback<T> callback, Credentials snapshot, boolean installing) { this.callback = callback; this.snapshot = snapshot; this.installing = installing; }
+        @Override public void cancel() { canceled = true; if (call != null) call.cancel(); operations.remove(this); }
+        void deliver(T value, StickerError error) {
+            main.post(() -> {
+                operations.remove(this); if (closed || canceled) return;
+                synchronized (Session.class) {
+                    if (snapshot == null || !snapshot.matches(sessions.get())) { callback.error(StickerError.AUTH); return; }
+                    if (error != null) { callback.error(error); return; }
+                    if (installing) {
+                        @SuppressWarnings("unchecked") List<StickerPack> packs = (List<StickerPack>) value;
+                        Set<Long> ids = new HashSet<>(); for (StickerPack pack : packs) for (StickerItem sticker : pack.stickers) ids.add(sticker.id);
+                        allowed = Collections.unmodifiableSet(ids); loadedSession = snapshot;
+                    }
+                    callback.success(value);
+                }
+            });
+        }
+    }
+    @Override public void close() { closed = true; for (Operation<?> operation : operations) operation.cancel(); allowed = Collections.emptySet(); loadedSession = null; }
+
+    static List<StickerPack> parse(JSONObject root) throws Exception {
+        if (root != null && root.optJSONArray("execute_errors") != null
+                && root.optJSONArray("execute_errors").length() > 0) throw new IllegalArgumentException();
+        JSONObject data = root == null ? null : root.optJSONObject("response");
+        if (data == null) throw new IllegalArgumentException();
+        Object raw = data.opt("stickers");
+        JSONArray rows = raw instanceof JSONObject ? ((JSONObject) raw).optJSONArray("items") : raw instanceof JSONArray ? (JSONArray) raw : null;
+        return parseRows(rows);
+    }
+    static List<StickerPack> parseProducts(JSONObject root) throws Exception {
+        JSONObject data = root == null ? null : root.optJSONObject("response");
+        return parseRows(data == null ? null : data.optJSONArray("items"));
+    }
+    private static List<StickerPack> parseRows(JSONArray rows) {
+        if (rows == null || rows.length() > 500) throw new IllegalArgumentException();
+        List<StickerPack> packs = new ArrayList<>(); Set<Long> packIds = new HashSet<>(); Set<Long> stickerIds = new HashSet<>();
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = rows.optJSONObject(i); if (row == null) continue;
+            JSONObject product = row.optJSONObject("product"); if (product == null) product = row;
+            if (!flag(product, "active") || !flag(product, "purchased")) continue;
+            long packId = product.optLong("id", 0); JSONArray stickers = product.optJSONArray("stickers");
+            if (packId <= 0 || stickers == null || stickers.length() > 1000 || !packIds.add(packId)) continue;
+            List<StickerItem> items = new ArrayList<>();
+            for (int n = 0; n < stickers.length(); n++) {
+                JSONObject sticker = stickers.optJSONObject(n); if (sticker == null) continue;
+                if (sticker.has("is_allowed") && !flag(sticker, "is_allowed")) continue;
+                long id = sticker.optLong("sticker_id", 0);
+                if (id <= 0 || id > Integer.MAX_VALUE || !stickerIds.add(id)) continue;
+                items.add(new StickerItem(id, imageUrl(sticker, id)));
+            }
+            if (!items.isEmpty()) packs.add(new StickerPack(packId, product.optString("title", ""), items));
+        }
+        return Collections.unmodifiableList(packs);
+    }
+    private static boolean flag(JSONObject object, String key) {
+        Object raw = object.opt(key);
+        return raw instanceof Boolean ? (Boolean) raw : raw instanceof Number && ((Number) raw).intValue() == 1;
+    }
+    private static String imageUrl(JSONObject sticker, long id) {
+        String best = ""; int distance = Integer.MAX_VALUE;
+        for (String key : new String[]{"images", "images_with_background"}) {
+            JSONArray images = sticker.optJSONArray(key);
+            if (images == null) continue;
+            for (int i = 0; i < Math.min(images.length(), 20); i++) {
+                JSONObject item = images.optJSONObject(i);
+                if (item == null) continue;
+                HttpUrl url = HttpUrl.parse(item.optString("url", ""));
+                if (url == null || !url.isHttps() || url.port() != 443
+                        || !url.username().isEmpty() || !url.password().isEmpty()) continue;
+                String host = url.host();
+                if (!(host.equals("vk.com") || host.endsWith(".vk.com") || host.equals("vk.ru")
+                        || host.endsWith(".vk.ru") || host.equals("userapi.com") || host.endsWith(".userapi.com"))) continue;
+                int width = item.optInt("width", 0), height = item.optInt("height", 0);
+                if (width <= 0 || height <= 0 || width > 4096 || height > 4096) continue;
+                int candidate = Math.abs(width - 128);
+                if (candidate < distance) { best = url.toString(); distance = candidate; }
+            }
+        }
+        return best.isEmpty() ? "https://vk.com/sticker/1-" + id + "-128b" : best;
+    }
+    private static String signature(String method, LinkedHashMap<String, String> params, String secret) {
+        StringBuilder raw = new StringBuilder("/method/").append(method).append('?');
+        for (Map.Entry<String, String> e : params.entrySet()) { if (raw.charAt(raw.length() - 1) != '?') raw.append('&'); raw.append(e.getKey()).append('=').append(e.getValue()); }
+        try {
+            StringBuilder result = new StringBuilder();
+            for (byte b : MessageDigest.getInstance("MD5").digest(raw.append(secret).toString().getBytes(StandardCharsets.UTF_8))) {
+                result.append(Character.forDigit((b >>> 4) & 15, 16)); result.append(Character.forDigit(b & 15, 16));
+            }
+            return result.toString();
+        } catch (Exception impossible) { throw new IllegalStateException("Signature unavailable"); }
+    }
+}

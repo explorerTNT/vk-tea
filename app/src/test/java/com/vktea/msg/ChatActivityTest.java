@@ -201,6 +201,25 @@ public class ChatActivityTest {
         assertTrue(activity.findViewById(R.id.chat_send).isEnabled());
     }
 
+    @Test public void stickerButtonPreservesDraftAndDisablesWhenReplyOrEditContextIsActive() {
+        open(42);
+        EditText input = activity.findViewById(R.id.chat_input);
+        input.setText("Synthetic draft");
+        View stickers = activity.findViewById(R.id.chat_stickers);
+        assertTrue(stickers.isEnabled());
+        stickers.performClick();
+        assertEquals(1, activity.stickerPanelCalls);
+        assertEquals("Synthetic draft", input.getText().toString());
+        attach("attachReply", syntheticMessage(15, "Reply"));
+        assertFalse(stickers.isEnabled());
+        activity.findViewById(R.id.chat_context_cancel).performClick();
+        assertTrue(stickers.isEnabled());
+        attach("startEditing", syntheticMessage(16, "Edit"));
+        assertFalse(stickers.isEnabled());
+        activity.findViewById(R.id.chat_context_cancel).performClick();
+        assertTrue(stickers.isEnabled());
+    }
+
     @Test public void cancelledEditRestoresOriginalUnsentDraft() {
         open(42);
         EditText input = activity.findViewById(R.id.chat_input);
@@ -509,6 +528,8 @@ public class ChatActivityTest {
     }
 
     public static class OfflineChat extends ChatActivity {
+        int stickerPanelCalls;
+        @Override protected void openStickerPanel() { stickerPanelCalls++; }
         @Override protected void subscribeLiveUpdates() { }
         @Override protected void unsubscribeLiveUpdates() { }
         Runnable fileSent;

@@ -53,7 +53,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.Objects;
 
-public class ChatActivity extends com.vktea.ui.TeaActivity {
+public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPanelFragment.Listener {
     public static final String EXTRA_PEER_ID = "peer_id";
     public static final String EXTRA_TITLE = "title";
     public static final String EXTRA_PHOTO = "photo";
@@ -395,6 +395,11 @@ public class ChatActivity extends com.vktea.ui.TeaActivity {
         View voice = findViewById(R.id.chat_voice);
         voice.setEnabled(peerId != 0);
         voice.setOnClickListener(v -> { if (synchronizeSession()) voiceRecorder.start(); });
+        View stickers = findViewById(R.id.chat_stickers);
+        stickers.setOnClickListener(v -> {
+            if (synchronizeSession() && !composerHasContext() && !editInFlight)
+                openStickerPanel();
+        });
         input.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
@@ -425,6 +430,7 @@ public class ChatActivity extends com.vktea.ui.TeaActivity {
 
     // Factories let the isolated QA build use synthetic transports without altering user sessions.
     protected VoiceMessagePlayer createVoicePlayer() { return new VoiceMessagePlayer(this); }
+    protected void openStickerPanel() { StickerPanelFragment.show(getSupportFragmentManager(), peerId); }
 
     private ChatMessagesAdapter.Callback chatCallback() {
         return new ChatMessagesAdapter.Callback() {
@@ -1303,6 +1309,16 @@ public class ChatActivity extends com.vktea.ui.TeaActivity {
                 && (!inputView.getText().toString().trim().isEmpty() || !barForwardIds.isEmpty());
         send.setEnabled(canSend);
         send.setAlpha(canSend ? 1f : .4f);
+        View stickers = findViewById(R.id.chat_stickers);
+        if (stickers != null) {
+            boolean available = peerId != 0 && !sessionEnded && !editInFlight && !composerHasContext();
+            stickers.setEnabled(available);
+            stickers.setAlpha(available ? 1f : .4f);
+        }
+    }
+
+    @Override public void onStickerSent() {
+        if (synchronizeSession()) onLiveMessagesChanged();
     }
 
     private boolean composerHasContext() {

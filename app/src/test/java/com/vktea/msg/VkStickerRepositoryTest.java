@@ -1,0 +1,204 @@
+package com.vktea.msg;
+
+import static org.junit.Assert.*;
+import static org.robolectric.Shadows.shadowOf;
+import android.os.Looper;
+import org.json.JSONObject;
+import org.junit.After;
+import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
+import org.robolectric.annotation.LooperMode;
+import java.io.IOException;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import okhttp3.FormBody;
+import okhttp3.HttpUrl;
+import okhttp3.MediaType;
+import okhttp3.OkHttpClient;
+import okhttp3.Protocol;
+import okhttp3.Response;
+import okhttp3.ResponseBody;
+
+@RunWith(RobolectricTestRunner.class)
+@Config(sdk = 28)
+@LooperMode(LooperMode.Mode.PAUSED)
+public class VkStickerRepositoryTest {
+    private static final String CATALOG = "{\"response\":{\"stickers\":{\"items\":["
+            + "{\"product\":{\"id\":7,\"title\":\"Synthetic pack\",\"active\":1,\"purchased\":1,\"stickers\":[{\"sticker_id\":42}]}},"
+            + "{\"id\":8,\"active\":1,\"purchased\":0,\"promoted\":1,\"stickers\":[{\"sticker_id\":43}]},"
+            + "{\"id\":9,\"active\":0,\"purchased\":1,\"stickers\":[{\"sticker_id\":44}]}]}}}";
+    private final AtomicReference<VkStickerRepository.Credentials> session = new AtomicReference<>(
+            new VkStickerRepository.Credentials("synthetic-token", "synthetic-secret", "1", 10));
+    private VkStickerRepository repository;
+    @After public void close() { if (repository != null) repository.close(); }
+
+    @Test public void actualCatalogOnlyKeepsActivePurchasedAndValidIds() throws Exception {
+        List<StickerPack> packs = VkStickerRepository.parse(new JSONObject(CATALOG));
+        assertEquals(1, packs.size()); assertEquals(7, packs.get(0).id);
+        assertEquals("Synthetic pack", packs.get(0).title); assertEquals(1, packs.get(0).stickers.size());
+        assertEquals(42, packs.get(0).stickers.get(0).id);
+        assertEquals("https://vk.com/sticker/1-42-128b", packs.get(0).stickers.get(0).imageUrl);
+        try { VkStickerRepository.parse(new JSONObject("{\"response\":{}}")); fail(); } catch (IllegalArgumentException expected) { }
+        try { VkStickerRepository.parse(new JSONObject("{\"response\":{\"stickers\":[]},\"execute_errors\":[{}]}")); fail(); } catch (IllegalArgumentException expected) { }
+        JSONObject denied = new JSONObject(CATALOG);
+        denied.getJSONObject("response").getJSONObject("stickers").getJSONArray("items").getJSONObject(0)
+                .getJSONObject("product").getJSONArray("stickers").getJSONObject(0).put("is_allowed", false);
+        assertTrue(VkStickerRepository.parse(denied).isEmpty());
+        JSONObject urls = new JSONObject(CATALOG);
+        urls.getJSONObject("response").getJSONObject("stickers").getJSONArray("items").getJSONObject(0)
+                .getJSONObject("product").getJSONArray("stickers").getJSONObject(0).put("images", new org.json.JSONArray()
+                        .put(new JSONObject().put("url", "https://evil.invalid/synthetic").put("width", 128).put("height", 128))
+                        .put(new JSONObject().put("url", "https://sun1.userapi.com/synthetic").put("width", 256).put("height", 256)));
+        assertEquals("https://sun1.userapi.com/synthetic", VkStickerRepository.parse(urls).get(0).stickers.get(0).imageUrl);
+    }
+
+    @Test public void twoUnknownMethodsStopAfterOneFallback() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {
+            calls.incrementAndGet(); return response(chain, "{\"error\":{\"error_code\":3}}");
+        }).build();
+        repository = new VkStickerRepository(client, HttpUrl.get("https://synthetic.invalid/"), session::get);
+        Result<List<StickerPack>> result = new Result<>(); repository.load(result); await(result);
+        assertEquals(StickerError.UNAVAILABLE, result.error); assertEquals(2, calls.get());
+    }
+
+    @Test public void missingExecuteMethodFallsBackOnceToOfficialProductsButFloodDoesNot() throws Exception {
+        AtomicInteger calls = new AtomicInteger(); AtomicInteger apiError = new AtomicInteger(3);
+        OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {
+            calls.incrementAndGet();
+            if (chain.request().url().encodedPath().endsWith("execute.getStickerProducts"))
+                return response(chain, "{\"error\":{\"error_code\":" + apiError.get() + "}}");
+            assertEquals("/method/store.getProducts", chain.request().url().encodedPath());
+            return response(chain, "{\"response\":{\"count\":1,\"items\":[{\"id\":7,\"active\":1,\"purchased\":1,\"stickers\":[{\"sticker_id\":42}]}]}}");
+        }).build();
+        repository = new VkStickerRepository(client, HttpUrl.get("https://synthetic.invalid/"), session::get);
+        Result<List<StickerPack>> fallback = new Result<>(); repository.load(fallback); await(fallback);
+        assertEquals(1, fallback.value.size()); assertEquals(2, calls.get());
+        apiError.set(6);
+        Result<List<StickerPack>> limited = new Result<>(); repository.load(limited); await(limited);
+        assertEquals(StickerError.RATE_LIMITED, limited.error); assertEquals(3, calls.get());
+    }
+
+    @Test public void explicitChoiceSendsOneSignedPostWithStableRandomAndChatIdentity() throws Exception {
+        AtomicReference<okhttp3.Request> request = new AtomicReference<>(); AtomicInteger calls = new AtomicInteger();
+        OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {
+            calls.incrementAndGet(); request.set(chain.request());
+            return response(chain, chain.request().url().encodedPath().endsWith("messages.send") ? "{\"response\":101}" : CATALOG);
+        }).build();
+        repository = new VkStickerRepository(client, HttpUrl.get("https://synthetic.invalid/"), session::get);
+        Result<List<StickerPack>> load = new Result<>(); repository.load(load); await(load);
+        assertEquals(1, load.value.size());
+        assertEquals("execute.getStickerProducts", request.get().url().pathSegments().get(1));
+        Result<Long> sent = new Result<>(); repository.send(2_000_000_003L, 42, 777, sent); await(sent);
+        assertEquals(Long.valueOf(101), sent.value); assertEquals(2, calls.get());
+        assertEquals("POST", request.get().method()); assertNull(request.get().url().query());
+        FormBody form = (FormBody) request.get().body();
+        assertEquals("3", field(form, "chat_id")); assertNull(field(form, "peer_id"));
+        assertEquals("42", field(form, "sticker_id")); assertEquals("777", field(form, "random_id")); assertNotNull(field(form, "sig"));
+        StringBuilder signed = new StringBuilder("/method/messages.send?");
+        for (int i = 0; i < form.size(); i++) {
+            if (form.name(i).equals("sig")) continue;
+            if (signed.charAt(signed.length() - 1) != '?') signed.append('&');
+            signed.append(form.name(i)).append('=').append(form.value(i));
+        }
+        byte[] digest = java.security.MessageDigest.getInstance("MD5").digest(
+                signed.append("synthetic-secret").toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        StringBuilder expected = new StringBuilder();
+        for (byte value : digest) expected.append(String.format(java.util.Locale.ROOT, "%02x", value & 255));
+        assertEquals(expected.toString(), field(form, "sig"));
+        Result<Long> blocked = new Result<>(); repository.send(7, 43, 777, blocked); await(blocked);
+        assertEquals(StickerError.ACCESS, blocked.error); assertEquals(2, calls.get());
+    }
+
+    @Test public void networkFailureIsUnconfirmedAndNeverResends() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {
+            calls.incrementAndGet();
+            if (chain.request().url().encodedPath().endsWith("messages.send")) throw new IOException("synthetic private data");
+            return response(chain, CATALOG);
+        }).build();
+        repository = new VkStickerRepository(client, HttpUrl.get("https://synthetic.invalid/"), session::get);
+        Result<List<StickerPack>> load = new Result<>(); repository.load(load); await(load);
+        Result<Long> result = new Result<>(); repository.send(7, 42, 9, result); await(result);
+        assertEquals(StickerError.UNCONFIRMED, result.error); assertEquals(2, calls.get());
+    }
+
+    @Test public void realOkHttp503RetryAfterZeroCannotRepeatStickerSend() throws Exception {
+        AtomicInteger received = new AtomicInteger();
+        CountDownLatch finished = new CountDownLatch(1);
+        try (java.net.ServerSocket server = new java.net.ServerSocket(0, 2, java.net.InetAddress.getByName("127.0.0.1"))) {
+            server.setSoTimeout(3000);
+            Thread listener = new Thread(() -> {
+                try {
+                    while (!server.isClosed()) try (java.net.Socket socket = server.accept()) {
+                        socket.setSoTimeout(1500);
+                        java.io.BufferedReader input = new java.io.BufferedReader(new java.io.InputStreamReader(
+                                socket.getInputStream(), java.nio.charset.StandardCharsets.US_ASCII));
+                        int length = 0; String line;
+                        while ((line = input.readLine()) != null && !line.isEmpty()) {
+                            if (line.toLowerCase(java.util.Locale.ROOT).startsWith("content-length:"))
+                                length = Integer.parseInt(line.substring(line.indexOf(':') + 1).trim());
+                        }
+                        for (int i = 0; i < length; i++) if (input.read() < 0) break;
+                        received.incrementAndGet(); server.setSoTimeout(800);
+                        socket.getOutputStream().write(("HTTP/1.1 503 Synthetic\r\nRetry-After: 0\r\n"
+                                + "Content-Length: 0\r\nConnection: close\r\n\r\n")
+                                .getBytes(java.nio.charset.StandardCharsets.US_ASCII));
+                        socket.getOutputStream().flush();
+                    }
+                } catch (java.net.SocketTimeoutException expected) { }
+                catch (IOException ignored) { }
+                finally { finished.countDown(); }
+            }, "synthetic-sticker-loopback");
+            listener.start();
+            OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain ->
+                    chain.request().url().encodedPath().endsWith("execute.getStickerProducts")
+                            ? response(chain, CATALOG) : chain.proceed(chain.request())).build();
+            repository = new VkStickerRepository(client, HttpUrl.get("http://127.0.0.1:" + server.getLocalPort() + "/"), session::get);
+            Result<List<StickerPack>> load = new Result<>(); repository.load(load); await(load);
+            assertNotNull(load.value);
+            Result<Long> sent = new Result<>(); repository.send(7, 42, 777, sent); await(sent);
+            assertEquals(StickerError.UNCONFIRMED, sent.error);
+            assertTrue(finished.await(3, TimeUnit.SECONDS));
+            assertEquals(1, received.get());
+        }
+    }
+
+    @Test public void changedSessionCannotReceiveOldCatalogOrSendCachedPack() throws Exception {
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {
+            entered.countDown();
+            try { if (!release.await(5, TimeUnit.SECONDS)) throw new IOException(); }
+            catch (InterruptedException error) { throw new IOException(); }
+            return response(chain, CATALOG);
+        }).build();
+        repository = new VkStickerRepository(client, HttpUrl.get("https://synthetic.invalid/"), session::get);
+        Result<List<StickerPack>> result = new Result<>(); repository.load(result);
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        session.set(new VkStickerRepository.Credentials("synthetic-token", "synthetic-secret", "1", 11));
+        release.countDown(); await(result); assertEquals(StickerError.AUTH, result.error);
+        Result<Long> send = new Result<>(); repository.send(7, 42, 5, send); await(send); assertEquals(StickerError.ACCESS, send.error);
+    }
+
+    private static Response response(okhttp3.Interceptor.Chain chain, String body) {
+        return new Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("Synthetic")
+                .body(ResponseBody.create(MediaType.get("application/json"), body)).build();
+    }
+    private static String field(FormBody form, String name) {
+        for (int i = 0; i < form.size(); i++) if (name.equals(form.name(i))) return form.value(i); return null;
+    }
+    private static void await(Result<?> result) throws Exception {
+        for (int i = 0; i < 500 && !result.done; i++) { Thread.sleep(10); shadowOf(Looper.getMainLooper()).idle(); }
+        assertTrue("callback timed out", result.done);
+    }
+    private static final class Result<T> implements StickerRepository.Callback<T> {
+        boolean done; T value; StickerError error;
+        @Override public void success(T value) { this.value = value; done = true; }
+        @Override public void error(StickerError error) { this.error = error; done = true; }
+    }
+}
