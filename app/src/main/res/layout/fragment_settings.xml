@@ -125,6 +125,8 @@
                 android:layout_height="wrap_content" />
         </LinearLayout>
 
+        <include layout="@layout/settings_app_icon" />
+
         <TextView
             android:id="@+id/settings_menu_order"
             android:layout_width="match_parent"

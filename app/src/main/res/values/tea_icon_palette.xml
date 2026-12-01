@@ -1,0 +1,5 @@
+<resources>
+    <color name="tea_icon_midnight_background">#182747</color>
+    <color name="tea_icon_matcha_background">#285C4D</color>
+    <color name="tea_icon_sunset_background">#BA503F</color>
+</resources>

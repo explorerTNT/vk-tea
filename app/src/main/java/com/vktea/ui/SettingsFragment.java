@@ -113,6 +113,8 @@ public class SettingsFragment extends Fragment {
             }
         });
 
+        com.vktea.ui.icon.IconSettingsBinder.bind(view.findViewById(R.id.settings_app_icon));
+
         TextView version = view.findViewById(R.id.settings_version);
         version.setText(getString(R.string.settings_version_details, getString(R.string.settings_version),
                 BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE));
