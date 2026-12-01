@@ -5,6 +5,7 @@
 
     <com.google.android.material.tabs.TabLayout
         android:id="@+id/friends_tabs" android:layout_width="match_parent" android:layout_height="48dp"
+        android:saveEnabled="false"
         android:background="@color/vk_blue" app:tabMode="fixed" app:tabGravity="fill"
         app:tabIndicatorColor="@color/text_on_color" app:tabSelectedTextColor="@color/text_on_color"
         app:tabTextColor="#CCFFFFFF" />
@@ -16,6 +17,7 @@
             app:tint="@color/post_time" android:contentDescription="@null" />
         <EditText android:id="@+id/friends_search" android:layout_width="0dp" android:layout_height="match_parent"
             android:layout_weight="1" android:background="@null" android:hint="@string/friends_search"
+            android:saveEnabled="false"
             android:inputType="textPersonName" android:imeOptions="actionDone" android:singleLine="true"
             android:importantForAutofill="no"
             android:textSize="16sp" android:textColor="@color/almost_black" android:textColorHint="@color/post_time" />
@@ -23,6 +25,15 @@
             android:background="?attr/selectableItemBackgroundBorderless" android:src="@android:drawable/ic_menu_close_clear_cancel"
             app:tint="@color/post_time" android:contentDescription="@string/friends_clear_search" android:visibility="invisible" />
     </LinearLayout>
+
+    <TextView android:id="@+id/friends_list_selector"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:minHeight="48dp" android:gravity="center_vertical"
+        android:paddingStart="16dp" android:paddingEnd="16dp"
+        android:background="?attr/selectableItemBackground"
+        android:text="@string/friends_lists_all" android:textColor="@color/vk_blue"
+        android:textSize="15sp" android:fontFamily="sans-serif-medium"
+        android:clickable="true" android:focusable="true" />
 
     <View android:layout_width="match_parent" android:layout_height="0.5dp" android:background="@color/post_divider" />
 

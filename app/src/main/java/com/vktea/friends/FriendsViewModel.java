@@ -18,6 +18,8 @@ import java.util.Objects;
 
 /** Retains the complete list and local filters; only explicit loading methods reach the repository. */
 public final class FriendsViewModel extends ViewModel {
+    /** Distinct from VK's non-negative list IDs, including list ID zero. */
+    public static final long ALL_LISTS = -1L;
     public static final class State {
         public final List<Friend> items, visibleItems;
         public final String query;
@@ -26,10 +28,20 @@ public final class FriendsViewModel extends ViewModel {
         public final long cacheTime;
         public final FriendsError error;
         public final int totalCount, onlineCount;
+        public final long selectedListId;
+        public final List<FriendList> lists;
+        public final boolean listsLoading, listsLoaded;
+        public final FriendsError listsError;
         private State(FriendsViewModel model) {
-            items = model.items; query = model.query; onlineOnly = model.onlineOnly;
-            loading = model.loading; refreshing = model.loading && model.loaded; loaded = model.loaded; error = model.error;
-            fromCache = model.fromCache; cacheTime = model.cacheTime;
+            selectedListId = model.selectedListId;
+            boolean folder = selectedListId != ALL_LISTS;
+            items = folder ? model.listItems : model.items;
+            query = model.query; onlineOnly = model.onlineOnly;
+            loading = folder ? model.listLoading : model.loading;
+            loaded = folder ? model.listLoaded : model.loaded;
+            refreshing = loading && loaded; error = folder ? model.listError : model.error;
+            fromCache = !folder && model.fromCache; cacheTime = fromCache ? model.cacheTime : 0;
+            lists = model.lists; listsLoading = model.listsLoading; listsLoaded = model.listsLoaded; listsError = model.listsError;
             totalCount = items.size();
             int count = 0;
             List<Friend> visible = new ArrayList<>();
@@ -66,6 +78,12 @@ public final class FriendsViewModel extends ViewModel {
     private FriendsError error;
     private long generation;
     private FriendsRepository.Request request;
+    private long selectedListId = ALL_LISTS, listGeneration, listsGeneration;
+    private List<Friend> listItems = Collections.emptyList();
+    private List<FriendList> lists = Collections.emptyList();
+    private boolean listLoading, listLoaded, listsLoading, listsLoaded;
+    private FriendsError listError, listsError;
+    private FriendsRepository.Request listRequest, listsRequest;
 
     public FriendsViewModel(FriendsRepository repository) { this(null, repository, null); }
     FriendsViewModel(Context context, FriendsRepository repository, FriendsSnapshotStore snapshots) {
@@ -92,14 +110,72 @@ public final class FriendsViewModel extends ViewModel {
         if (now.generation == sessionGeneration && Objects.equals(now.userId, sessionUser)) return;
         generation++;
         if (request != null) request.cancel();
+        if (listRequest != null) listRequest.cancel();
+        if (listsRequest != null) listsRequest.cancel();
         request = null; loading = loaded = fromCache = liveAccepted = false;
-        items = Collections.emptyList(); error = null; cacheTime = 0; onlineOnly = false;
+        items = Collections.emptyList(); error = null; cacheTime = 0; onlineOnly = false; query = "";
+        listGeneration++; listsGeneration++; selectedListId = ALL_LISTS;
+        listRequest = listsRequest = null;
+        listItems = Collections.emptyList(); lists = Collections.emptyList();
+        listLoading = listLoaded = listsLoading = listsLoaded = false;
+        listError = listsError = null;
         sessionGeneration = now.generation; sessionUser = now.userId;
         publish();
     }
-    public void ensureLoaded() { requireMain(); sessionChanged(); if (!loaded && !loading && error == null) load(); }
-    public void refresh() { requireMain(); sessionChanged(); if (!loading) load(); }
-    public void retry() { requireMain(); sessionChanged(); if (!loading && error != null) load(); }
+    public void ensureLoaded() {
+        requireMain(); sessionChanged();
+        if (selectedListId != ALL_LISTS) { if (!listLoaded && !listLoading && listError == null) loadSelected(); }
+        else if (!loaded && !loading && error == null) load();
+    }
+    public void refresh() {
+        requireMain(); sessionChanged();
+        if (selectedListId != ALL_LISTS) { if (!listLoading) loadSelected(); }
+        else if (!loading) load();
+    }
+    public void retry() {
+        requireMain(); sessionChanged();
+        if (selectedListId != ALL_LISTS) { if (!listLoading && listError != null) loadSelected(); }
+        else if (!loading && error != null) load();
+    }
+
+    /** ALL_LISTS selects the complete directory. Existing query and online filter remain active. */
+    public void selectList(long id) {
+        requireMain(); sessionChanged();
+        if (cleared || id < ALL_LISTS || id == selectedListId) return;
+        // A selected folder owns the foreground read: stop any in-flight full-directory load.
+        // A previously completed full snapshot (including its offline state) stays intact.
+        if (id != ALL_LISTS && loading) {
+            generation++;
+            if (request != null) request.cancel();
+            request = null; loading = false;
+        }
+        listGeneration++;
+        if (listRequest != null) listRequest.cancel();
+        listRequest = null; listLoading = listLoaded = false; listError = null;
+        listItems = Collections.emptyList(); selectedListId = id;
+        if (id == ALL_LISTS && fromCache) onlineOnly = false;
+        publish();
+        ensureLoaded();
+    }
+
+    /** Fetch list names only when the user opens the list selector. */
+    public void ensureListsLoaded() {
+        requireMain(); sessionChanged();
+        if (!cleared && !listsLoaded && !listsLoading && listsError == null) loadLists();
+    }
+    public void refreshLists() { requireMain(); sessionChanged(); if (!cleared && !listsLoading) loadLists(); }
+    public void retryLists() { requireMain(); sessionChanged(); if (!cleared && !listsLoading && listsError != null) loadLists(); }
+    /** Closing the selector cancels its pending read without discarding a complete catalog. */
+    public void cancelLists() {
+        requireMain();
+        if (cleared || !listsLoading) return;
+        listsGeneration++;
+        if (listsRequest != null) listsRequest.cancel();
+        listsRequest = null;
+        listsLoading = false;
+        listsError = null;
+        publish();
+    }
     public void setQuery(String value) {
         requireMain(); if (cleared) return;
         String next = value == null ? "" : value;
@@ -107,9 +183,98 @@ public final class FriendsViewModel extends ViewModel {
     }
     public void setOnlineOnly(boolean value) {
         requireMain();
-        if (fromCache && value) { publish(); return; }
+        if (selectedListId == ALL_LISTS && fromCache && value) { publish(); return; }
         if (!cleared && onlineOnly != value) { onlineOnly = value; publish(); }
     }
+
+    private void loadSelected() {
+        if (cleared || selectedListId == ALL_LISTS) return;
+        final long id = selectedListId, requested = ++listGeneration;
+        final long sourceSession = sessionGeneration;
+        final String sourceUser = sessionUser;
+        final boolean sourceAuthorized = isCurrentSession();
+        listLoading = true; listError = null; publish();
+        if (!currentList(id, requested) || !currentSession(sourceSession, sourceUser, sourceAuthorized)) return;
+        FriendsRepository.Request started = repository.loadList(id, new FriendsRepository.Callback<List<Friend>>() {
+            @Override public void success(List<Friend> result) {
+                if (!currentList(id, requested) || !currentSession(sourceSession, sourceUser, sourceAuthorized)) return;
+                listRequest = null; listLoading = false; listLoaded = true;
+                LinkedHashMap<Long, Friend> unique = new LinkedHashMap<>();
+                if (result != null) for (Friend row : result) if (row != null && row.id > 0) unique.putIfAbsent(row.id, row);
+                listItems = Collections.unmodifiableList(new ArrayList<>(unique.values()));
+                publish();
+            }
+            @Override public void error(FriendsError failure) {
+                if (!currentList(id, requested) || !currentSession(sourceSession, sourceUser, sourceAuthorized)) return;
+                if (failure.kind == FriendsError.Kind.AUTH) {
+                    invalidateAuthentication(failure, sourceUser, sourceSession);
+                    return;
+                }
+                listRequest = null; listLoading = false; listError = failure;
+                if (failure.kind == FriendsError.Kind.ACCESS) {
+                    listItems = Collections.emptyList(); listLoaded = false;
+                }
+                publish();
+            }
+        });
+        if (currentList(id, requested)) listRequest = started;
+    }
+
+    private boolean currentList(long id, long requested) {
+        return !cleared && selectedListId == id && listLoading && listGeneration == requested;
+    }
+
+    private void loadLists() {
+        if (cleared) return;
+        final long requested = ++listsGeneration, sourceSession = sessionGeneration;
+        final String sourceUser = sessionUser;
+        final boolean sourceAuthorized = isCurrentSession();
+        listsLoading = true; listsError = null; publish();
+        if (!currentLists(requested) || !currentSession(sourceSession, sourceUser, sourceAuthorized)) return;
+        FriendsRepository.Request started = repository.loadLists(new FriendsRepository.Callback<List<FriendList>>() {
+            @Override public void success(List<FriendList> result) {
+                if (!currentLists(requested) || !currentSession(sourceSession, sourceUser, sourceAuthorized)) return;
+                listsRequest = null; listsLoading = false; listsLoaded = true;
+                LinkedHashMap<Long, FriendList> unique = new LinkedHashMap<>();
+                if (result != null) for (FriendList row : result)
+                    if (row != null && row.id >= 0 && row.name != null && !row.name.trim().isEmpty()) unique.putIfAbsent(row.id, row);
+                lists = Collections.unmodifiableList(new ArrayList<>(unique.values()));
+                publish();
+            }
+            @Override public void error(FriendsError failure) {
+                if (!currentLists(requested) || !currentSession(sourceSession, sourceUser, sourceAuthorized)) return;
+                if (failure.kind == FriendsError.Kind.AUTH) {
+                    invalidateAuthentication(failure, sourceUser, sourceSession);
+                    return;
+                }
+                listsRequest = null; listsLoading = false; listsError = failure;
+                if (failure.kind == FriendsError.Kind.ACCESS) {
+                    lists = Collections.emptyList(); listsLoaded = false;
+                }
+                publish();
+            }
+        });
+        if (currentLists(requested)) listsRequest = started;
+    }
+
+    private boolean currentLists(long requested) { return !cleared && listsLoading && listsGeneration == requested; }
+
+    /** Authentication failure invalidates all account-derived views and their in-flight reads. */
+    private void invalidateAuthentication(FriendsError failure, String user, long sourceSession) {
+        generation++; listGeneration++; listsGeneration++;
+        if (request != null) request.cancel();
+        if (listRequest != null) listRequest.cancel();
+        if (listsRequest != null) listsRequest.cancel();
+        request = listRequest = listsRequest = null;
+        loading = loaded = fromCache = liveAccepted = false;
+        listLoading = listLoaded = listsLoading = listsLoaded = false;
+        items = Collections.emptyList(); listItems = Collections.emptyList(); lists = Collections.emptyList();
+        cacheTime = 0;
+        error = listError = listsError = failure;
+        if (snapshots != null) snapshots.invalidate(user, sourceSession);
+        publish();
+    }
+
     private void load() {
         if (cleared) return;
         long requested = ++generation;
@@ -117,6 +282,7 @@ public final class FriendsViewModel extends ViewModel {
         String sourceUser = sessionUser;
         boolean sourceAuthorized = isCurrentSession();
         loading = true; error = null; publish();
+        if (!current(requested) || !currentSession(sourceSession, sourceUser, sourceAuthorized)) return;
         if (!loaded && !liveAccepted && snapshots != null && sourceAuthorized) {
             snapshots.read(sourceUser, sourceSession, snapshot -> {
                 if (!currentSession(sourceSession, sourceUser, sourceAuthorized) || generation != requested || liveAccepted
@@ -138,8 +304,12 @@ public final class FriendsViewModel extends ViewModel {
             }
             @Override public void error(FriendsError failure) {
                 if (!current(requested) || !currentSession(sourceSession, sourceUser, sourceAuthorized)) return;
+                if (failure.kind == FriendsError.Kind.AUTH) {
+                    invalidateAuthentication(failure, sourceUser, sourceSession);
+                    return;
+                }
                 request = null; loading = false; error = failure;
-                if (failure.kind == FriendsError.Kind.AUTH || failure.kind == FriendsError.Kind.ACCESS) {
+                if (failure.kind == FriendsError.Kind.ACCESS) {
                     items = Collections.emptyList(); loaded = false; fromCache = false; cacheTime = 0; liveAccepted = false;
                     if (snapshots != null) snapshots.invalidate(sourceUser, sourceSession);
                 } else if (fromCache && !canUseCache(failure)) {
@@ -167,8 +337,10 @@ public final class FriendsViewModel extends ViewModel {
         if (Looper.myLooper() != Looper.getMainLooper()) throw new IllegalStateException("Friends state must be changed on main");
     }
     @Override protected void onCleared() {
-        cleared = true; generation++;
+        cleared = true; generation++; listGeneration++; listsGeneration++;
         if (request != null) request.cancel();
+        if (listRequest != null) listRequest.cancel();
+        if (listsRequest != null) listsRequest.cancel();
         if (snapshots != null) snapshots.close();
         repository.close(); super.onCleared();
     }

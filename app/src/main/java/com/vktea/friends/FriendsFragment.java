@@ -10,11 +10,14 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.widget.PopupMenu;
+import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
@@ -38,11 +41,13 @@ public class FriendsFragment extends Fragment {
     private FriendsAdapter requestsAdapter;
     private TabLayout tabs;
     private EditText search;
-    private TextView empty, notice, cacheNotice;
+    private TextView empty, notice, cacheNotice, listSelector;
     private View emptyState, loading, noticeRow, clear, searchRow, requestsMore;
     private RecyclerView list;
     private SwipeRefreshLayout refresh;
     private PopupMenu menu;
+    private AlertDialog listsDialog;
+    private LinearLayout listsContent;
     private TextWatcher watcher;
     private List<Friend> renderedRows;
     private boolean rendering;
@@ -55,9 +60,16 @@ public class FriendsFragment extends Fragment {
         model.sessionChanged();
         requests = new ViewModelProvider(this, createRequestsModelFactory()).get(FriendRequestsViewModel.class);
         if (saved != null) {
-            model.setQuery(saved.getString("friends_query", ""));
-            model.setOnlineOnly(saved.getBoolean("friends_online", false));
-            showingRequests = saved.getBoolean("friends_requests_selected", false);
+            String savedUser = saved.getString("friends_list_user");
+            synchronized (Session.class) {
+                if (savedUser != null && savedUser.equals(Session.getUserId(requireContext()))) {
+                    model.setQuery(saved.getString("friends_query", ""));
+                    model.setOnlineOnly(saved.getBoolean("friends_online", false));
+                    showingRequests = saved.getBoolean("friends_requests_selected", false);
+                    long selected = saved.getLong("friends_selected_list", FriendsViewModel.ALL_LISTS);
+                    if (selected >= 0) model.selectList(selected);
+                }
+            }
         }
         Session.addChangeListener(sessionListener);
     }
@@ -72,6 +84,7 @@ public class FriendsFragment extends Fragment {
 
     private void onSessionChanged() {
         if (!isAdded()) return;
+        if (listsDialog != null) listsDialog.dismiss();
         model.sessionChanged();
         requests.sessionChanged();
         if (getView() != null) {
@@ -96,6 +109,7 @@ public class FriendsFragment extends Fragment {
         search = view.findViewById(R.id.friends_search);
         clear = view.findViewById(R.id.friends_clear_search);
         searchRow = view.findViewById(R.id.friends_search_row);
+        listSelector = view.findViewById(R.id.friends_list_selector);
         requestsMore = view.findViewById(R.id.friends_requests_more);
         empty = view.findViewById(R.id.friends_empty);
         emptyState = view.findViewById(R.id.friends_empty_state);
@@ -142,6 +156,7 @@ public class FriendsFragment extends Fragment {
         };
         search.addTextChangedListener(watcher);
         clear.setOnClickListener(v -> model.setQuery(""));
+        listSelector.setOnClickListener(v -> showListsDialog());
         refresh.setColorSchemeResources(R.color.vk_blue);
         refresh.setOnRefreshListener(() -> { if (showingRequests) requests.refresh(); else model.refresh(); });
         refresh.setOnChildScrollUpCallback((parent, child) -> list != null && list.canScrollVertically(-1));
@@ -156,12 +171,15 @@ public class FriendsFragment extends Fragment {
     private void render(FriendsViewModel.State state) {
         if (adapter == null) return;
         rendering = true;
+        if (listsDialog != null && listsDialog.isShowing()) renderLists(state);
         tabs.getTabAt(0).setText(state.loaded ? getString(R.string.friends_all_count, state.totalCount) : getString(R.string.friends_all));
         tabs.getTabAt(1).setText(state.fromCache ? getString(R.string.friends_online_unavailable)
                 : state.loaded ? getString(R.string.friends_online_count, state.onlineCount) : getString(R.string.friends_online));
         tabs.selectTab(tabs.getTabAt(showingRequests ? 2 : state.onlineOnly ? 1 : 0));
         if (showingRequests) { rendering = false; return; }
         searchRow.setVisibility(View.VISIBLE);
+        listSelector.setVisibility(View.VISIBLE);
+        listSelector.setText(getString(R.string.friends_lists_select, selectedListName(state)));
         requestsMore.setVisibility(View.GONE);
         cacheNotice.setVisibility(state.fromCache ? View.VISIBLE : View.GONE);
         if (state.fromCache) {
@@ -185,7 +203,8 @@ public class FriendsFragment extends Fragment {
         empty.setText(state.loading && !state.loaded ? R.string.friends_loading
                 : state.error != null && !state.loaded ? R.string.friends_load_failed
                 : !state.query.trim().isEmpty() ? R.string.friends_not_found
-                : state.onlineOnly ? R.string.friends_no_online : R.string.friends_empty);
+                : state.onlineOnly ? R.string.friends_no_online
+                : state.selectedListId != FriendsViewModel.ALL_LISTS ? R.string.friends_lists_no_friends : R.string.friends_empty);
         noticeRow.setVisibility(state.error == null ? View.GONE : View.VISIBLE);
         if (state.error != null) notice.setText(errorText(state.error));
         rendering = false;
@@ -198,6 +217,7 @@ public class FriendsFragment extends Fragment {
         rendering = true;
         tabs.selectTab(tabs.getTabAt(2));
         searchRow.setVisibility(View.GONE);
+        listSelector.setVisibility(View.GONE);
         cacheNotice.setVisibility(View.GONE);
         requestsAdapter.setRequestsEnabled(!state.loading && !state.actionInFlight);
         requestsAdapter.submit(state.items);
@@ -249,6 +269,97 @@ public class FriendsFragment extends Fragment {
             case RATE_LIMITED: return R.string.friends_error_rate;
             case NETWORK: return R.string.friends_error_network;
             default: return R.string.friends_error_generic;
+        }
+    }
+
+    private String selectedListName(FriendsViewModel.State state) {
+        if (state.selectedListId == FriendsViewModel.ALL_LISTS) return getString(R.string.friends_lists_all);
+        for (FriendList folder : state.lists) if (folder.id == state.selectedListId) return folder.name;
+        return getString(R.string.friends_lists_unknown, state.selectedListId);
+    }
+
+    private void showListsDialog() {
+        if (showingRequests || !model.isCurrentSession()) { onSessionChanged(); return; }
+        if (listsDialog != null) listsDialog.dismiss();
+        ScrollView scroll = new ScrollView(requireContext());
+        listsContent = new LinearLayout(requireContext());
+        listsContent.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(listsContent);
+        AlertDialog dialog = new AlertDialog.Builder(requireContext()).setTitle(R.string.friends_lists_title)
+                .setView(scroll).setNegativeButton(android.R.string.cancel, null).create();
+        listsDialog = dialog;
+        dialog.setOnDismissListener(closed -> {
+            if (listsDialog == closed) {
+                listsDialog = null;
+                listsContent = null;
+                model.cancelLists();
+            }
+        });
+        dialog.show();
+        renderLists(model.getCurrentState());
+        model.ensureListsLoaded();
+    }
+
+    private void renderLists(FriendsViewModel.State state) {
+        if (listsContent == null || state == null) return;
+        listsContent.removeAllViews();
+        addListOption(getString(R.string.friends_lists_all), state.selectedListId == FriendsViewModel.ALL_LISTS,
+                () -> chooseList(FriendsViewModel.ALL_LISTS));
+        for (FriendList folder : state.lists) {
+            addListOption(folder.name, state.selectedListId == folder.id, () -> chooseList(folder.id));
+        }
+        if (state.listsLoading) addListMessage(getString(R.string.friends_lists_loading), false, null);
+        else if (state.listsError != null) {
+            addListMessage(getString(listErrorText(state.listsError)), false, null);
+            addListMessage(getString(R.string.friends_retry), true, () -> model.retryLists());
+        } else if (state.listsLoaded && state.lists.isEmpty()) {
+            addListMessage(getString(R.string.friends_lists_empty), false, null);
+        }
+        if (state.listsLoaded && !state.listsLoading && state.listsError == null) {
+            addListMessage(getString(R.string.friends_lists_refresh), true, () -> model.refreshLists());
+        }
+    }
+
+    private void addListOption(String title, boolean selected, Runnable action) {
+        addListMessage((selected ? "✓  " : "") + title, true, action);
+    }
+
+    private void addListMessage(String title, boolean clickable, @Nullable Runnable action) {
+        TextView row = new TextView(requireContext());
+        row.setText(title);
+        row.setTextSize(16);
+        float density = getResources().getDisplayMetrics().density;
+        row.setMinHeight((int) (48 * density + .5f));
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        row.setPadding((int) (24 * density), 0, (int) (24 * density), 0);
+        if (clickable && action != null) {
+            android.util.TypedValue ripple = new android.util.TypedValue();
+            if (requireContext().getTheme().resolveAttribute(androidx.appcompat.R.attr.selectableItemBackground, ripple, true)
+                    && ripple.resourceId != 0) row.setBackgroundResource(ripple.resourceId);
+            row.setOnClickListener(v -> action.run());
+        }
+        listsContent.addView(row);
+    }
+
+    private void chooseList(long id) {
+        if (!model.isCurrentSession()) { onSessionChanged(); return; }
+        if (id != FriendsViewModel.ALL_LISTS) {
+            boolean present = false;
+            for (FriendList folder : model.getCurrentState().lists) if (folder.id == id) { present = true; break; }
+            if (!present) return;
+        }
+        model.selectList(id);
+        list.scrollToPosition(0);
+        if (listsDialog != null) listsDialog.dismiss();
+    }
+
+    private static int listErrorText(FriendsError error) {
+        switch (error.kind) {
+            case AUTH: return R.string.friends_lists_error_auth;
+            case ACCESS: return R.string.friends_lists_error_access;
+            case RATE_LIMITED: return R.string.friends_lists_error_rate;
+            case NETWORK: return R.string.friends_lists_error_network;
+            default: return R.string.friends_lists_error_generic;
         }
     }
 
@@ -319,14 +430,21 @@ public class FriendsFragment extends Fragment {
     }
 
     @Override public void onSaveInstanceState(@NonNull Bundle state) {
-        state.putString("friends_query", model.getCurrentState().query);
-        state.putBoolean("friends_online", model.getCurrentState().onlineOnly);
-        state.putBoolean("friends_requests_selected", showingRequests);
+        synchronized (Session.class) {
+            if (model.isCurrentSession()) {
+                state.putString("friends_query", model.getCurrentState().query);
+                state.putBoolean("friends_online", model.getCurrentState().onlineOnly);
+                state.putBoolean("friends_requests_selected", showingRequests);
+                state.putLong("friends_selected_list", model.getCurrentState().selectedListId);
+                state.putString("friends_list_user", Session.getUserId(requireContext()));
+            }
+        }
         super.onSaveInstanceState(state);
     }
 
     @Override public void onDestroyView() {
         if (menu != null) menu.dismiss();
+        if (listsDialog != null) listsDialog.dismiss();
         menu = null;
         search.removeTextChangedListener(watcher);
         list.setAdapter(null);
@@ -337,7 +455,7 @@ public class FriendsFragment extends Fragment {
         tabs = null;
         search = null;
         clear = emptyState = loading = noticeRow = searchRow = requestsMore = null;
-        empty = notice = cacheNotice = null;
+        empty = notice = cacheNotice = listSelector = null;
         list = null;
         refresh = null;
         super.onDestroyView();

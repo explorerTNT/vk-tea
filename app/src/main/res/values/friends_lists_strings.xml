@@ -1,0 +1,15 @@
+<resources>
+    <string name="friends_lists_title">Списки друзей</string>
+    <string name="friends_lists_all">Все друзья</string>
+    <string name="friends_lists_select">Список: %1$s ▾</string>
+    <string name="friends_lists_unknown">Список %1$d</string>
+    <string name="friends_lists_loading">Загружаем списки…</string>
+    <string name="friends_lists_empty">У вас пока нет списков друзей</string>
+    <string name="friends_lists_refresh">Обновить списки</string>
+    <string name="friends_lists_error_access">ВКонтакте не разрешил доступ к спискам друзей.</string>
+    <string name="friends_lists_error_auth">Сессия ВКонтакте недоступна. Проверьте авторизацию.</string>
+    <string name="friends_lists_error_network">Не удалось загрузить списки. Проверьте подключение к интернету.</string>
+    <string name="friends_lists_error_rate">ВКонтакте ограничил запросы. Повторите позже.</string>
+    <string name="friends_lists_error_generic">Не удалось загрузить списки друзей.</string>
+    <string name="friends_lists_no_friends">В этом списке пока нет друзей</string>
+</resources>
