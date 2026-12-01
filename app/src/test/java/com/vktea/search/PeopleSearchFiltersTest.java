@@ -44,6 +44,16 @@ public class PeopleSearchFiltersTest {
         assertInvalid(0, "999999999999999999999", "");
     }
 
+    @Test public void locationIsValidatedAndOnlyNumericIdsAreSent() {
+        PeopleSearchFilters f = PeopleSearchFilters.validate(1, "18", "30").withLocation(1, "Россия", 2, "Москва");
+        assertEquals("q=x&sex=1&age_from=18&age_to=30&country=1&city=2", f.appendTo("q=x"));
+        assertEquals("q=x&country=1", PeopleSearchFilters.defaults().withLocation(1, "Россия", 0, "").appendTo("q=x"));
+        try { PeopleSearchFilters.defaults().withLocation(0, "", 2, "Москва"); fail(); }
+        catch (IllegalArgumentException expected) { }
+        try { PeopleSearchFilters.defaults().withLocation(1, "Россия", 2, ""); fail(); }
+        catch (IllegalArgumentException expected) { }
+    }
+
     private static void assertInvalid(int sex, String from, String to) {
         try {
             PeopleSearchFilters.validate(sex, from, to);

@@ -13,6 +13,16 @@
     <string name="search_filter_reset">Сбросить</string>
     <string name="search_more">Показать ещё</string>
     <string name="search_more_failed">Не удалось загрузить следующую страницу. Попробуйте ещё раз.</string>
+    <string name="search_filter_country">Страна</string>
+    <string name="search_filter_city">Город</string>
+    <string name="search_filter_any_country">Любая страна</string>
+    <string name="search_filter_any_city">Любой город</string>
+    <string name="search_filter_choose_country_first">Сначала выберите страну</string>
+    <string name="search_location_query">Поиск по названию</string>
+    <string name="search_location_loading">Загрузка…</string>
+    <string name="search_location_failed">Справочник недоступен. Повторите попытку.</string>
+    <string name="search_location_empty">Ничего не найдено</string>
+    <string name="search_location_retry">Повторить</string>
     <string name="search_hint">Поиск</string>
     <string name="search_tab_hints">Подсказки</string>
     <string name="search_tab_people">Люди</string>

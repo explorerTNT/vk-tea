@@ -230,6 +230,48 @@ public class SearchActivityTest {
         assertEquals("22", ((EditText) dialog.findViewById(R.id.search_filter_age_from)).getText().toString());
     }
 
+    @Test public void countryAndCityAreSelectedFromDirectoryAndResetTogether() throws Exception {
+        ((TabLayout) activity.findViewById(R.id.search_tabs)).getTabAt(1).select();
+        input().setText("name"); advance();
+        androidx.appcompat.app.AlertDialog filters = filters();
+        filters.findViewById(R.id.search_filter_country).performClick();
+        assertEquals("database.getCountries", Api.calls.get(1).method);
+        Api.calls.get(1).callback.success(new JSONObject("{response:{count:2,items:[{id:1,title:'Russia'},{id:2,title:'France'}]}}"));
+        androidx.appcompat.app.AlertDialog picker = (androidx.appcompat.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        android.widget.ListView list = picker.findViewById(R.id.location_list);
+        list.performItemClick(null, 1, 1);
+        filters.findViewById(R.id.search_filter_city).performClick();
+        assertEquals("database.getCities", Api.calls.get(2).method);
+        assertTrue(Api.calls.get(2).params.contains("country_id=1"));
+        Api.calls.get(2).callback.success(new JSONObject("{response:{count:1,items:[{id:8,title:'Moscow',region:'Region'}]}}"));
+        picker = (androidx.appcompat.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        list = picker.findViewById(R.id.location_list);
+        list.performItemClick(null, 1, 1);
+        filters.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        assertTrue(Api.calls.get(3).params.contains("&country=1&city=8"));
+        assertTrue(Api.calls.get(3).params.contains("offset=0"));
+        filters = filters();
+        filters.findViewById(R.id.search_filter_country).performClick();
+        Api.calls.get(4).callback.success(new JSONObject("{response:{count:2,items:[{id:1,title:'Russia'},{id:2,title:'France'}]}}"));
+        picker = (androidx.appcompat.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        list = picker.findViewById(R.id.location_list);
+        list.performItemClick(null, 2, 2);
+        assertEquals(activity.getString(R.string.search_filter_any_city), ((TextView) filters.findViewById(R.id.search_filter_city)).getText().toString());
+        filters.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        assertTrue(Api.calls.get(5).params.contains("&country=2"));
+        assertFalse(Api.calls.get(5).params.contains("&city="));
+    }
+
+    @Test public void dismissedPickerIgnoresOldResponse() throws Exception {
+        ((TabLayout) activity.findViewById(R.id.search_tabs)).getTabAt(1).select();
+        androidx.appcompat.app.AlertDialog filters = filters();
+        filters.findViewById(R.id.search_filter_country).performClick();
+        androidx.appcompat.app.AlertDialog picker = (androidx.appcompat.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog();
+        picker.dismiss();
+        Api.calls.get(0).callback.success(new JSONObject("{response:{count:1,items:[{id:1,title:'Russia'}]}}"));
+        assertEquals(activity.getString(R.string.search_filter_any_country), ((TextView) filters.findViewById(R.id.search_filter_country)).getText().toString());
+    }
+
     @Implements(value = VKApi.class, isInAndroidSdk = false)
     public static class Api {
         static final List<Call> calls = new ArrayList<>();
