@@ -68,6 +68,7 @@ public class SearchActivity extends com.vktea.ui.TeaActivity {
     private int peopleOffset;
     private boolean loadingPage, hasMore;
     private androidx.appcompat.app.AlertDialog filterDialog;
+    private LocationPicker locationPicker;
     private final Runnable sessionUpdates = this::onSessionChanged;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
@@ -85,7 +86,9 @@ public class SearchActivity extends com.vktea.ui.TeaActivity {
         if (savedInstanceState != null) {
             try {
                 peopleFilters = PeopleSearchFilters.validate(savedInstanceState.getInt("filter_sex", 0),
-                        savedInstanceState.getString("filter_from", ""), savedInstanceState.getString("filter_to", ""));
+                        savedInstanceState.getString("filter_from", ""), savedInstanceState.getString("filter_to", ""))
+                        .withLocation(savedInstanceState.getLong("filter_country", 0), savedInstanceState.getString("filter_country_name", ""),
+                                savedInstanceState.getLong("filter_city", 0), savedInstanceState.getString("filter_city_name", ""));
             } catch (IllegalArgumentException ignored) { peopleFilters = PeopleSearchFilters.defaults(); }
         }
         updateFilterButton();
@@ -151,6 +154,7 @@ public class SearchActivity extends com.vktea.ui.TeaActivity {
         Session.removeChangeListener(sessionUpdates);
         debounce.removeCallbacksAndMessages(null);
         ++requestGeneration;
+        if (locationPicker != null) locationPicker.dismiss();
         if (filterDialog != null) filterDialog.dismiss();
         super.onStop();
     }
@@ -161,6 +165,7 @@ public class SearchActivity extends com.vktea.ui.TeaActivity {
         sessionGeneration = current;
         debounce.removeCallbacksAndMessages(null);
         ++requestGeneration;
+        if (locationPicker != null) locationPicker.dismiss();
         if (filterDialog != null) filterDialog.dismiss();
         resetPage();
         String query = input.getText().toString().trim();
@@ -312,7 +317,7 @@ public class SearchActivity extends com.vktea.ui.TeaActivity {
 
     private void updateFilterButton() {
         filterButton.setVisibility(tab == 1 ? View.VISIBLE : View.GONE);
-        filterButton.setText(peopleFilters.sex != 0 || peopleFilters.ageFrom != null || peopleFilters.ageTo != null
+        filterButton.setText(peopleFilters.sex != 0 || peopleFilters.ageFrom != null || peopleFilters.ageTo != null || peopleFilters.countryId != 0
                 ? R.string.search_people_filters_active : R.string.search_people_filters);
     }
 
@@ -329,6 +334,36 @@ public class SearchActivity extends com.vktea.ui.TeaActivity {
         EditText to = view.findViewById(R.id.search_filter_age_to);
         if (peopleFilters.ageFrom != null) from.setText(String.valueOf(peopleFilters.ageFrom));
         if (peopleFilters.ageTo != null) to.setText(String.valueOf(peopleFilters.ageTo));
+        final PeopleSearchFilters[] draft = {peopleFilters};
+        TextView country = view.findViewById(R.id.search_filter_country);
+        TextView city = view.findViewById(R.id.search_filter_city);
+        Runnable renderLocation = () -> {
+            country.setText(draft[0].countryId == 0 ? getString(R.string.search_filter_any_country) : draft[0].countryName);
+            city.setText(draft[0].cityId == 0 ? getString(R.string.search_filter_any_city) : draft[0].cityName);
+        };
+        renderLocation.run();
+        country.setOnClickListener(v -> {
+            locationPicker = new LocationPicker(this, true, 0, selected -> {
+                long id = selected == null ? 0 : selected.id;
+                String name = selected == null ? "" : selected.title;
+                boolean same = id == draft[0].countryId;
+                draft[0] = draft[0].withLocation(id, name, same ? draft[0].cityId : 0, same ? draft[0].cityName : "");
+                renderLocation.run();
+            });
+            locationPicker.show();
+        });
+        city.setOnClickListener(v -> {
+            if (draft[0].countryId == 0) {
+                android.widget.Toast.makeText(this, R.string.search_filter_choose_country_first, android.widget.Toast.LENGTH_SHORT).show();
+                return;
+            }
+            locationPicker = new LocationPicker(this, false, draft[0].countryId, selected -> {
+                String name = selected == null ? "" : selected.title + (selected.detail.isEmpty() ? "" : " — " + selected.detail);
+                draft[0] = draft[0].withLocation(draft[0].countryId, draft[0].countryName, selected == null ? 0 : selected.id, name);
+                renderLocation.run();
+            });
+            locationPicker.show();
+        });
         filterDialog = new androidx.appcompat.app.AlertDialog.Builder(this)
                 .setTitle(R.string.search_people_filters).setView(view)
                 .setPositiveButton(R.string.search_filter_apply, null)
@@ -337,7 +372,8 @@ public class SearchActivity extends com.vktea.ui.TeaActivity {
         filterDialog.setOnShowListener(ignored -> {
             filterDialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
                 try {
-                    peopleFilters = PeopleSearchFilters.validate(sex.getSelectedItemPosition(), from.getText().toString(), to.getText().toString());
+                    peopleFilters = PeopleSearchFilters.validate(sex.getSelectedItemPosition(), from.getText().toString(), to.getText().toString())
+                            .withLocation(draft[0].countryId, draft[0].countryName, draft[0].cityId, draft[0].cityName);
                     applyPeopleFilters();
                 } catch (IllegalArgumentException invalid) {
                     view.findViewById(R.id.search_filter_error).setVisibility(View.VISIBLE);
@@ -362,6 +398,10 @@ public class SearchActivity extends com.vktea.ui.TeaActivity {
         out.putInt("filter_sex", peopleFilters.sex);
         out.putString("filter_from", peopleFilters.ageFrom == null ? "" : peopleFilters.ageFrom.toString());
         out.putString("filter_to", peopleFilters.ageTo == null ? "" : peopleFilters.ageTo.toString());
+        out.putLong("filter_country", peopleFilters.countryId);
+        out.putString("filter_country_name", peopleFilters.countryName);
+        out.putLong("filter_city", peopleFilters.cityId);
+        out.putString("filter_city_name", peopleFilters.cityName);
         super.onSaveInstanceState(out);
     }
 
