@@ -113,6 +113,9 @@ public class SettingsFragment extends Fragment {
             }
         });
 
+        view.findViewById(R.id.settings_pin_entry).setOnClickListener(v ->
+                startActivity(new android.content.Intent(requireContext(), com.vktea.pin.PinSettingsActivity.class)));
+
         TextView version = view.findViewById(R.id.settings_version);
         version.setText(getString(R.string.settings_version_details, getString(R.string.settings_version),
                 BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE));

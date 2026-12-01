@@ -11,6 +11,8 @@ import android.provider.MediaStore;
 import android.provider.DocumentsContract;
 import android.system.Os;
 import android.system.OsConstants;
+import com.vktea.pin.PinGuard;
+import com.vktea.auth.Session;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -43,6 +45,16 @@ public final class PhotoExports {
 
     private PhotoExports() {}
 
+    interface Check { void check() throws IOException; }
+    interface CheckFactory { Check create(Context context); }
+    private static volatile CheckFactory checks = PhotoExports::guard;
+    static void setCheckFactoryForTests(CheckFactory factory) { checks = factory == null ? PhotoExports::guard : factory; }
+    static Check captureCheck(Context context) { return checks.create(context.getApplicationContext()); }
+    private static Check guard(Context context) {
+        long epoch = PinGuard.operationEpoch(), session = Session.generation();
+        return () -> { if (!PinGuard.operationAllowed(context, epoch) || Session.generation() != session) throw failure(); };
+    }
+
     public static final class SavedPhoto {
         public final File file;
         public final String mimeType;
@@ -50,25 +62,31 @@ public final class PhotoExports {
     }
 
     public static SavedPhoto prepareShare(Context context, String source) throws IOException {
-        return prepareShare(context, source, MAX_BYTES);
+        return prepareShare(context, source, MAX_BYTES, captureCheck(context));
     }
 
     static SavedPhoto prepareShare(Context context, String source, long limit) throws IOException {
+        return prepareShare(context, source, limit, captureCheck(context));
+    }
+    static SavedPhoto prepareShare(Context context, String source, long limit, Check check) throws IOException {
         File partial = null;
         try {
+            check.check();
             File directory = new File(context.getCacheDir(), "photo-share");
             if (!directory.isDirectory() && !directory.mkdirs()) throw failure();
             purgeExpired(directory);
             partial = File.createTempFile("photo-", ".part", directory);
             try (InputStream input = open(context, source); OutputStream output = new FileOutputStream(partial)) {
-                copy(input, output, limit);
+                copy(input, output, limit, check);
             }
+            check.check();
             String mime = imageType(partial);
             String extension = "image/jpeg".equals(mime) ? ".jpg" : "image/png".equals(mime) ? ".png"
                     : "image/gif".equals(mime) ? ".gif" : ".webp";
             File ready = new File(directory, partial.getName().replace(".part", extension));
             if (ready.exists() || !partial.renameTo(ready)) throw failure();
             partial = null;
+            try { check.check(); } catch (IOException cancelled) { delete(ready); throw cancelled; }
             return new SavedPhoto(ready, mime);
         } catch (Exception ignored) {
             // Provider/network exceptions may contain a private URI or a signed CDN URL.
@@ -79,12 +97,16 @@ public final class PhotoExports {
     }
 
     public static Uri saveGallery(Context context, String source) throws IOException {
+        return saveGallery(context, source, captureCheck(context));
+    }
+    static Uri saveGallery(Context context, String source, Check check) throws IOException {
         if (Build.VERSION.SDK_INT < 29) throw failure();
-        SavedPhoto photo = prepareShare(context, source);
+        SavedPhoto photo = prepareShare(context, source, MAX_BYTES, check);
         ContentResolver resolver = context.getContentResolver();
         Uri target = null;
         boolean published = false;
         try {
+            check.check();
             ContentValues values = new ContentValues();
             values.put(MediaStore.Images.Media.DISPLAY_NAME, photo.file.getName());
             values.put(MediaStore.Images.Media.MIME_TYPE, photo.mimeType);
@@ -94,8 +116,9 @@ public final class PhotoExports {
             if (target == null) throw failure();
             try (InputStream input = new FileInputStream(photo.file); OutputStream output = resolver.openOutputStream(target, "w")) {
                 if (output == null) throw failure();
-                copy(input, output, MAX_BYTES);
+                copy(input, output, MAX_BYTES, check);
             }
+            check.check();
             values.clear();
             values.put(MediaStore.Images.Media.IS_PENDING, 0);
             if (resolver.update(target, values, null, null) <= 0) throw failure();
@@ -113,22 +136,27 @@ public final class PhotoExports {
 
     /** Writes only to an empty, seekable SAF document without opening it in truncating mode. */
     public static void copyTo(Context context, String source, Uri target) throws IOException {
+        copyTo(context, source, target, captureCheck(context));
+    }
+    static void copyTo(Context context, String source, Uri target, Check check) throws IOException {
         if (target == null || !"content".equals(target.getScheme()) || sameDocument(source, target)) throw failure();
-        SavedPhoto photo = prepareShare(context, source);
-        boolean started = false;
+        SavedPhoto photo = prepareShare(context, source, MAX_BYTES, check);
+        try { check.check(); } catch (IOException cancelled) { delete(photo.file); throw cancelled; }
         try (ParcelFileDescriptor descriptor = context.getContentResolver().openFileDescriptor(target, "rw")) {
             if (descriptor == null || descriptor.getStatSize() != 0) throw failure();
             Os.lseek(descriptor.getFileDescriptor(), 0, OsConstants.SEEK_SET);
             try (InputStream input = new FileInputStream(photo.file);
                  OutputStream output = new ParcelFileDescriptor.AutoCloseOutputStream(descriptor)) {
-                started = true;
-                copy(input, output, MAX_BYTES);
+                try {
+                    copy(input, output, MAX_BYTES, check);
+                } catch (Exception cancelledOrFailed) {
+                    // This target was observed empty. Restore in place when the provider supports it;
+                    // never delete a document that may have existed before the picker opened.
+                    try { Os.ftruncate(descriptor.getFileDescriptor(), 0); } catch (Exception ignored) { }
+                    throw cancelledOrFailed;
+                }
             }
         } catch (Exception ignored) {
-            if (started) {
-                try { DocumentsContract.deleteDocument(context.getContentResolver(), target); }
-                catch (Exception cleanupIgnored) { }
-            }
             throw failure();
         } finally {
             delete(photo.file);
@@ -178,14 +206,17 @@ public final class PhotoExports {
         return url;
     }
 
-    private static void copy(InputStream input, OutputStream output, long limit) throws IOException {
+    private static void copy(InputStream input, OutputStream output, long limit, Check check) throws IOException {
         byte[] buffer = new byte[64 * 1024];
         long total = 0;
         int length;
+        check.check();
         while ((length = input.read(buffer)) != -1) {
             if (Thread.currentThread().isInterrupted() || (total += length) > limit) throw failure();
+            check.check();
             output.write(buffer, 0, length);
         }
+        check.check();
         output.flush();
     }
 

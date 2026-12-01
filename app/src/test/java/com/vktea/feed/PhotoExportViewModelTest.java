@@ -59,6 +59,7 @@ public class PhotoExportViewModelTest {
     @Before
     public void setup() throws Exception {
         app = RuntimeEnvironment.getApplication();
+        PhotoExports.setCheckFactoryForTests(ignored -> () -> { });
         provider = new BlockingProvider();
         provider.file = File.createTempFile("synthetic-viewmodel-source", ".png", app.getCacheDir());
         try (FileOutputStream output = new FileOutputStream(provider.file)) { output.write(PNG); }
@@ -71,6 +72,7 @@ public class PhotoExportViewModelTest {
 
     @After
     public void cleanup() {
+        PhotoExports.setCheckFactoryForTests(null);
         provider.gate.countDown();
         store.clear();
         provider.file.delete();
@@ -134,6 +136,39 @@ public class PhotoExportViewModelTest {
         await(() -> provider.interrupted.get() && shareCount() == 0);
         assertEquals(1, provider.requests.get());
         assertArrayEquals(PNG, Files.readAllBytes(provider.file.toPath()));
+    }
+
+    @Test
+    public void lockAndUnlockDuringBlockedReadInvalidatesOldExport() throws Exception {
+        AtomicInteger epoch = new AtomicInteger();
+        PhotoExports.setCheckFactoryForTests(ignored -> {
+            int captured = epoch.get();
+            return () -> { if (captured != epoch.get()) throw new java.io.IOException("locked"); };
+        });
+        provider.gate = new CountDownLatch(1);
+        model.start(SOURCE, PhotoExportViewModel.Kind.SHARE);
+        assertTrue(provider.opened.await(3, TimeUnit.SECONDS));
+        epoch.incrementAndGet(); // The old request remains invalid even after a later unlock.
+        provider.gate.countDown();
+        await(() -> !model.isBusy());
+        assertEquals(PhotoExportViewModel.Kind.ERROR, model.state().getValue().kind);
+        assertNull(model.state().getValue().photo); assertEquals(0, shareCount());
+        assertArrayEquals(PNG, Files.readAllBytes(provider.file.toPath()));
+    }
+
+    @Test
+    public void retainedReadyDocumentCannotBeConsumedAfterLockAndUnlock() throws Exception {
+        AtomicInteger epoch = new AtomicInteger();
+        PhotoExports.setCheckFactoryForTests(ignored -> {
+            int captured = epoch.get();
+            return () -> { if (captured != epoch.get()) throw new java.io.IOException("locked"); };
+        });
+        model.start(SOURCE, PhotoExportViewModel.Kind.DOCUMENT);
+        await(() -> !model.isBusy());
+        PhotoExportViewModel.State ready = model.state().getValue();
+        assertNotNull(ready.photo); assertTrue(ready.photo.file.isFile());
+        epoch.incrementAndGet(); // lock and later unlock invalidate the original operation
+        assertFalse(ready.validForConsumption()); assertFalse(ready.photo.file.exists());
     }
 
     private ViewModelProvider models() {

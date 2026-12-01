@@ -6,6 +6,8 @@ import android.os.Handler;
 import android.os.Looper;
 
 import com.vktea.api.VKApi;
+import com.vktea.auth.Session;
+import com.vktea.pin.PinGuard;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -35,6 +37,10 @@ public final class WallPostPublisher {
 
     private static final long MAX_PHOTO_BYTES = 20L * 1024 * 1024;
     private final Context context;
+    interface Gate { boolean allowed(); }
+    interface ApiRequest { JSONObject request(String method, String params) throws Exception; }
+    private final Gate testGate;
+    private final ApiRequest testApi;
     private final OkHttpClient client = new OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(60, TimeUnit.SECONDS)
@@ -42,34 +48,55 @@ public final class WallPostPublisher {
 
     public WallPostPublisher(Context context) {
         this.context = context.getApplicationContext();
+        this.testGate = null; this.testApi = null;
+    }
+
+    WallPostPublisher(Context context, Gate gate, ApiRequest api) {
+        this.context = context.getApplicationContext(); this.testGate = gate; this.testApi = api;
     }
 
     /** Публикует запись: сначала грузит фото (если есть), затем wall.post. */
     public void publish(String message, List<Uri> photos, Callback callback) {
+        long epoch = PinGuard.operationEpoch(), session = Session.generation();
+        Gate gate = testGate != null ? testGate : () -> Session.generation() == session
+                && PinGuard.operationAllowed(context, epoch);
         new Thread(() -> {
+            boolean posted = false;
             try {
+                check(gate);
                 List<String> attachments = new ArrayList<>();
                 for (Uri photo : photos) {
-                    String attachment = uploadWallPhoto(photo);
+                    check(gate);
+                    String attachment = uploadWallPhoto(photo, gate);
+                    check(gate);
                     if (attachment != null) attachments.add(attachment);
                 }
                 if (message.trim().isEmpty() && attachments.isEmpty()) {
                     deliverError(callback, "Пустая запись");
                     return;
                 }
-                post(message, attachments, callback);
+                check(gate);
+                posted = true;
+                long postId = post(message, attachments, gate);
+                new Handler(Looper.getMainLooper()).post(() -> {
+                    if (gate.allowed()) callback.onPublished(postId);
+                    else callback.onError("Не удалось подтвердить публикацию. Проверьте стену после разблокировки.");
+                });
             } catch (Exception e) {
-                deliverError(callback, e.getMessage() == null ? "Не удалось опубликовать" : e.getMessage());
+                deliverError(callback, posted
+                        ? "Не удалось подтвердить публикацию. Проверьте стену после разблокировки."
+                        : "Не удалось опубликовать запись. Проверьте соединение и попробуйте снова.");
             }
         }, "wall-post").start();
     }
 
-    private String uploadWallPhoto(Uri photo) throws Exception {
-        JSONObject server = request("photos.getWallUploadServer", "");
+    private String uploadWallPhoto(Uri photo, Gate gate) throws Exception {
+        JSONObject server = request("photos.getWallUploadServer", "", gate);
         String uploadUrl = server.getJSONObject("response").optString("upload_url", "");
         if (uploadUrl.isEmpty()) throw new IllegalStateException("Нет адреса загрузки");
 
-        byte[] bytes = read(photo);
+        byte[] bytes = read(photo, gate);
+        check(gate);
         if (bytes.length > MAX_PHOTO_BYTES) throw new IllegalStateException("Фото больше 20 МБ");
         RequestBody body = new MultipartBody.Builder().setType(MultipartBody.FORM)
                 .addFormDataPart("photo", "photo.jpg",
@@ -83,30 +110,37 @@ public final class WallPostPublisher {
             }
             uploaded = response.body().string();
         }
+        check(gate);
         JSONObject result = new JSONObject(uploaded);
         JSONObject saved = request("photos.saveWallPhoto",
                 "server=" + result.optString("server")
                         + "&photo=" + Uri.encode(result.optString("photo"))
-                        + "&hash=" + result.optString("hash"));
+                        + "&hash=" + result.optString("hash"), gate);
         JSONArray items = saved.optJSONArray("response");
         if (items == null || items.length() == 0) throw new IllegalStateException("Фото не сохранено");
         JSONObject item = items.getJSONObject(0);
         return "photo" + item.optLong("owner_id") + "_" + item.optLong("id");
     }
 
-    private void post(String message, List<String> attachments, Callback callback) throws Exception {
+    private long post(String message, List<String> attachments, Gate gate) throws Exception {
         StringBuilder params = new StringBuilder("message=").append(Uri.encode(message));
         if (!attachments.isEmpty()) {
             params.append("&attachments=").append(String.join(",", attachments));
         }
-        JSONObject response = request("wall.post", params.toString());
+        JSONObject response = request("wall.post", params.toString(), gate);
         long postId = response.optJSONObject("response") == null ? 0
                 : response.getJSONObject("response").optLong("post_id", 0);
-        new Handler(Looper.getMainLooper()).post(() -> callback.onPublished(postId));
+        return postId;
     }
 
     /** Синхронный вызов VKApi: публикация идёт в своём потоке. */
-    private JSONObject request(String method, String params) throws Exception {
+    private JSONObject request(String method, String params, Gate gate) throws Exception {
+        check(gate);
+        if (testApi != null) {
+            JSONObject reply = testApi.request(method, params);
+            check(gate);
+            return reply;
+        }
         final Object lock = new Object();
         final JSONObject[] result = new JSONObject[1];
         final Exception[] failure = new Exception[1];
@@ -119,8 +153,9 @@ public final class WallPostPublisher {
             }
         });
         synchronized (lock) {
-            while (result[0] == null && failure[0] == null) lock.wait(30000);
+            while (result[0] == null && failure[0] == null) { lock.wait(1000); check(gate); }
         }
+        check(gate);
         if (failure[0] != null) throw failure[0];
         if (result[0] == null) throw new IllegalStateException("Таймаут запроса");
         JSONObject error = result[0].optJSONObject("error");
@@ -128,13 +163,14 @@ public final class WallPostPublisher {
         return result[0];
     }
 
-    private byte[] read(Uri uri) throws Exception {
+    private byte[] read(Uri uri, Gate gate) throws Exception {
         try (InputStream in = context.getContentResolver().openInputStream(uri);
              java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream()) {
             if (in == null) throw new IllegalStateException("Файл недоступен");
             byte[] buffer = new byte[16384];
             int read;
             while ((read = in.read(buffer)) != -1) {
+                check(gate);
                 out.write(buffer, 0, read);
                 if (out.size() > MAX_PHOTO_BYTES) throw new IllegalStateException("Фото больше 20 МБ");
             }
@@ -144,5 +180,9 @@ public final class WallPostPublisher {
 
     private void deliverError(Callback callback, String message) {
         new Handler(Looper.getMainLooper()).post(() -> callback.onError(message));
+    }
+
+    private static void check(Gate gate) throws java.io.IOException {
+        if (!gate.allowed()) throw new java.io.IOException("Operation no longer current");
     }
 }

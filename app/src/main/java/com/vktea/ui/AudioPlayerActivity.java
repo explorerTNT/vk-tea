@@ -114,6 +114,7 @@ public class AudioPlayerActivity extends AppCompatActivity {
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (com.vktea.pin.PinGuard.interceptExternal(this, getIntent())) return;
         if (!Session.isAuthorized(this)) {
             finish();
             return;

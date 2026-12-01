@@ -35,10 +35,18 @@ public class NewPostActivity extends AppCompatActivity {
     private final List<Uri> photos = new ArrayList<>();
     private ActivityResultLauncher<Intent> picker;
     private boolean publishing;
+    private Intent deferredPhotoResult;
+    private long pickerSession;
+    private boolean foreground;
+    private final Runnable resumePhotoResult = this::resumeDeferredPhotoResult;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        pickerSession = savedInstanceState == null ? com.vktea.auth.Session.generation()
+                : savedInstanceState.getLong("pin_photo_session", -1);
+        if (savedInstanceState != null && savedInstanceState.getBoolean("pin_photo_deferred"))
+            Toast.makeText(this, R.string.pin_result_cancelled, Toast.LENGTH_LONG).show();
         setContentView(R.layout.activity_new_post);
 
         Toolbar toolbar = findViewById(R.id.newpost_toolbar);
@@ -53,15 +61,15 @@ public class NewPostActivity extends AppCompatActivity {
         picker = registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
             Intent data = result.getData();
             if (result.getResultCode() != Activity.RESULT_OK || data == null) return;
-            if (data.getClipData() != null) {
-                android.content.ClipData clip = data.getClipData();
-                for (int i = 0; i < clip.getItemCount() && photos.size() < MAX_PHOTOS; i++) {
-                    addPhoto(clip.getItemAt(i).getUri());
-                }
-            } else if (data.getData() != null) {
-                addPhoto(data.getData());
+            if (pickerSession != com.vktea.auth.Session.generation()) {
+                Toast.makeText(this, R.string.pin_result_cancelled, Toast.LENGTH_LONG).show(); return;
             }
-            renderAttachments();
+            if (com.vktea.pin.PinGuard.isLocked(this)) {
+                deferredPhotoResult = new Intent(data);
+                com.vktea.pin.PinGuard.addUnlockListener(resumePhotoResult);
+                return;
+            }
+            applyPhotoResult(data, false);
         });
 
         ImageView photoButton = findViewById(R.id.newpost_btn_photo);
@@ -72,7 +80,37 @@ public class NewPostActivity extends AppCompatActivity {
         }
     }
 
+    private void resumeDeferredPhotoResult() {
+        if (!foreground || deferredPhotoResult == null || isDestroyed() || isFinishing() || com.vktea.pin.PinGuard.isLocked(this)) return;
+        Intent data = deferredPhotoResult; deferredPhotoResult = null;
+        com.vktea.pin.PinGuard.removeUnlockListener(resumePhotoResult);
+        if (pickerSession != com.vktea.auth.Session.generation()) {
+            Toast.makeText(this, R.string.pin_result_cancelled, Toast.LENGTH_LONG).show(); return;
+        }
+        applyPhotoResult(data, true);
+    }
+    private void applyPhotoResult(Intent data, boolean requireGrant) {
+            if (data.getClipData() != null) {
+                android.content.ClipData clip = data.getClipData();
+                for (int i = 0; i < clip.getItemCount() && photos.size() < MAX_PHOTOS; i++) {
+                    addPhotoResult(clip.getItemAt(i).getUri(), requireGrant);
+                }
+            } else if (data.getData() != null) {
+                addPhotoResult(data.getData(), requireGrant);
+            }
+            renderAttachments();
+    }
+    private void addPhotoResult(Uri uri, boolean requireGrant) {
+        if (requireGrant && (uri == null || !"content".equalsIgnoreCase(uri.getScheme())
+                || checkUriPermission(uri, android.os.Process.myPid(), android.os.Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED)) {
+            Toast.makeText(this, R.string.pin_result_cancelled, Toast.LENGTH_LONG).show(); return;
+        }
+        addPhoto(uri);
+    }
+
     private void choosePhotos() {
+        if (com.vktea.pin.PinGuard.isLocked(this)) return;
         if (photos.size() >= MAX_PHOTOS) {
             Toast.makeText(this, getString(R.string.post_create_limit, MAX_PHOTOS), Toast.LENGTH_SHORT).show();
             return;
@@ -83,11 +121,25 @@ public class NewPostActivity extends AppCompatActivity {
                 .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
         try {
+            pickerSession = com.vktea.auth.Session.generation();
             picker.launch(intent);
         } catch (RuntimeException ignored) {
             Toast.makeText(this, R.string.post_create_no_picker, Toast.LENGTH_SHORT).show();
         }
     }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        state.putLong("pin_photo_session", pickerSession);
+        state.putBoolean("pin_photo_deferred", deferredPhotoResult != null);
+        super.onSaveInstanceState(state);
+    }
+    @Override protected void onDestroy() {
+        com.vktea.pin.PinGuard.removeUnlockListener(resumePhotoResult);
+        deferredPhotoResult = null;
+        super.onDestroy();
+    }
+    @Override protected void onResume() { super.onResume(); foreground = true; resumeDeferredPhotoResult(); }
+    @Override protected void onPause() { foreground = false; super.onPause(); }
 
     private void addPhoto(Uri uri) {
         if (uri != null && !photos.contains(uri) && photos.size() < MAX_PHOTOS) photos.add(uri);
@@ -129,6 +181,7 @@ public class NewPostActivity extends AppCompatActivity {
     }
 
     private void publish() {
+        if (com.vktea.pin.PinGuard.isLocked(this)) return;
         if (publishing) return;
         String message = input.getText().toString();
         if (message.trim().isEmpty() && photos.isEmpty()) {

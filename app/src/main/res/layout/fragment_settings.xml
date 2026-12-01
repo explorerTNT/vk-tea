@@ -89,6 +89,7 @@
             android:textSize="15sp" />
 
         <include layout="@layout/settings_chat_privacy" />
+        <include layout="@layout/settings_pin_entry" />
 
         <TextView
             android:layout_width="match_parent"
