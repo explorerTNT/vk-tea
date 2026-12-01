@@ -3,6 +3,8 @@ package com.vktea.audio;
 import static org.junit.Assert.*;
 
 import android.content.Context;
+import android.content.Intent;
+import android.net.Uri;
 
 import androidx.media3.common.ForwardingPlayer;
 import androidx.media3.common.MediaItem;
@@ -50,6 +52,49 @@ public class AudioQueueEnqueuerTest {
         timeline.release();
         AudioSources.clearPrivateAccess();
         context.getSharedPreferences("session", Context.MODE_PRIVATE).edit().clear().commit();
+    }
+
+    @Test public void documentWithTemporaryGrantIsMarkedAndNeverAutoplays() {
+        timeline.setPlayWhenReady(true);
+        Uri uri = Uri.parse("content://synthetic.documents/document/7");
+        assertEquals(AudioQueueEnqueuer.Result.REQUESTED_TEMPORARY_PAUSED,
+                AudioQueueEnqueuer.requestLocal(context, player, uri, Intent.FLAG_GRANT_READ_URI_PERMISSION, generation));
+        assertFalse(timeline.getPlayWhenReady());
+        assertEquals(1, timeline.getMediaItemCount());
+        assertEquals(uri, timeline.getMediaItemAt(0).localConfiguration.uri);
+        assertFalse(timeline.getMediaItemAt(0).mediaId.contains(uri.toString()));
+        assertEquals(0, player.plays);
+        assertEquals(0, player.prepares);
+    }
+
+    @Test public void pickerTakesPersistableReadGrantBeforePlayerConnects() {
+        Uri uri = Uri.parse("content://synthetic.documents/document/8");
+        int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION;
+        try {
+            assertEquals(AudioQueueEnqueuer.Result.REQUESTED,
+                    AudioQueueEnqueuer.captureLocalGrant(context, uri, flags, generation));
+            assertTrue(context.getContentResolver().getPersistedUriPermissions().stream()
+                    .anyMatch(p -> uri.equals(p.getUri()) && p.isReadPermission()));
+            assertEquals(AudioQueueEnqueuer.Result.REQUESTED,
+                    AudioQueueEnqueuer.requestLocal(context, player, uri, flags, generation));
+            assertFalse(timeline.getPlayWhenReady());
+        } finally {
+            context.getContentResolver().releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        }
+    }
+
+    @Test public void pickerRejectsSecretsAndStaleSessionBeforeTakingGrant() {
+        Uri unsafe = Uri.parse("content://synthetic.documents/document/9?secret=synthetic");
+        int flags = Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION;
+        assertEquals(AudioQueueEnqueuer.Result.UNAVAILABLE,
+                AudioQueueEnqueuer.captureLocalGrant(context, unsafe, flags, generation));
+        Uri safe = Uri.parse("content://synthetic.documents/document/9");
+        Session.save(context, "other-synthetic-token", "41");
+        assertEquals(AudioQueueEnqueuer.Result.SESSION_CHANGED,
+                AudioQueueEnqueuer.captureLocalGrant(context, safe, flags, generation));
+        assertFalse(context.getContentResolver().getPersistedUriPermissions().stream()
+                .anyMatch(p -> safe.equals(p.getUri()) || unsafe.equals(p.getUri())));
+        assertEquals(0, timeline.getMediaItemCount());
     }
 
     @Test public void appendPreservesCurrentPositionAndDoesNotStartPausedPlayer() {

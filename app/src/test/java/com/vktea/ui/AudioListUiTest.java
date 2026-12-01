@@ -9,6 +9,9 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
+import android.app.Activity;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Looper;
 import android.view.View;
@@ -53,6 +56,7 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.LooperMode;
 import org.robolectric.shadows.ShadowDialog;
 import org.robolectric.shadows.ShadowToast;
+import org.robolectric.shadows.ShadowActivity;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -73,6 +77,79 @@ public class AudioListUiTest {
     private FakeRepository repository;
     private VkAudioViewModel model;
     private RecordingPlayer playback;
+
+    @Test public void localPickerResultAfterRotationWaitsForControllerAndAddsOnce() throws Exception {
+        java.lang.reflect.Method launch = AudioFragment.class.getDeclaredMethod("chooseLocalDocument", long.class);
+        launch.setAccessible(true);
+        launch.invoke(fragment, Session.generation());
+        ShadowActivity.IntentForResult request = shadowOf(activity).getNextStartedActivityForResult();
+        assertNotNull(request);
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT, request.intent.getAction());
+        assertTrue(request.intent.hasCategory(Intent.CATEGORY_OPENABLE));
+        assertEquals("audio/*", request.intent.getType());
+        assertTrue((request.intent.getFlags() & Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0);
+
+        controller.recreate();
+        activity = controller.get();
+        fragment = (CatalogFragment) activity.getSupportFragmentManager().findFragmentById(R.id.content);
+        playback.available = false;
+        java.lang.reflect.Field connectionFailed = AudioFragment.class.getDeclaredField("connectionFailed");
+        connectionFailed.setAccessible(true);
+        connectionFailed.setBoolean(fragment, false);
+        Uri uri = Uri.parse("content://synthetic.documents/document/rotation");
+        Intent result = new Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try {
+            shadowOf(activity).callOnActivityResult(request.requestCode, Activity.RESULT_OK, result);
+            assertEquals(1, playback.items.size());
+            assertTrue(activity.getContentResolver().getPersistedUriPermissions().stream()
+                    .anyMatch(p -> uri.equals(p.getUri()) && p.isReadPermission()));
+            playback.available = true;
+            java.lang.reflect.Method deliver = AudioFragment.class.getDeclaredMethod("deliverLocalDocument");
+            deliver.setAccessible(true);
+            deliver.invoke(fragment);
+            deliver.invoke(fragment);
+            assertEquals(2, playback.items.size());
+            assertEquals(uri, playback.items.get(1).localConfiguration.uri);
+            assertFalse(playback.playWhenReady);
+            assertEquals(0, playback.prepares);
+        } finally {
+            if (activity.getContentResolver().getPersistedUriPermissions().stream().anyMatch(p -> uri.equals(p.getUri())))
+                activity.getContentResolver().releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        }
+    }
+
+    @Test public void localPickerResultAfterSessionChangeNeverKeepsGrantOrQueuesTrack() throws Exception {
+        java.lang.reflect.Method launch = AudioFragment.class.getDeclaredMethod("chooseLocalDocument", long.class);
+        launch.setAccessible(true);
+        launch.invoke(fragment, Session.generation());
+        ShadowActivity.IntentForResult request = shadowOf(activity).getNextStartedActivityForResult();
+        assertNotNull(request);
+        Session.save(RuntimeEnvironment.getApplication(), "other-synthetic-token", "2");
+        Uri uri = Uri.parse("content://synthetic.documents/document/stale");
+        Intent result = new Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        shadowOf(activity).callOnActivityResult(request.requestCode, Activity.RESULT_OK, result);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(1, playback.items.size());
+        assertFalse(activity.getContentResolver().getPersistedUriPermissions().stream()
+                .anyMatch(p -> uri.equals(p.getUri())));
+    }
+
+    @Test public void queueWarningCombinesFailureAndLocalFileForCurrentAccountOnly() {
+        Context context = RuntimeEnvironment.getApplication();
+        context.getSharedPreferences("audio_queue_notice", Context.MODE_PRIVATE).edit().clear()
+                .putString("account", "1").putInt("excluded", 2).putInt("unavailable", 1)
+                .putBoolean("local_file_error", true).putBoolean("failed", true).commit();
+        fragment.showQueueNotice(Session.generation() - 1);
+        assertTrue(context.getSharedPreferences("audio_queue_notice", Context.MODE_PRIVATE).contains("account"));
+        fragment.showQueueNotice(Session.generation());
+        String message = String.valueOf(ShadowToast.getTextOfLatestToast());
+        assertTrue(message.contains(context.getString(R.string.audio_queue_items_not_restored, 2, 1)));
+        assertTrue(message.contains(context.getString(R.string.audio_local_item_unavailable)));
+        assertTrue(message.contains(context.getString(R.string.audio_queue_state_failed)));
+        assertFalse(context.getSharedPreferences("audio_queue_notice", Context.MODE_PRIVATE).contains("account"));
+    }
 
     @Before
     public void prepareSyntheticCatalogAndPlayer() {
@@ -687,7 +764,7 @@ public class AudioListUiTest {
                 @Override public <T extends ViewModel> T create(Class<T> type) { return type.cast(model); }
             };
         }
-        @Override protected Player playbackPlayer() { return playback.player; }
+        @Override protected Player playbackPlayer() { return playback.available ? playback.player : null; }
         @Override protected void openPlayer() { opened++; }
     }
 
@@ -769,6 +846,7 @@ public class AudioListUiTest {
         int replacements;
         int prepares;
         boolean playWhenReady;
+        boolean available = true;
         final Player player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(),
                 new Class<?>[]{Player.class}, (proxy, method, args) -> {
                     switch (method.getName()) {

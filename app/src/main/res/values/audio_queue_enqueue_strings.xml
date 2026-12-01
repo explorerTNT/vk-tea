@@ -2,9 +2,9 @@
 <resources>
     <string name="audio_enqueue">Добавить в очередь</string>
     <string name="audio_enqueue_requested">Добавление в очередь запрошено</string>
-    <string name="audio_enqueue_temporary">Добавление запрошено. Смешанная очередь не восстанавливается после перезапуска приложения.</string>
+    <string name="audio_enqueue_temporary">Добавление запрошено. Ссылки и файлы без постоянного доступа не восстановятся после перезапуска.</string>
     <string name="audio_enqueue_paused">Добавление запрошено. Запустите плеер вручную.</string>
-    <string name="audio_enqueue_temporary_paused">Добавление запрошено. Запустите плеер вручную; смешанная очередь не восстанавливается после перезапуска приложения.</string>
+    <string name="audio_enqueue_temporary_paused">Добавление запрошено. Запустите плеер вручную. Ссылки и файлы без постоянного доступа не восстановятся после перезапуска.</string>
     <string name="audio_enqueue_duplicate">Аудиозапись уже в очереди</string>
     <string name="audio_enqueue_full">Очередь заполнена: максимум 2000 записей</string>
     <string name="audio_enqueue_unavailable">Эта аудиозапись недоступна</string>
@@ -12,4 +12,6 @@
     <string name="audio_enqueue_session_changed">Аккаунт изменился. Обновите аудиозаписи.</string>
     <string name="audio_enqueue_unconfirmed">Не удалось подтвердить команду. Проверьте очередь.</string>
     <string name="audio_enqueue_pending">Предыдущий запрос ещё не подтверждён. Проверьте очередь; при необходимости закройте и откройте раздел аудио.</string>
+    <string name="audio_local_add">Добавить аудиофайл в очередь</string>
+    <string name="audio_local_picker_unavailable">Не удалось открыть выбор аудиофайла.</string>
 </resources>
