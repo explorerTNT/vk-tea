@@ -11,6 +11,7 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.os.Looper;
 import android.content.Context;
+import android.net.Uri;
 
 import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
@@ -19,11 +20,14 @@ import androidx.media3.common.MimeTypes;
 import androidx.media3.common.Timeline;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.datasource.TransferListener;
+import androidx.media3.datasource.DataSpec;
+import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.exoplayer.analytics.PlayerId;
 import androidx.media3.exoplayer.drm.DrmSessionManagerProvider;
 import androidx.media3.exoplayer.source.BaseMediaSource;
 import androidx.media3.exoplayer.source.MediaPeriod;
 import androidx.media3.exoplayer.source.MediaSource;
+import androidx.media3.exoplayer.source.LoadEventInfo;
 import androidx.media3.exoplayer.source.SinglePeriodTimeline;
 import androidx.media3.exoplayer.upstream.Allocator;
 import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy;
@@ -106,6 +110,38 @@ public class VkAudioMediaSourceFactoryTest {
         assertEquals("Synthetic public title", window.mediaItem.mediaMetadata.title);
         assertNull(window.mediaItem.mediaMetadata.extras);
         assertEquals(60_000, window.getDurationMs());
+    }
+
+    @Test
+    public void childHttp403IsAttributedAndRepreparationResolvesFreshHlsUrl() {
+        AudioSourceErrorTracker errors = new AudioSourceErrorTracker();
+        VkAudioMediaSourceFactory tracked = new VkAudioMediaSourceFactory(delegate, repository,
+                authorized::get, null, VkAudioIds::apiId, errors);
+        MediaSource source = tracked.createMediaSource(publicTrack());
+        Binding first = prepare(source);
+        repository.succeed(0, Collections.singletonList(
+                resolved(73, 42, "https://cdn.example.invalid/old.m3u8", true)));
+        shadowOf(Looper.getMainLooper()).idle();
+
+        DataSpec spec = new DataSpec.Builder().setUri(Uri.parse("https://cdn.example.invalid/segment.aac"))
+                .setPosition(8192).setLength(4096).build();
+        HttpDataSource.InvalidResponseCodeException error = new HttpDataSource.InvalidResponseCodeException(
+                403, "synthetic", null, Collections.emptyMap(), spec, new byte[0]);
+        // Media3's flag means this load will not be retried; the final failure must still be tracked.
+        delegate.children.get(0).emitLoadError(error, true);
+        shadowOf(Looper.getMainLooper()).idle();
+        AudioSourceErrorTracker.Failure failure = errors.consume(error, com.vktea.auth.Session.generation());
+        assertNotNull(failure);
+        assertEquals("vk-audio:42_73", failure.mediaId);
+
+        first.release();
+        Binding second = prepare(source);
+        assertEquals(2, repository.pending.size());
+        repository.succeed(1, Collections.singletonList(
+                resolved(73, 42, "https://cdn.example.invalid/fresh.m3u8", true)));
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals("/fresh.m3u8", delegate.items.get(1).localConfiguration.uri.getPath());
+        assertNotNull(second.timeline);
     }
 
     @Test
@@ -356,6 +392,11 @@ public class VkAudioMediaSourceFactoryTest {
         int releaseCount;
 
         FakeSource(MediaItem item) { this.item = item; }
+
+        void emitLoadError(HttpDataSource.InvalidResponseCodeException error, boolean noRetry) {
+            LoadEventInfo info = new LoadEventInfo(1, error.dataSpec, 0);
+            createEventDispatcher(null).loadError(info, C.DATA_TYPE_MEDIA, error, noRetry);
+        }
 
         @Override public MediaItem getMediaItem() { return item; }
         @Override protected void prepareSourceInternal(TransferListener listener) {

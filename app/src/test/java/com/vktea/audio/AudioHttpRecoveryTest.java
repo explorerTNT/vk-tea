@@ -78,12 +78,61 @@ public class AudioHttpRecoveryTest {
         assertEquals(1, player.prepareCount);
     }
 
+    @Test public void hlsManifest403CanRefreshTheCurrentSource() {
+        fail("vk-audio:41_9", http(403, "https://synthetic.invalid/master.m3u8", 0, -1));
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(1, player.prepareCount);
+        assertEquals(27_000, player.getCurrentPosition());
+        assertEquals("vk-audio:41_9", player.getCurrentMediaItem().mediaId);
+        assertEquals(2, player.getMediaItemCount());
+    }
+
+    @Test public void hlsSegment403WithByteRangeCanRefreshTheCurrentSource() {
+        fail("vk-audio:41_9", http(403, "https://synthetic.invalid/segment.aac", 8192, 4096));
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(1, player.prepareCount);
+        assertEquals(27_000, player.getCurrentPosition());
+        assertEquals("vk-audio:41_9", player.getCurrentMediaItem().mediaId);
+    }
+
+    @Test public void recoverableHttpStatusesShareOneAttemptBudget() {
+        fail("vk-audio:41_9", http(403));
+        shadowOf(Looper.getMainLooper()).idle();
+        fail("vk-audio:41_9", http(404));
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(1, player.prepareCount);
+
+        recovery.onMediaItemTransition(item("vk-audio:41_9"), Player.MEDIA_ITEM_TRANSITION_REASON_SEEK);
+        fail("vk-audio:41_9", http(404));
+        shadowOf(Looper.getMainLooper()).idle();
+        fail("vk-audio:41_9", http(403));
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(2, player.prepareCount);
+    }
+
+    @Test public void recovery403IsCancelledOnPauseOrSessionChange() {
+        fail("vk-audio:41_9", http(403));
+        player.ready = false;
+        recovery.onPlayWhenReadyChanged(false, Player.PLAY_WHEN_READY_CHANGE_REASON_USER_REQUEST);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(0, player.prepareCount);
+
+        player.ready = true;
+        recovery.onMediaItemTransition(item("vk-audio:41_9"), Player.MEDIA_ITEM_TRANSITION_REASON_SEEK);
+        fail("vk-audio:41_9", http(403));
+        session.incrementAndGet();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(0, player.prepareCount);
+    }
+
     @Test public void nextSourceAndDuplicateIdCannotTriggerCurrentRecovery() {
         fail("vk-audio:41_10", http(404));
+        fail("vk-audio:41_10", http(403, "https://synthetic.invalid/next.m3u8", 0, -1));
         shadowOf(Looper.getMainLooper()).idle();
         assertEquals(0, player.prepareCount);
         timeline.setMediaItems(Arrays.asList(item("vk-audio:41_9"), item("vk-audio:41_9")));
         fail("vk-audio:41_9", http(404));
+        fail("vk-audio:41_9", http(403));
         shadowOf(Looper.getMainLooper()).idle();
         assertEquals(0, player.prepareCount);
     }
@@ -94,8 +143,11 @@ public class AudioHttpRecoveryTest {
         player.error = playback(http(404)); // same status, different throwable identity
         recovery.onPlayerError(player.error);
         shadowOf(Looper.getMainLooper()).idle();
-        fail("vk-audio:41_9", http(403));
+        fail("vk-audio:41_9", http(401));
+        fail("vk-audio:41_9", http(416, "https://synthetic.invalid/track.mp3", 5000, 100));
         fail("vk-audio:41_9", http(429));
+        fail("vk-audio:41_9", http(500));
+        fail("vk-audio:41_9", http(503));
         shadowOf(Looper.getMainLooper()).idle();
         assertEquals(0, player.prepareCount);
     }
@@ -160,8 +212,12 @@ public class AudioHttpRecoveryTest {
         return new PlaybackException("synthetic", cause, PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS);
     }
     private static HttpDataSource.InvalidResponseCodeException http(int code) {
+        return http(code, "https://synthetic.invalid/", 0, -1);
+    }
+    private static HttpDataSource.InvalidResponseCodeException http(int code, String url, long position, long length) {
+        DataSpec spec = new DataSpec.Builder().setUri(Uri.parse(url)).setPosition(position).setLength(length).build();
         return new HttpDataSource.InvalidResponseCodeException(code, "synthetic", null,
-                Collections.emptyMap(), new DataSpec(Uri.parse("https://synthetic.invalid/")), new byte[0]);
+                Collections.emptyMap(), spec, new byte[0]);
     }
     private static MediaItem item(String id) {
         return new MediaItem.Builder().setMediaId(id).setUri("content://synthetic.audio/" + id.hashCode()).build();

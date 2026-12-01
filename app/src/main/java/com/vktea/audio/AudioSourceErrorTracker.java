@@ -16,8 +16,11 @@ final class AudioSourceErrorTracker {
     private final WeakHashMap<Throwable, Failure> failures = new WeakHashMap<>();
 
     synchronized void record(String mediaId, SourceKey source, long session, IOException error) {
-        if (!(error instanceof HttpDataSource.InvalidResponseCodeException)
-                || ((HttpDataSource.InvalidResponseCodeException) error).responseCode != 404) return;
+        if (!(error instanceof HttpDataSource.InvalidResponseCodeException)) return;
+        int status = ((HttpDataSource.InvalidResponseCodeException) error).responseCode;
+        // A CDN can reject an expired signed resource with either status. Neither
+        // proves expiry; the player applies a shared, one-attempt recovery budget.
+        if (status != 403 && status != 404) return;
         Failure old = failures.get(error);
         if (old != null) {
             if (old.source != source) old.ambiguous = true;
