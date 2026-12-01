@@ -125,6 +125,111 @@ public class SearchActivityTest {
         assertEquals("New Test", resultTitle());
     }
 
+    private androidx.appcompat.app.AlertDialog filters() {
+        activity.findViewById(R.id.search_people_filters).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        return (androidx.appcompat.app.AlertDialog) org.robolectric.shadows.ShadowDialog.getLatestDialog();
+    }
+
+    @Test public void filtersApplyOnlyToPeopleAndInvalidateOldResponses() throws Exception {
+        TabLayout tabs = activity.findViewById(R.id.search_tabs);
+        tabs.getTabAt(1).select(); input().setText("name & city"); advance();
+        androidx.appcompat.app.AlertDialog dialog = filters();
+        ((android.widget.Spinner) dialog.findViewById(R.id.search_filter_sex)).setSelection(2);
+        ((EditText) dialog.findViewById(R.id.search_filter_age_from)).setText("21");
+        ((EditText) dialog.findViewById(R.id.search_filter_age_to)).setText("35");
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        assertEquals(2, Api.calls.size());
+        assertTrue(Api.calls.get(1).params.contains("sex=2&age_from=21&age_to=35"));
+        assertTrue(Api.calls.get(1).params.contains("offset=0"));
+        Api.calls.get(0).callback.success(user(1, "Stale"));
+        assertEquals(0, list().getAdapter().getItemCount());
+        tabs.getTabAt(2).select();
+        assertEquals(View.GONE, activity.findViewById(R.id.search_people_filters).getVisibility());
+        assertEquals("groups.search", Api.calls.get(2).method);
+        assertFalse(Api.calls.get(2).params.contains("age_"));
+        assertFalse(Api.calls.get(2).params.contains("sex="));
+        tabs.getTabAt(0).select();
+        assertEquals("search.getHints", Api.calls.get(3).method);
+        assertFalse(Api.calls.get(3).params.contains("age_"));
+        assertFalse(Api.calls.get(3).params.contains("sex="));
+    }
+
+    @Test public void invalidRangeKeepsDialogOpenAndDoesNotSearch() {
+        ((TabLayout) activity.findViewById(R.id.search_tabs)).getTabAt(1).select();
+        input().setText("term"); advance();
+        androidx.appcompat.app.AlertDialog dialog = filters();
+        ((EditText) dialog.findViewById(R.id.search_filter_age_from)).setText("60");
+        ((EditText) dialog.findViewById(R.id.search_filter_age_to)).setText("20");
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        assertTrue(dialog.isShowing());
+        assertEquals(View.VISIBLE, dialog.findViewById(R.id.search_filter_error).getVisibility());
+        assertEquals(1, Api.calls.size());
+    }
+
+    @Test public void nextPageIsResetByFilterAndAccountChanges() throws Exception {
+        ((TabLayout) activity.findViewById(R.id.search_tabs)).getTabAt(1).select();
+        input().setText("term"); advance();
+        Api.calls.get(0).callback.success(new JSONObject("{response:{count:3,items:[{id:1,first_name:'First'}]}}"));
+        activity.findViewById(R.id.search_more).performClick();
+        assertTrue(Api.calls.get(1).params.contains("offset=1"));
+        androidx.appcompat.app.AlertDialog dialog = filters();
+        ((EditText) dialog.findViewById(R.id.search_filter_age_from)).setText("18");
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        assertTrue(Api.calls.get(2).params.contains("offset=0"));
+        assertTrue(Api.calls.get(2).params.contains("age_from=18"));
+        Api.calls.get(1).callback.success(user(2, "Late"));
+        assertEquals(0, list().getAdapter().getItemCount());
+        Session.save(activity, "another-synthetic-token", "2");
+        shadowOf(Looper.getMainLooper()).idle();
+        assertTrue(Api.calls.get(3).params.contains("offset=0"));
+        Api.calls.get(2).callback.success(user(3, "OldAccount"));
+        assertEquals(0, list().getAdapter().getItemCount());
+        Api.calls.get(3).callback.success(user(4, "NewAccount"));
+        assertEquals("NewAccount Test", resultTitle());
+    }
+
+    @Test public void resetRestoresUnfilteredRequest() {
+        ((TabLayout) activity.findViewById(R.id.search_tabs)).getTabAt(1).select();
+        input().setText("term"); advance();
+        androidx.appcompat.app.AlertDialog dialog = filters();
+        ((android.widget.Spinner) dialog.findViewById(R.id.search_filter_sex)).setSelection(1);
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        assertTrue(Api.calls.get(1).params.contains("sex=1"));
+        filters().getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL).performClick();
+        assertFalse(Api.calls.get(2).params.contains("sex="));
+        assertTrue(Api.calls.get(2).params.contains("offset=0"));
+    }
+
+    @Test public void cancelDialogLeavesAppliedFiltersAndResultsUntouched() throws Exception {
+        ((TabLayout) activity.findViewById(R.id.search_tabs)).getTabAt(1).select();
+        input().setText("term"); advance();
+        Api.calls.get(0).callback.success(user(1, "First"));
+        androidx.appcompat.app.AlertDialog dialog = filters();
+        ((EditText) dialog.findViewById(R.id.search_filter_age_from)).setText("25");
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEGATIVE).performClick();
+        assertEquals(1, Api.calls.size());
+        assertEquals("First Test", resultTitle());
+        dialog = filters();
+        assertEquals("", ((EditText) dialog.findViewById(R.id.search_filter_age_from)).getText().toString());
+    }
+
+    @Test public void filtersSurviveRecreation() {
+        ((TabLayout) activity.findViewById(R.id.search_tabs)).getTabAt(1).select();
+        input().setText("term"); advance();
+        androidx.appcompat.app.AlertDialog dialog = filters();
+        ((android.widget.Spinner) dialog.findViewById(R.id.search_filter_sex)).setSelection(2);
+        ((EditText) dialog.findViewById(R.id.search_filter_age_from)).setText("22");
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).performClick();
+        controller.recreate();
+        activity = controller.get();
+        shadowOf(Looper.getMainLooper()).idle();
+        ((TabLayout) activity.findViewById(R.id.search_tabs)).getTabAt(1).select();
+        dialog = filters();
+        assertEquals(2, ((android.widget.Spinner) dialog.findViewById(R.id.search_filter_sex)).getSelectedItemPosition());
+        assertEquals("22", ((EditText) dialog.findViewById(R.id.search_filter_age_from)).getText().toString());
+    }
+
     @Implements(value = VKApi.class, isInAndroidSdk = false)
     public static class Api {
         static final List<Call> calls = new ArrayList<>();

@@ -11,6 +11,8 @@ import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.TextView;
+import android.widget.Spinner;
+import android.widget.ArrayAdapter;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
@@ -60,6 +62,12 @@ public class SearchActivity extends com.vktea.ui.TeaActivity {
     private final Handler debounce = new Handler();
     private long sessionGeneration;
     private boolean started;
+    private PeopleSearchFilters peopleFilters = PeopleSearchFilters.defaults();
+    private TextView filterButton;
+    private View moreButton;
+    private int peopleOffset;
+    private boolean loadingPage, hasMore;
+    private androidx.appcompat.app.AlertDialog filterDialog;
     private final Runnable sessionUpdates = this::onSessionChanged;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
@@ -70,6 +78,17 @@ public class SearchActivity extends com.vktea.ui.TeaActivity {
         list = findViewById(R.id.search_list);
         state = findViewById(R.id.search_state);
         loading = findViewById(R.id.search_loading);
+        filterButton = findViewById(R.id.search_people_filters);
+        moreButton = findViewById(R.id.search_more);
+        filterButton.setOnClickListener(v -> showPeopleFilters());
+        moreButton.setOnClickListener(v -> searchPage(input.getText().toString().trim(), true));
+        if (savedInstanceState != null) {
+            try {
+                peopleFilters = PeopleSearchFilters.validate(savedInstanceState.getInt("filter_sex", 0),
+                        savedInstanceState.getString("filter_from", ""), savedInstanceState.getString("filter_to", ""));
+            } catch (IllegalArgumentException ignored) { peopleFilters = PeopleSearchFilters.defaults(); }
+        }
+        updateFilterButton();
         list.setLayoutManager(new LinearLayoutManager(this));
         list.setAdapter(new Adapter());
         com.vktea.util.RecyclerSteady.steady(list);
@@ -78,6 +97,7 @@ public class SearchActivity extends com.vktea.ui.TeaActivity {
         tabs.addOnTabSelectedListener(new com.google.android.material.tabs.TabLayout.OnTabSelectedListener() {
             @Override public void onTabSelected(com.google.android.material.tabs.TabLayout.Tab t) {
                 tab = t.getPosition();
+                updateFilterButton();
                 debounce.removeCallbacksAndMessages(null);
                 search(input.getText().toString().trim());
             }
@@ -100,6 +120,7 @@ public class SearchActivity extends com.vktea.ui.TeaActivity {
             @Override public void afterTextChanged(android.text.Editable s) {
                 debounce.removeCallbacksAndMessages(null);
                 ++requestGeneration;
+                resetPage();
                 String query = s.toString().trim();
                 if (query.isEmpty()) {
                     showEmpty(R.string.search_empty_query);
@@ -130,6 +151,7 @@ public class SearchActivity extends com.vktea.ui.TeaActivity {
         Session.removeChangeListener(sessionUpdates);
         debounce.removeCallbacksAndMessages(null);
         ++requestGeneration;
+        if (filterDialog != null) filterDialog.dismiss();
         super.onStop();
     }
 
@@ -139,6 +161,8 @@ public class SearchActivity extends com.vktea.ui.TeaActivity {
         sessionGeneration = current;
         debounce.removeCallbacksAndMessages(null);
         ++requestGeneration;
+        if (filterDialog != null) filterDialog.dismiss();
+        resetPage();
         String query = input.getText().toString().trim();
         showEmpty(query.isEmpty() ? R.string.search_empty_query : R.string.search_failed);
         if (!query.isEmpty() && Session.isAuthorized(this)) search(query);
@@ -151,13 +175,27 @@ public class SearchActivity extends com.vktea.ui.TeaActivity {
 
     private void showEmpty(int res) {
         clearResults();
+        resetPage();
         state.setText(res);
         state.setVisibility(View.VISIBLE);
         loading.setVisibility(View.GONE);
     }
 
     private void search(String query) {
+        resetPage();
+        searchPage(query, false);
+    }
+
+    private void resetPage() {
+        peopleOffset = 0;
+        hasMore = false;
+        loadingPage = false;
+        if (moreButton != null) moreButton.setVisibility(View.GONE);
+    }
+
+    private void searchPage(String query, boolean append) {
         if (!started) return;
+        if (append && (tab != 1 || loadingPage || !hasMore)) return;
         final int generation = ++requestGeneration;
         if (query.isEmpty()) {
             showEmpty(R.string.search_empty_query);
@@ -178,15 +216,17 @@ public class SearchActivity extends com.vktea.ui.TeaActivity {
                     + "&fields=photo_100,screen_name&filters=users,groups&count=30";
         } else if (requestTab == 1) {
             method = "users.search";
-            params = "q=" + encoded
-                    + "&count=30&fields=photo_100,online,last_seen";
+            params = peopleFilters.appendTo("q=" + encoded
+                    + "&count=30&offset=" + (append ? peopleOffset : 0) + "&fields=photo_100,online,last_seen");
         } else {
             method = "groups.search";
             params = "q=" + encoded
                     + "&count=30&fields=photo_100,members_count";
         }
         final boolean hints = requestTab == 0;
-        clearResults();
+        if (!append) clearResults();
+        loadingPage = true;
+        moreButton.setVisibility(View.GONE);
         loading.setVisibility(View.VISIBLE);
         state.setVisibility(View.GONE);
         VKApi.get(this, method, params, new VKApi.Callback() {
@@ -200,6 +240,12 @@ public class SearchActivity extends com.vktea.ui.TeaActivity {
                 } else {
                     items = data == null ? null : data.optJSONArray("items");
                 }
+                if (items == null) {
+                    error(new IllegalStateException("Invalid search response"));
+                    return;
+                }
+                final int rawCount = items.length();
+                final int count = data == null ? 0 : data.optInt("count", 0);
                 List<Result> parsed = new ArrayList<>();
                 if (items != null) for (int i = 0; i < items.length(); i++) {
                     JSONObject row = items.optJSONObject(i);
@@ -235,9 +281,16 @@ public class SearchActivity extends com.vktea.ui.TeaActivity {
                 runOnUiThread(() -> {
                     if (!isCurrent(generation, requestSession)) return;
                     loading.setVisibility(View.GONE);
-                    clearResults();
+                    loadingPage = false;
+                    if (!append) clearResults();
+                    int oldCount = results.size();
                     results.addAll(parsed);
-                    if (!results.isEmpty()) list.getAdapter().notifyItemRangeInserted(0, results.size());
+                    if (!parsed.isEmpty()) list.getAdapter().notifyItemRangeInserted(oldCount, parsed.size());
+                    if (requestTab == 1) {
+                        peopleOffset = (append ? peopleOffset : 0) + rawCount;
+                        hasMore = rawCount > 0 && peopleOffset < count;
+                        moreButton.setVisibility(hasMore ? View.VISIBLE : View.GONE);
+                    }
                     if (results.isEmpty()) showEmpty(R.string.search_nothing);
                 });
             }
@@ -246,10 +299,70 @@ public class SearchActivity extends com.vktea.ui.TeaActivity {
                 if (!isCurrent(generation, requestSession)) return;
                 runOnUiThread(() -> {
                     if (!isCurrent(generation, requestSession)) return;
-                    showEmpty(R.string.search_failed);
+                    loadingPage = false;
+                    if (append) {
+                        loading.setVisibility(View.GONE);
+                        moreButton.setVisibility(View.VISIBLE);
+                        android.widget.Toast.makeText(SearchActivity.this, R.string.search_more_failed, android.widget.Toast.LENGTH_SHORT).show();
+                    } else showEmpty(R.string.search_failed);
                 });
             }
         });
+    }
+
+    private void updateFilterButton() {
+        filterButton.setVisibility(tab == 1 ? View.VISIBLE : View.GONE);
+        filterButton.setText(peopleFilters.sex != 0 || peopleFilters.ageFrom != null || peopleFilters.ageTo != null
+                ? R.string.search_people_filters_active : R.string.search_people_filters);
+    }
+
+    private void showPeopleFilters() {
+        if (!started || tab != 1) return;
+        View view = getLayoutInflater().inflate(R.layout.dialog_people_filters, null);
+        Spinner sex = view.findViewById(R.id.search_filter_sex);
+        String[] options = {getString(R.string.search_filter_any), getString(R.string.search_filter_female), getString(R.string.search_filter_male)};
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, options);
+        adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        sex.setAdapter(adapter);
+        sex.setSelection(peopleFilters.sex);
+        EditText from = view.findViewById(R.id.search_filter_age_from);
+        EditText to = view.findViewById(R.id.search_filter_age_to);
+        if (peopleFilters.ageFrom != null) from.setText(String.valueOf(peopleFilters.ageFrom));
+        if (peopleFilters.ageTo != null) to.setText(String.valueOf(peopleFilters.ageTo));
+        filterDialog = new androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle(R.string.search_people_filters).setView(view)
+                .setPositiveButton(R.string.search_filter_apply, null)
+                .setNeutralButton(R.string.search_filter_reset, null)
+                .setNegativeButton(android.R.string.cancel, (dialog, which) -> dialog.dismiss()).create();
+        filterDialog.setOnShowListener(ignored -> {
+            filterDialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
+                try {
+                    peopleFilters = PeopleSearchFilters.validate(sex.getSelectedItemPosition(), from.getText().toString(), to.getText().toString());
+                    applyPeopleFilters();
+                } catch (IllegalArgumentException invalid) {
+                    view.findViewById(R.id.search_filter_error).setVisibility(View.VISIBLE);
+                }
+            });
+            filterDialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> {
+                peopleFilters = PeopleSearchFilters.defaults();
+                applyPeopleFilters();
+            });
+        });
+        filterDialog.show();
+    }
+
+    private void applyPeopleFilters() {
+        filterDialog.dismiss();
+        updateFilterButton();
+        debounce.removeCallbacksAndMessages(null);
+        search(input.getText().toString().trim());
+    }
+
+    @Override protected void onSaveInstanceState(@NonNull Bundle out) {
+        out.putInt("filter_sex", peopleFilters.sex);
+        out.putString("filter_from", peopleFilters.ageFrom == null ? "" : peopleFilters.ageFrom.toString());
+        out.putString("filter_to", peopleFilters.ageTo == null ? "" : peopleFilters.ageTo.toString());
+        super.onSaveInstanceState(out);
     }
 
     private void clearResults() {
