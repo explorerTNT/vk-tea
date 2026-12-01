@@ -1,0 +1,21 @@
+<resources>
+    <string name="pin_lock_title">Введите PIN-код</string>
+    <string name="pin_settings_title">Блокировка PIN-кодом</string>
+    <string name="pin_description">PIN-код должен содержать от 4 до 8 цифр. Если вы его забудете, восстановить доступ можно только очистив данные приложения. При этом будут удалены локальные данные и сохранённые сессии, потребуется повторный вход.</string>
+    <string name="pin_current">Текущий PIN-код</string>
+    <string name="pin_new">Новый PIN-код</string>
+    <string name="pin_confirm">Повторите новый PIN-код</string>
+    <string name="pin_submit">Разблокировать</string>
+    <string name="pin_set">Установить PIN-код</string>
+    <string name="pin_change">Изменить PIN-код</string>
+    <string name="pin_disable">Отключить PIN-код</string>
+    <string name="pin_working">Проверяем…</string>
+    <string name="pin_invalid">Введите от 4 до 8 цифр.</string>
+    <string name="pin_mismatch">Новые PIN-коды не совпадают.</string>
+    <string name="pin_wrong">Неверный PIN-код.</string>
+    <string name="pin_throttled">Слишком много попыток. Повторите через %1$d сек.</string>
+    <string name="pin_error">Не удалось прочитать или сохранить защиту. Восстановление возможно только очисткой данных приложения: локальные данные и сессии будут удалены, потребуется повторный вход.</string>
+    <string name="pin_enabled">PIN-код установлен.</string>
+    <string name="pin_changed">PIN-код изменён.</string>
+    <string name="pin_disabled">PIN-код отключён.</string>
+</resources>

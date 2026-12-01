@@ -7,6 +7,7 @@ public class VKTeaApplication extends Application {
     @Override public void onCreate() {
         super.onCreate();
         com.vktea.ui.AppearanceSettings.apply(this);
+        com.vktea.pin.PinGuard.install(this);
         com.vktea.audio.AudioOfflineCache.resumeRetired(this);
         com.vktea.ui.CrashReporter.install(this);
     }

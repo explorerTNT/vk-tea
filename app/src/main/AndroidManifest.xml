@@ -60,6 +60,8 @@
             android:exported="false" />
 
         <activity android:name=".ui.ThemeCatalogActivity" android:exported="false" />
+        <activity android:name=".pin.PinActivity" android:exported="false" />
+        <activity android:name=".pin.PinSettingsActivity" android:exported="false" />
 
         <activity android:name=".ui.AudioPlayerActivity"
             android:theme="@style/Theme.VKTea.AudioPlayer" android:exported="false" />

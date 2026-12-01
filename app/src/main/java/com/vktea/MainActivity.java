@@ -78,6 +78,7 @@ public class MainActivity extends com.vktea.ui.TeaActivity implements MenuEntry.
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (com.vktea.pin.PinGuard.interceptExternal(this, getIntent())) return;
         if (!Session.isAuthorized(this)) {
             startActivity(new Intent(this, AuthActivity.class));
             finish();
@@ -542,6 +543,7 @@ public class MainActivity extends com.vktea.ui.TeaActivity implements MenuEntry.
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (com.vktea.pin.PinGuard.interceptExternal(this, intent)) return;
         setIntent(intent);
         com.vktea.audio.ArtistSearchRequest.Claim searchClaim =
                 com.vktea.audio.ArtistSearchRequest.consume(this, intent);

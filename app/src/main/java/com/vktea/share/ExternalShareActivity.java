@@ -58,6 +58,7 @@ public class ExternalShareActivity extends com.vktea.ui.TeaActivity {
 
     @Override protected void onCreate(Bundle savedState) {
         super.onCreate(savedState);
+        if (com.vktea.pin.PinGuard.interceptExternal(this, getIntent())) return;
         model = createModel();
         String savedId = savedState == null ? null : savedState.getString("external_share_attempt_id");
         model.start(getIntent(), savedId);
@@ -76,7 +77,7 @@ public class ExternalShareActivity extends com.vktea.ui.TeaActivity {
     }
 
     @Override protected void onSaveInstanceState(@NonNull Bundle out) {
-        out.putString("external_share_attempt_id", model.attemptId());
+        if (model != null) out.putString("external_share_attempt_id", model.attemptId());
         super.onSaveInstanceState(out);
     }
 

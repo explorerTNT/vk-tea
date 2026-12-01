@@ -57,12 +57,14 @@ public class PhotoExportsTest {
     @Before
     public void setup() {
         context = RuntimeEnvironment.getApplication();
+        PhotoExports.setCheckFactoryForTests(ignored -> () -> { });
         provider = register(AUTHORITY);
         media = register("media");
     }
 
     @After
     public void removeTestFiles() {
+        PhotoExports.setCheckFactoryForTests(null);
         File directory = new File(context.getCacheDir(), "photo-share");
         File[] shares = directory.listFiles();
         if (shares != null) for (File file : shares) file.delete();
@@ -166,15 +168,16 @@ public class PhotoExportsTest {
     }
 
     @Test
-    public void failedSafWriteDeletesOnlyItsPreviouslyVerifiedEmptyDocument() throws Exception {
+    public void failedSafWriteDoesNotDeletePreviouslyExistingEmptyDocument() throws Exception {
         File source = fixture("synthetic-write-failure-source", ".png", PNG);
         File destination = fixture("synthetic-empty-failure-target", ".png", new byte[0]);
         provider.files.put("destination", destination);
         provider.readOnlyTarget = true;
         assertSafeFailure(() -> PhotoExports.copyTo(context, sourceUri(source),
                 Uri.parse("content://" + AUTHORITY + "/document/destination")));
-        assertTrue(provider.deleted);
-        assertFalse(destination.exists());
+        assertFalse(provider.deleted);
+        assertTrue(destination.exists());
+        assertEquals(0, destination.length());
         assertArrayEquals(PNG, Files.readAllBytes(source.toPath()));
         assertEquals(0, shareCount());
     }
@@ -205,6 +208,35 @@ public class PhotoExportsTest {
         assertTrue(media.deleted);
         assertNull(media.updated);
         assertEquals(0, shareCount());
+    }
+
+    @Test
+    @Config(sdk = 29)
+    public void lockDuringGalleryInsertDeletesPendingRowAndNeverPublishes() throws Exception {
+        File source = fixture("synthetic-locked-gallery", ".png", PNG);
+        java.util.concurrent.atomic.AtomicInteger epoch = new java.util.concurrent.atomic.AtomicInteger();
+        PhotoExports.setCheckFactoryForTests(ignored -> {
+            int captured = epoch.get();
+            return () -> { if (captured != epoch.get()) throw new IOException("locked"); };
+        });
+        media.onInsert = epoch::incrementAndGet;
+        assertSafeFailure(() -> PhotoExports.saveGallery(context, sourceUri(source)));
+        assertTrue(media.deleted); assertNull(media.updated);
+        assertArrayEquals(PNG, Files.readAllBytes(source.toPath())); assertEquals(0, shareCount());
+    }
+
+    @Test
+    public void lockWhenSafTargetOpenedPreservesPreviouslyEmptyDocument() throws Exception {
+        File source = fixture("synthetic-lock-source", ".png", PNG);
+        File destination = fixture("synthetic-lock-target", ".png", new byte[0]);
+        provider.files.put("destination", destination);
+        java.util.concurrent.atomic.AtomicBoolean locked = new java.util.concurrent.atomic.AtomicBoolean();
+        provider.onOpenTarget = () -> locked.set(true);
+        PhotoExports.Check check = () -> { if (locked.get()) throw new IOException("Unable to export image"); };
+        assertSafeFailure(() -> PhotoExports.copyTo(context, sourceUri(source),
+                Uri.parse("content://" + AUTHORITY + "/document/destination"), check));
+        assertTrue(destination.exists()); assertEquals(0, destination.length()); assertFalse(provider.deleted);
+        assertArrayEquals(PNG, Files.readAllBytes(source.toPath())); assertEquals(0, shareCount());
     }
 
     @Test
@@ -282,12 +314,15 @@ public class PhotoExportsTest {
         boolean readOnlyTarget;
         boolean deleted;
         boolean bytesPresentAtPublish;
+        Runnable onInsert;
+        Runnable onOpenTarget;
         String lastOpenMode;
         @Override public boolean onCreate() { return true; }
         @Override public String getType(Uri uri) { return "image/jpeg"; }
         @Override public Cursor query(Uri uri, String[] columns, String selection, String[] args, String order) { return null; }
         @Override public Uri insert(Uri uri, ContentValues values) {
             inserted = new ContentValues(values);
+            if (onInsert != null) onInsert.run();
             try {
                 File file = File.createTempFile("synthetic-media-row", ".bin", getContext().getCacheDir());
                 String id = Integer.toString(files.size() + 1);
@@ -317,6 +352,7 @@ public class PhotoExportsTest {
         }
         @Override public ParcelFileDescriptor openFile(Uri uri, String mode) throws FileNotFoundException {
             lastOpenMode = mode;
+            if ("rw".equals(mode) && onOpenTarget != null) onOpenTarget.run();
             File file = files.get(uri.getLastPathSegment());
             if (failOpen || file == null) throw new FileNotFoundException("SYNTHETIC_PRIVATE_PROVIDER_URI");
             return ParcelFileDescriptor.open(file, "r".equals(mode) || readOnlyTarget ? ParcelFileDescriptor.MODE_READ_ONLY

@@ -387,6 +387,8 @@ public class ChatActivity extends com.vktea.ui.TeaActivity {
         findViewById(R.id.chat_context_cancel).setOnClickListener(v -> cancelComposerContext());
         voiceRecorder = createVoiceRecorder(peerId, this::onLiveMessagesChanged);
         fileSender = createFileSender(peerId, this::onLiveMessagesChanged);
+        if (savedInstanceState != null && savedInstanceState.getBoolean("pin_file_picker_pending"))
+            fileSender.pickerRestoredWithoutResult();
         View attach = findViewById(R.id.chat_attach);
         attach.setEnabled(peerId != 0);
         attach.setOnClickListener(v -> { if (synchronizeSession()) fileSender.choose(); });
@@ -464,6 +466,7 @@ public class ChatActivity extends com.vktea.ui.TeaActivity {
     /** Read receipts are limited to incoming message rows that have actually reached a visible layout. */
     private void updateReadEligibility() {
         visibleReadEligible = foregroundResumed && liveStarted && hasWindowFocus() && !sessionEnded
+                && !com.vktea.pin.PinGuard.isLocked(this)
                 && peerId != 0 && sessionGeneration == Session.generation() && Session.isAuthorized(this)
                 && !ChatPrivacyPreferences.hideReadReceipts(this, sessionUser, peerId);
         if (visibleReadEligible) scheduleVisibleRead();
@@ -502,7 +505,7 @@ public class ChatActivity extends com.vktea.ui.TeaActivity {
     }
 
     private void markVisibleIncoming() {
-        if (!visibleReadEligible || inReadCursor < 0 || readInFlight || list == null || adapter == null || !list.isShown()
+        if (!visibleReadEligible || com.vktea.pin.PinGuard.isLocked(this) || inReadCursor < 0 || readInFlight || list == null || adapter == null || !list.isShown()
                 || !(list.getLayoutManager() instanceof LinearLayoutManager)) return;
         if (list.isComputingLayout() || list.hasPendingAdapterUpdates()) {
             scheduleVisibleRead();
@@ -535,6 +538,7 @@ public class ChatActivity extends com.vktea.ui.TeaActivity {
     protected void markRead(List<Long> ids) {
         if (ids.isEmpty()) return;
         final long requestSession = sessionGeneration;
+        final long requestPinEpoch = com.vktea.pin.PinGuard.operationEpoch();
         final String requestUser = sessionUser;
         final long requestPeer = peerId;
         final android.content.Context app = getApplicationContext();
@@ -544,7 +548,7 @@ public class ChatActivity extends com.vktea.ui.TeaActivity {
             messageIds.append(id);
         }
         synchronized (Session.class) {
-            if (!visibleReadEligible || requestSession != Session.generation()
+            if (!visibleReadEligible || !com.vktea.pin.PinGuard.operationAllowed(app, requestPinEpoch) || requestSession != Session.generation()
                     || ChatPrivacyPreferences.hideReadReceipts(app, requestUser, requestPeer)) {
                 attemptedReadIds.removeAll(ids);
                 return;
@@ -565,7 +569,8 @@ public class ChatActivity extends com.vktea.ui.TeaActivity {
                         }
                     }, () -> {
                         synchronized (Session.class) {
-                            return visibleReadEligible && requestSession == Session.generation()
+                            return visibleReadEligible && com.vktea.pin.PinGuard.operationAllowed(app, requestPinEpoch)
+                                    && requestSession == Session.generation()
                                     && Session.isAuthorized(app) && Objects.equals(requestUser, Session.getUserId(app))
                                     && !ChatPrivacyPreferences.hideReadReceipts(app, requestUser, requestPeer);
                         }
@@ -691,6 +696,13 @@ public class ChatActivity extends com.vktea.ui.TeaActivity {
         super.onResume();
         foregroundResumed = true;
         updateReadEligibility();
+        if (fileSender != null) fileSender.onActivityResumed();
+        if (voiceRecorder != null) voiceRecorder.onActivityResumed();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        if (fileSender != null) state.putBoolean("pin_file_picker_pending", fileSender.pickerPending());
+        super.onSaveInstanceState(state);
     }
 
     @Override protected void onPause() {

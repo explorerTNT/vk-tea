@@ -56,18 +56,43 @@ public class PhotoViewerActivity extends com.vktea.ui.TeaActivity {
     private PhotoPagerAdapter.LoadState[] loads;
     private PopupMenu menu;
     private String pendingDocument;
+    private Uri deferredDocument;
+    private long documentSession;
+    private boolean foreground;
+    private final Runnable resumeDocument = this::resumeDeferredDocument;
     private boolean refreshAfterDiscussion;
 
     private final ActivityResultLauncher<Intent> document = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), result -> {
                 String staged = pendingDocument;
-                pendingDocument = null;
                 Uri target = result.getData() == null ? null : result.getData().getData();
                 if (staged == null) return;
-                if (result.getResultCode() == RESULT_OK && target != null) exports.copyDocument(staged, target);
-                else deleteStaged(staged);
+                if (result.getResultCode() == RESULT_OK && target != null
+                        && documentSession == com.vktea.auth.Session.generation()) {
+                    if (com.vktea.pin.PinGuard.isLocked(this)) {
+                        deferredDocument = target;
+                        com.vktea.pin.PinGuard.addUnlockListener(resumeDocument);
+                        return;
+                    }
+                    pendingDocument = null;
+                    exports.copyDocument(staged, target);
+                } else { pendingDocument = null; deleteStaged(staged); }
                 updateControls();
             });
+
+    private void resumeDeferredDocument() {
+        if (!foreground || deferredDocument == null || isDestroyed() || isFinishing() || com.vktea.pin.PinGuard.isLocked(this)) return;
+        Uri target = deferredDocument; deferredDocument = null;
+        String staged = pendingDocument; pendingDocument = null;
+        com.vktea.pin.PinGuard.removeUnlockListener(resumeDocument);
+        if (staged == null) return;
+        if (documentSession != com.vktea.auth.Session.generation() || !"content".equalsIgnoreCase(target.getScheme())
+                || checkUriPermission(target, android.os.Process.myPid(), android.os.Process.myUid(), Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            deleteStaged(staged); toast(R.string.pin_result_cancelled);
+        } else exports.copyDocument(staged, target);
+        updateControls();
+    }
 
     private final ViewPager2.OnPageChangeCallback pages = new ViewPager2.OnPageChangeCallback() {
         private int last = -1;
@@ -108,6 +133,11 @@ public class PhotoViewerActivity extends com.vktea.ui.TeaActivity {
                 : Math.max(0, state.getInt(STATE_INDEX, filteredIndex)));
         chromeVisible = state == null || state.getBoolean(STATE_CHROME, true);
         pendingDocument = state == null ? null : state.getString(STATE_DOCUMENT);
+        documentSession = state == null ? com.vktea.auth.Session.generation() : state.getLong("pin_document_session", -1);
+        if (state != null && state.getBoolean("pin_document_deferred")) {
+            deleteStaged(pendingDocument); pendingDocument = null;
+            Toast.makeText(this, R.string.pin_result_cancelled, Toast.LENGTH_LONG).show();
+        }
         refreshAfterDiscussion = state != null && state.getBoolean(STATE_DISCUSSION, false);
         setContentView(R.layout.activity_photo_viewer);
         View root = findViewById(R.id.viewer_root);
@@ -181,6 +211,7 @@ public class PhotoViewerActivity extends com.vktea.ui.TeaActivity {
             updateControls();
             if (value == null || value.busy || value.handled) return;
             value.handled = true;
+            if (!value.validForConsumption()) { toast(R.string.photo_action_error); return; }
             if (value.kind == PhotoExportViewModel.Kind.ERROR) toast(R.string.photo_action_error);
             else if (value.kind == PhotoExportViewModel.Kind.SAVED) toast(R.string.photo_action_saved);
             else if (value.kind == PhotoExportViewModel.Kind.DOCUMENT) chooseDocument(value.photo);
@@ -310,6 +341,7 @@ public class PhotoViewerActivity extends com.vktea.ui.TeaActivity {
 
     private void chooseDocument(PhotoExports.SavedPhoto photo) {
         pendingDocument = Uri.fromFile(photo.file).toString();
+        documentSession = com.vktea.auth.Session.generation();
         try {
             document.launch(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType(photo.mimeType).putExtra(Intent.EXTRA_TITLE, photo.file.getName()));
@@ -334,19 +366,27 @@ public class PhotoViewerActivity extends com.vktea.ui.TeaActivity {
         if (pager != null) state.putInt(STATE_INDEX, pager.getCurrentItem());
         state.putBoolean(STATE_CHROME, chromeVisible);
         state.putString(STATE_DOCUMENT, pendingDocument);
+        state.putLong("pin_document_session", documentSession);
+        state.putBoolean("pin_document_deferred", deferredDocument != null);
         state.putBoolean(STATE_DISCUSSION, refreshAfterDiscussion);
         super.onSaveInstanceState(state);
     }
 
     @Override protected void onResume() {
         super.onResume();
+        foreground = true;
+        resumeDeferredDocument();
         if (refreshAfterDiscussion && social != null) {
             refreshAfterDiscussion = false;
             social.refresh();
         }
     }
 
+    @Override protected void onPause() { foreground = false; super.onPause(); }
+
     @Override protected void onDestroy() {
+        com.vktea.pin.PinGuard.removeUnlockListener(resumeDocument);
+        if (deferredDocument != null) { deleteStaged(pendingDocument); pendingDocument = null; deferredDocument = null; }
         if (menu != null) menu.dismiss();
         if (pager != null) pager.unregisterOnPageChangeCallback(pages);
         if (adapter != null) adapter.release();

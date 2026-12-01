@@ -49,6 +49,7 @@ public class AuthWebViewActivity extends com.vktea.ui.TeaActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (com.vktea.pin.PinGuard.interceptExternal(this, getIntent())) return;
         requests = new ViewModelProvider(this).get(AuthAttemptViewModel.class);
         authClient = createAuthClient();
         requests.getResponse().observe(this, response -> {
@@ -135,6 +136,7 @@ public class AuthWebViewActivity extends com.vktea.ui.TeaActivity {
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (com.vktea.pin.PinGuard.interceptExternal(this, intent)) return;
         setIntent(intent);
         Uri data = intent.getData();
         if (data != null && data.toString().startsWith(redirectUri())) {
