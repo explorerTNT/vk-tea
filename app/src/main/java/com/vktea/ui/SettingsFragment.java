@@ -22,6 +22,30 @@ import com.vktea.auth.Session;
 import com.vktea.api.VKApi;
 
 public class SettingsFragment extends Fragment {
+    private androidx.appcompat.widget.SwitchCompat darkSwitch;
+    private boolean syncingDarkSwitch;
+
+    @Override public void onResume() {
+        super.onResume();
+        syncDarkSwitch();
+    }
+
+    private void syncDarkSwitch() {
+        if (darkSwitch == null || !isAdded()) return;
+        syncingDarkSwitch = true;
+        String mode = AppearanceSettings.getMode(requireContext());
+        boolean dark = AppearanceSettings.DARK.equals(mode) || (AppearanceSettings.SYSTEM.equals(mode)
+                && (getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES);
+        darkSwitch.setChecked(dark);
+        syncingDarkSwitch = false;
+    }
+
+    @Override public void onDestroyView() {
+        if (darkSwitch != null) darkSwitch.setOnCheckedChangeListener(null);
+        darkSwitch = null;
+        super.onDestroyView();
+    }
 
     @Nullable
     @Override
@@ -79,8 +103,7 @@ public class SettingsFragment extends Fragment {
                         .setNegativeButton(android.R.string.cancel, null)
                         .show());
 
-        androidx.appcompat.widget.SwitchCompat darkSwitch = view.findViewById(R.id.settings_dark_theme_switch);
-        android.content.SharedPreferences prefs = requireContext().getSharedPreferences("settings", Context.MODE_PRIVATE);
+        darkSwitch = view.findViewById(R.id.settings_dark_theme_switch);
         androidx.appcompat.widget.SwitchCompat hideRead = view.findViewById(R.id.settings_hide_read_receipts);
         hideRead.setChecked(com.vktea.msg.ChatPrivacyPreferences.hideReadReceipts(requireContext()));
         hideRead.setOnCheckedChangeListener((button, checked) ->
@@ -89,13 +112,13 @@ public class SettingsFragment extends Fragment {
         hideTyping.setChecked(com.vktea.msg.ChatPrivacyPreferences.hideTyping(requireContext()));
         hideTyping.setOnCheckedChangeListener((button, checked) ->
                 com.vktea.msg.ChatPrivacyPreferences.setHideTyping(button.getContext(), checked));
-        darkSwitch.setChecked(prefs.getBoolean("dark_theme", false));
+        syncDarkSwitch();
         darkSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
-            prefs.edit().putBoolean("dark_theme", isChecked).apply();
-            androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(
-                    isChecked ? androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES
-                            : androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO);
+            if (!syncingDarkSwitch) AppearanceSettings.setMode(requireActivity(),
+                    isChecked ? AppearanceSettings.DARK : AppearanceSettings.LIGHT);
         });
+        view.findViewById(R.id.settings_theme_catalog).setOnClickListener(v ->
+                startActivity(new android.content.Intent(requireContext(), ThemeCatalogActivity.class)));
 
         view.findViewById(R.id.settings_clear_cache).setOnClickListener(v -> {
             new Thread(() -> {

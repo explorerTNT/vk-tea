@@ -1,0 +1,18 @@
+<resources>
+    <color name="brand_bar">@color/vk_blue</color>
+    <color name="surface">@color/bg_card</color>
+    <color name="surface_secondary">#FFF5F6F7</color>
+    <color name="page_background">@color/bg_window</color>
+    <color name="chat_background">@color/chat_bg</color>
+    <color name="surface_divider">#FFE9EDF1</color>
+    <color name="menu_header_bg">#FF2E3033</color>
+    <color name="toolbar_bg">@color/bg_card</color>
+    <color name="msg_in_bg">#FFEBEDF0</color>
+    <color name="chat_bubble_in">#FFEBEDF0</color>
+    <color name="chat_bubble_out">#FFD9E7F4</color>
+    <color name="chat_bubble_text">#FF20252B</color>
+    <color name="button_gray_pressed">#FFBBC3CC</color>
+    <color name="button_gray_background">#FFE6EBF0</color>
+    <color name="button_gray_text">#FF4774A8</color>
+    <color name="tea_on_accent">#FFFFFFFF</color>
+</resources>

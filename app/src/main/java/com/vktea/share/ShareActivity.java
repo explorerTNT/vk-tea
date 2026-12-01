@@ -41,7 +41,7 @@ import com.vktea.msg.MessageAvatars;
 import java.util.List;
 
 /** Transparent carrier: all destination choices and explicit confirmation stay in one bottom sheet. */
-public class ShareActivity extends AppCompatActivity {
+public class ShareActivity extends com.vktea.ui.TeaActivity {
     public static final String EXTRA_ATTACHMENT = "share_attachment";
     private ShareViewModel model;
     private BottomSheetDialog sheet;

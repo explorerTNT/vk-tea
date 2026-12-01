@@ -244,15 +244,30 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
 
     private void applySelection(@NonNull Holder holder, ChatMessage message, boolean night) {
         boolean selected = selectedIds != null && selectedIds.contains(message.id);
+        android.content.Context theme = holder.itemView.getContext();
+        int background = com.vktea.ui.TeaColors.get(theme,
+                message.out ? R.color.chat_bubble_out : R.color.chat_bubble_in);
+        int textColor = com.vktea.ui.TeaColors.get(theme, R.color.chat_bubble_text);
         if (selected) {
-            holder.bubble.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0x334774A8));
-        } else if (night && !message.out) {
-            holder.bubble.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFF2C2D2E));
-            holder.text.setTextColor(0xFFE7E8EA);
+            int accent = com.vktea.ui.TeaColors.get(theme, R.color.post_name);
+            background = selectionBackground(background, textColor, accent);
+            // A distinct outline remains visible even when the accent equals the bubble color
+            // or changing the bubble would make its text unreadable.
+            int page = com.vktea.ui.TeaColors.get(theme, R.color.chat_background);
+            int border = androidx.core.graphics.ColorUtils.calculateContrast(android.graphics.Color.WHITE, page)
+                    >= androidx.core.graphics.ColorUtils.calculateContrast(android.graphics.Color.BLACK, page)
+                    ? android.graphics.Color.WHITE : android.graphics.Color.BLACK;
+            android.graphics.drawable.GradientDrawable outline = new android.graphics.drawable.GradientDrawable();
+            outline.setColor(android.graphics.Color.TRANSPARENT);
+            outline.setCornerRadius(dp(holder.row, 6));
+            outline.setStroke(Math.max(1, dp(holder.row, 2)), border);
+            holder.row.setBackground(outline);
         } else {
-            holder.bubble.setBackgroundTintList(null);
-            holder.text.setTextColor(0xFF20252B);
+            holder.row.setBackground(null);
         }
+        holder.row.setSelected(selected);
+        holder.bubble.setBackgroundTintList(android.content.res.ColorStateList.valueOf(background));
+        holder.text.setTextColor(textColor);
     }
 
     @Override public void onBindViewHolder(@NonNull Holder holder, int position) {
@@ -357,8 +372,19 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
         return drawable;
     }
 
+    static int selectionBackground(int background, int textColor, int accent) {
+        int highlight = androidx.core.graphics.ColorUtils.blendARGB(background, accent, 0.18f);
+        return androidx.core.graphics.ColorUtils.calculateContrast(textColor, highlight) >= 4.5 ? highlight : background;
+    }
+
+    static int readableLinkColor(int accent, int background, int textColor) {
+        return androidx.core.graphics.ColorUtils.calculateContrast(accent, background) >= 4.5 ? accent : textColor;
+    }
+
     private static int linkColor(Holder holder, boolean night) {
-        return night ? 0xFF71AAEB : 0xFF4C75A3;
+        int accent = com.vktea.ui.TeaColors.get(holder.itemView.getContext(), R.color.post_name);
+        int background = holder.bubble.getBackgroundTintList().getDefaultColor();
+        return readableLinkColor(accent, background, holder.text.getCurrentTextColor());
     }
 
     /** Короткая цитата ответа над содержимым: полоска акцента + автор + текст/вложение. */

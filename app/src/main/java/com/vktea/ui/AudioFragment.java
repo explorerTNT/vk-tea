@@ -738,7 +738,7 @@ public class AudioFragment extends Fragment {
         int pad = Math.round(16 * getResources().getDisplayMetrics().density);
         TextView stateText = new TextView(themed);
         stateText.setPadding(pad, pad, pad, pad / 2);
-        stateText.setTextColor(ContextCompat.getColor(themed, R.color.almost_black));
+        stateText.setTextColor(com.vktea.ui.TeaColors.get(themed, R.color.almost_black));
         container.addView(stateText);
         ListView choices = new ListView(themed);
         choices.setId(R.id.audio_playlists_choices);

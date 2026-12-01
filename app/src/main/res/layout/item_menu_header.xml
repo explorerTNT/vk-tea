@@ -1,4 +1,4 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
@@ -74,14 +74,14 @@
         android:contentDescription="@null"
         android:scaleType="centerInside"
         android:src="@drawable/ic_menu_multi"
-        app:tint="@color/bg_card" />
+        app:tint="?attr/teaSurface" />
     </RelativeLayout>
 
     <LinearLayout
         android:id="@+id/menu_birthdays"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:background="@color/menu_bg"
+        android:background="?attr/teaMenuBg"
         android:orientation="vertical"
         android:paddingTop="8dp"
         android:visibility="gone">
@@ -91,7 +91,7 @@
             android:layout_height="wrap_content"
             android:paddingStart="16dp"
             android:paddingEnd="16dp"
-            android:textColor="@color/almost_black"
+            android:textColor="?attr/teaAlmostBlack"
             android:textSize="14sp" />
         <HorizontalScrollView
             android:id="@+id/menu_birthdays_scroll"
@@ -115,7 +115,7 @@
             android:paddingEnd="16dp"
             android:background="?attr/selectableItemBackground"
             android:text="@string/menu_birthdays_retry"
-            android:textColor="@color/almost_black"
+            android:textColor="?attr/teaAlmostBlack"
             android:visibility="gone" />
     </LinearLayout>
 </LinearLayout>

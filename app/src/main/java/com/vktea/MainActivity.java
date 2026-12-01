@@ -29,7 +29,7 @@ import com.vktea.ui.PlaceholderFragment;
 import java.util.ArrayList;
 import java.util.List;
 
-public class MainActivity extends AppCompatActivity implements MenuEntry.Callback {
+public class MainActivity extends com.vktea.ui.TeaActivity implements MenuEntry.Callback {
 
     private static final String STATE_SECTION = "current_section";
     private static final String ACTION_OPEN_AUDIO = "com.vktea.action.OPEN_AUDIO";

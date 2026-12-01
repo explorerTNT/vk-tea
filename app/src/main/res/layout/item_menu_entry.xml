@@ -23,7 +23,7 @@
         android:paddingTop="16dp"
         android:paddingBottom="16dp"
         android:scaleType="center"
-        app:tint="@color/menu_icon_normal" />
+        app:tint="?attr/teaMenuIconNormal" />
 
     <TextView
         android:id="@+id/menu_title"
@@ -48,7 +48,7 @@
         android:paddingStart="6dp"
         android:paddingEnd="6dp"
         android:singleLine="true"
-        android:textColor="@color/counter_text"
+        android:textColor="?attr/teaCounterText"
         android:textSize="14sp"
         android:textStyle="bold"
         android:visibility="gone" />
@@ -60,7 +60,7 @@
             android:background="?attr/selectableItemBackground"
             android:contentDescription="@string/menu_section_loading"
             android:src="@drawable/ic_menu_expand"
-            app:tint="@color/menu_icon_normal"
+            app:tint="?attr/teaMenuIconNormal"
             android:visibility="gone" />
     </LinearLayout>
 
@@ -79,7 +79,7 @@
             android:paddingTop="8dp"
             android:paddingEnd="16dp"
             android:paddingBottom="8dp"
-            android:textColor="@color/post_time"
+            android:textColor="?attr/teaPostTime"
             android:textSize="12sp" />
 
         <LinearLayout
@@ -97,7 +97,7 @@
             android:paddingStart="72dp"
             android:paddingEnd="16dp"
             android:text="@string/menu_section_refresh"
-            android:textColor="@color/vk_blue" />
+            android:textColor="?attr/teaVkBlue" />
     </LinearLayout>
 
 </LinearLayout>

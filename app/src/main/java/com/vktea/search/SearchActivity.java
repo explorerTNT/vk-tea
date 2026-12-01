@@ -33,7 +33,7 @@ import java.util.List;
  * Быстрый поиск по мотивам Coffee QuickSearchActivity:
  * подсказки search.getHints, люди users.search, сообщества groups.search.
  */
-public class SearchActivity extends AppCompatActivity {
+public class SearchActivity extends com.vktea.ui.TeaActivity {
 
     static final class Result {
         final long id;

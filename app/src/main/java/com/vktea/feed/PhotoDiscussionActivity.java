@@ -34,7 +34,7 @@ import java.util.Collections;
 import java.util.List;
 
 /** Photo discussion only: photo IDs always refer to the photo entity, never its containing wall post. */
-public class PhotoDiscussionActivity extends AppCompatActivity {
+public class PhotoDiscussionActivity extends com.vktea.ui.TeaActivity {
     public static final String EXTRA_PHOTO = "photo";
     private PhotoSocialViewModel model;
     private EditText input;
