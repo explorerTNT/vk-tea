@@ -33,6 +33,7 @@ public class Session {
         boolean persisted = edit.commit();
         GENERATION.incrementAndGet();
         if (!persisted) failClosed(context);
+        com.vktea.msg.MessageNotificationScheduler.sessionChanged(context);
         com.vktea.audio.AudioWidgetProvider.clear(context);
         com.vktea.msg.MessageLongPoll.sessionChanged();
         if (previousUser != null && !previousUser.equals(userId)) {
@@ -69,6 +70,7 @@ public class Session {
         boolean persisted = edit.commit();
         GENERATION.incrementAndGet();
         if (!persisted) failClosed(context);
+        com.vktea.msg.MessageNotificationScheduler.sessionChanged(context);
         com.vktea.audio.AudioWidgetProvider.clear(context);
         com.vktea.msg.MessageLongPoll.sessionChanged();
         clearAudioData(context);
@@ -104,6 +106,7 @@ public class Session {
     @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
     private static void failClosed(Context context) {
         persistenceFault = true;
+        com.vktea.msg.MessageNotificationScheduler.sessionChanged(context);
         com.vktea.audio.AudioWidgetProvider.clear(context);
         com.vktea.msg.MessageLongPoll.sessionChanged();
         com.vktea.audio.AudioPlayback.stop(context);

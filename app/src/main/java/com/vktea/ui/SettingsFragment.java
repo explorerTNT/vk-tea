@@ -11,6 +11,9 @@ import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.appcompat.widget.SwitchCompat;
 import androidx.fragment.app.Fragment;
 
 import com.bumptech.glide.Glide;
@@ -20,8 +23,31 @@ import com.vktea.R;
 import com.vktea.auth.AuthActivity;
 import com.vktea.auth.Session;
 import com.vktea.api.VKApi;
+import com.vktea.msg.MessageNotificationScheduler;
 
 public class SettingsFragment extends Fragment {
+    private static final String PENDING_NOTIFICATION_GENERATION = "notification_permission_generation";
+    private static final String PENDING_NOTIFICATION_ACCOUNT = "notification_permission_account";
+    private long pendingNotificationGeneration = -1;
+    private String pendingNotificationAccount;
+    private boolean updatingNotificationSwitch;
+    private boolean notificationPermissionDenied;
+    private final ActivityResultLauncher<String> notificationPermission = registerForActivityResult(
+            new ActivityResultContracts.RequestPermission(), this::onNotificationPermissionResult);
+
+    @Override public void onCreate(@Nullable Bundle state) {
+        super.onCreate(state);
+        if (state != null) {
+            pendingNotificationGeneration = state.getLong(PENDING_NOTIFICATION_GENERATION, -1);
+            pendingNotificationAccount = state.getString(PENDING_NOTIFICATION_ACCOUNT);
+        }
+    }
+
+    @Override public void onSaveInstanceState(@NonNull Bundle outState) {
+        outState.putLong(PENDING_NOTIFICATION_GENERATION, pendingNotificationGeneration);
+        outState.putString(PENDING_NOTIFICATION_ACCOUNT, pendingNotificationAccount);
+        super.onSaveInstanceState(outState);
+    }
 
     @Nullable
     @Override
@@ -85,6 +111,32 @@ public class SettingsFragment extends Fragment {
         hideRead.setChecked(com.vktea.msg.ChatPrivacyPreferences.hideReadReceipts(requireContext()));
         hideRead.setOnCheckedChangeListener((button, checked) ->
                 com.vktea.msg.ChatPrivacyPreferences.setHideReadReceipts(button.getContext(), checked));
+        SwitchCompat messageNotifications = view.findViewById(R.id.settings_message_notifications);
+        messageNotifications.setChecked(messageNotificationsEnabled());
+        messageNotifications.setOnCheckedChangeListener((button, checked) -> {
+            if (updatingNotificationSwitch) return;
+            if (!checked) {
+                pendingNotificationGeneration = -1;
+                pendingNotificationAccount = null;
+                notificationPermissionDenied = false;
+                setMessageNotificationsEnabled(false);
+                refreshMessageNotificationState();
+                return;
+            }
+            if (!hasNotificationSession()) {
+                setNotificationSwitch(false);
+                Toast.makeText(requireContext(), R.string.settings_message_notifications_sign_in, Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (!hasNotificationRuntimePermission()) {
+                pendingNotificationGeneration = notificationSessionGeneration();
+                pendingNotificationAccount = notificationAccountId();
+                setNotificationSwitch(false);
+                requestNotificationRuntimePermission();
+                return;
+            }
+            enableMessageNotifications();
+        });
         darkSwitch.setChecked(prefs.getBoolean("dark_theme", false));
         darkSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             prefs.edit().putBoolean("dark_theme", isChecked).apply();
@@ -116,5 +168,93 @@ public class SettingsFragment extends Fragment {
         TextView version = view.findViewById(R.id.settings_version);
         version.setText(getString(R.string.settings_version_details, getString(R.string.settings_version),
                 BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE));
+    }
+
+    @Override public void onResume() {
+        super.onResume();
+        refreshMessageNotificationState();
+    }
+
+    protected void onNotificationPermissionResult(boolean granted) {
+        long requestedGeneration = pendingNotificationGeneration;
+        String requestedAccount = pendingNotificationAccount;
+        pendingNotificationGeneration = -1;
+        pendingNotificationAccount = null;
+        if (requestedGeneration < 0 || !isAdded()) return;
+        if (!granted) {
+            notificationPermissionDenied = true;
+            setNotificationSwitch(false);
+            refreshMessageNotificationState();
+            return;
+        }
+        if (!hasNotificationSession() || requestedGeneration != notificationSessionGeneration()
+                || requestedAccount == null || !requestedAccount.equals(notificationAccountId())) {
+            setNotificationSwitch(false);
+            Toast.makeText(requireContext(), R.string.settings_message_notifications_sign_in, Toast.LENGTH_LONG).show();
+            return;
+        }
+        enableMessageNotifications();
+    }
+
+    private void enableMessageNotifications() {
+        if (!canPostNotifications()) {
+            notificationPermissionDenied = true;
+            setNotificationSwitch(false);
+            refreshMessageNotificationState();
+            return;
+        }
+        notificationPermissionDenied = false;
+        try { setMessageNotificationsEnabled(true); }
+        catch (RuntimeException ignored) {
+            setNotificationSwitch(false);
+            Toast.makeText(requireContext(), R.string.settings_message_notifications_error, Toast.LENGTH_LONG).show();
+            return;
+        }
+        boolean enabled = messageNotificationsEnabled();
+        setNotificationSwitch(enabled);
+        if (!enabled) Toast.makeText(requireContext(), R.string.settings_message_notifications_error, Toast.LENGTH_LONG).show();
+        refreshMessageNotificationState();
+    }
+
+    private void setNotificationSwitch(boolean checked) {
+        View view = getView();
+        if (view == null) return;
+        updatingNotificationSwitch = true;
+        ((SwitchCompat) view.findViewById(R.id.settings_message_notifications)).setChecked(checked);
+        updatingNotificationSwitch = false;
+    }
+
+    private void refreshMessageNotificationState() {
+        View view = getView();
+        if (view == null || !isAdded()) return;
+        boolean enabled = messageNotificationsEnabled();
+        setNotificationSwitch(enabled);
+        TextView status = view.findViewById(R.id.settings_message_notifications_blocked);
+        boolean needsSession = enabled && !hasNotificationSession();
+        boolean blocked = (enabled || notificationPermissionDenied) && !canPostNotifications();
+        status.setVisibility(needsSession || blocked ? View.VISIBLE : View.GONE);
+        status.setText(needsSession ? R.string.settings_message_notifications_waiting_sign_in
+                : R.string.settings_message_notifications_blocked);
+    }
+
+    /** Seams support offline tests without scheduling jobs or opening a real account. */
+    protected boolean hasNotificationSession() {
+        String token = Session.getToken(requireContext());
+        String userId = Session.getUserId(requireContext());
+        return Session.isAuthorized(requireContext()) && token != null && !token.isEmpty()
+                && userId != null && !userId.isEmpty();
+    }
+    protected long notificationSessionGeneration() { return Session.generation(); }
+    protected String notificationAccountId() { return Session.getUserId(requireContext()); }
+    protected boolean hasNotificationRuntimePermission() {
+        return android.os.Build.VERSION.SDK_INT < 33 || androidx.core.content.ContextCompat.checkSelfPermission(
+                requireContext(), android.Manifest.permission.POST_NOTIFICATIONS) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+    protected boolean canPostNotifications() { return MessageNotificationScheduler.canPostNotifications(requireContext()); }
+    protected void requestNotificationRuntimePermission() { notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS); }
+    protected boolean messageNotificationsEnabled() { return MessageNotificationScheduler.isEnabled(requireContext()); }
+    protected void setMessageNotificationsEnabled(boolean enabled) {
+        if (enabled) MessageNotificationScheduler.enable(requireContext());
+        else MessageNotificationScheduler.disable(requireContext());
     }
 }

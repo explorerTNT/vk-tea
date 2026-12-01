@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="message_notifications_title">Новые сообщения</string>
+    <string name="message_notifications_text">Откройте диалоги, чтобы прочитать сообщения</string>
+</resources>
