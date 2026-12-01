@@ -13,8 +13,8 @@
     <application
         android:name=".VKTeaApplication"
         android:allowBackup="true"
-        android:fullBackupContent="@xml/message_notification_backup_rules"
-        android:dataExtractionRules="@xml/message_notification_data_extraction_rules"
+        android:fullBackupContent="@xml/audio_queue_backup_rules"
+        android:dataExtractionRules="@xml/audio_queue_extraction_rules"
         android:icon="@mipmap/ic_launcher"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:label="@string/app_name"

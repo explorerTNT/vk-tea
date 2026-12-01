@@ -1,5 +1,6 @@
 package com.vktea.ui;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -19,11 +20,14 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.PopupMenu;
 import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.lifecycle.ViewModel;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
@@ -40,6 +44,7 @@ import com.vktea.audio.AudioPlayback;
 import com.vktea.audio.AudioSources;
 import com.vktea.audio.AudioOfflineCache;
 import com.vktea.audio.AudioQueueEnqueuer;
+import com.vktea.audio.AudioQueueNotice;
 import com.vktea.audio.AudioUi;
 import com.vktea.audio.catalog.VkAudioError;
 import com.vktea.audio.catalog.VkAudioTrack;
@@ -72,6 +77,35 @@ public class AudioFragment extends Fragment {
     private static final int MENU_RECOMMENDATIONS = 8;
     private static final int MENU_OFFLINE_STORAGE = 9;
     private static final int MENU_CLEAR_AUDIO_STATUS = 10;
+    private static final int MENU_LOCAL_DOCUMENT = 11;
+
+    /** In-memory only: a process restart must not revive an old account's picker result. */
+    public static final class LocalPickerState extends ViewModel {
+        long session = -1;
+        @Nullable Uri selected;
+        int flags;
+    }
+    private LocalPickerState localPicker;
+    private final ActivityResultLauncher<Intent> localDocument = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (localPicker == null) return;
+                Intent data = result.getData();
+                if (result.getResultCode() != Activity.RESULT_OK || data == null || data.getData() == null) {
+                    localPicker.session = -1;
+                    return;
+                }
+                if (!isAdded()) { localPicker.session = -1; return; }
+                AudioQueueEnqueuer.Result grant = AudioQueueEnqueuer.captureLocalGrant(
+                        requireContext(), data.getData(), data.getFlags(), localPicker.session);
+                if (grant == AudioQueueEnqueuer.Result.SESSION_CHANGED || grant == AudioQueueEnqueuer.Result.UNAVAILABLE) {
+                    localPicker.session = -1;
+                    android.widget.Toast.makeText(requireContext(), enqueueMessage(grant), android.widget.Toast.LENGTH_LONG).show();
+                    return;
+                }
+                localPicker.selected = data.getData();
+                localPicker.flags = data.getFlags();
+                deliverLocalDocument();
+            });
 
     private String searchQuery = "";
     private boolean volatileSearch;
@@ -132,6 +166,7 @@ public class AudioFragment extends Fragment {
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        localPicker = new ViewModelProvider(this).get(LocalPickerState.class);
         if (savedInstanceState != null) {
             searchQuery = savedInstanceState.getString(SEARCH_QUERY, "");
             volatileSearch = savedInstanceState.getBoolean(VOLATILE_SEARCH, false);
@@ -295,6 +330,7 @@ public class AudioFragment extends Fragment {
         menu.getMenu().add(0, MENU_PLAYLISTS, 1, R.string.audio_playlists);
         menu.getMenu().add(0, MENU_OFFLINE, 2, R.string.audio_offline_library);
         menu.getMenu().add(0, MENU_OFFLINE_STORAGE, 3, R.string.audio_storage_menu);
+        menu.getMenu().add(0, MENU_LOCAL_DOCUMENT, 4, R.string.audio_local_add);
         menu.getMenu().add(0, MENU_CLEAR_AUDIO_STATUS, 4, R.string.audio_broadcast_clear_status)
                 .setEnabled(AudioUi.canClearBroadcastStatus());
         menu.getMenu().add(0, MENU_RECOMMENDATIONS, 3, R.string.audio_personal_recommendations)
@@ -323,6 +359,8 @@ public class AudioFragment extends Fragment {
                 showPlaylists(null);
             } else if (item.getItemId() == MENU_OFFLINE_STORAGE) {
                 com.vktea.audio.AudioCacheManagerDialog.show(requireActivity());
+            } else if (item.getItemId() == MENU_LOCAL_DOCUMENT) {
+                chooseLocalDocument(menuSession);
             } else if (item.getItemId() == MENU_CLEAR_AUDIO_STATUS) {
                 AudioUi.showClearBroadcastStatus(requireActivity(), menuSession);
             } else if (item.getItemId() == MENU_RECOMMENDATIONS) {
@@ -351,6 +389,39 @@ public class AudioFragment extends Fragment {
             return true;
         });
         menu.show();
+    }
+
+    private void chooseLocalDocument(long expectedSession) {
+        synchronized (Session.class) {
+            Session.Snapshot current = Session.snapshot(requireContext());
+            if (current.generation != expectedSession || current.token == null || current.token.isEmpty()
+                    || current.userId == null || current.userId.isEmpty()) { showTrackSessionChanged(); return; }
+            localPicker.session = expectedSession;
+            localPicker.selected = null;
+            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("audio/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            try { localDocument.launch(picker); }
+            catch (RuntimeException unavailable) {
+                localPicker.session = -1;
+                android.widget.Toast.makeText(requireContext(), R.string.audio_local_picker_unavailable,
+                        android.widget.Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    private void deliverLocalDocument() {
+        if (!isAdded() || localPicker == null || localPicker.selected == null) return;
+        // The controller reconnects asynchronously after the document picker closes.
+        Player player = playbackPlayer();
+        if (player == null && localPicker.session == Session.generation() && !connectionFailed) return;
+        Uri selected = localPicker.selected;
+        int flags = localPicker.flags;
+        long session = localPicker.session;
+        localPicker.selected = null;
+        localPicker.session = -1;
+        AudioQueueEnqueuer.Result result = AudioQueueEnqueuer.requestLocal(requireContext(), player, selected, flags, session);
+        android.widget.Toast.makeText(requireContext(), enqueueMessage(result), android.widget.Toast.LENGTH_LONG).show();
     }
 
     void showPersonalRecommendations(long menuSession) {
@@ -495,6 +566,7 @@ public class AudioFragment extends Fragment {
     public void onStart() {
         super.onStart();
         connectionFailed = false;
+        final long connectionSession = Session.generation();
         ListenableFuture<MediaController> future = AudioPlayback.connect(requireContext(),
                 new MediaController.Listener() {
                     @Override public void onDisconnected(@NonNull MediaController disconnected) {
@@ -512,15 +584,41 @@ public class AudioFragment extends Fragment {
             try {
                 controller = future.get();
                 controller.addListener(playerListener);
+                showQueueNotice(connectionSession);
             } catch (ExecutionException | CancellationException ignored) {
                 connectionFailed = true;
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
                 connectionFailed = true;
             }
+            deliverLocalDocument();
             render();
         }, ContextCompat.getMainExecutor(requireContext()));
         render();
+    }
+
+    void showQueueNotice(long expectedSession) {
+        if (!isAdded()) return;
+        synchronized (Session.class) {
+            Session.Snapshot current = Session.snapshot(requireContext());
+            if (current.generation != expectedSession || current.token == null || current.token.isEmpty()
+                    || current.userId == null || current.userId.isEmpty()) return;
+            AudioQueueNotice.Notice notice = AudioQueueNotice.consume(requireContext(), current.userId);
+            if (notice == null) return;
+            StringBuilder message = new StringBuilder();
+            if (notice.excluded > 0 || notice.unavailable > 0)
+                message.append(getString(R.string.audio_queue_items_not_restored, notice.excluded, notice.unavailable));
+            if (notice.localFileError) {
+                if (message.length() > 0) message.append('\n');
+                message.append(getString(R.string.audio_local_item_unavailable));
+            }
+            if (notice.failed) {
+                if (message.length() > 0) message.append('\n');
+                message.append(getString(R.string.audio_queue_state_failed));
+            }
+            if (message.length() > 0)
+                android.widget.Toast.makeText(requireContext(), message.toString(), android.widget.Toast.LENGTH_LONG).show();
+        }
     }
 
     @Override

@@ -8,18 +8,22 @@ import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.os.Looper;
+import android.widget.Toast;
 
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.media3.common.AudioAttributes;
 import androidx.media3.common.C;
 import androidx.media3.common.Player;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Timeline;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.media3.session.MediaSession;
 import androidx.media3.session.MediaSessionService;
 
 import com.vktea.ui.AudioPlayerActivity;
+import com.vktea.R;
 import com.vktea.auth.Session;
 import com.vktea.audio.catalog.VkAudioRepository;
 
@@ -45,6 +49,17 @@ public class AudioPlaybackService extends MediaSessionService {
         }
     };
     private final Player.Listener queueListener = new Player.Listener() {
+        @Override public void onTimelineChanged(Timeline timeline, int reason) {
+            // After a failed restore, retain the previous snapshot until a new
+            // non-empty queue is explicitly installed by a controller.
+            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED
+                    && player != null && player.getMediaItemCount() > 0) {
+                preserveFailedRestore = false;
+            }
+        }
+        @Override public void onPlayerError(PlaybackException error) {
+            if (player != null) reportLocalPlaybackError(player, error);
+        }
         @Override public void onEvents(Player player, Player.Events events) {
             persistQueue();
             if (sessionAvailable()) AudioWidgetProvider.publish(AudioPlaybackService.this,
@@ -52,6 +67,9 @@ public class AudioPlaybackService extends MediaSessionService {
         }
     };
     private boolean stopping;
+    private int reportedExcluded;
+    private boolean reportedQueueFailure;
+    private boolean preserveFailedRestore;
     private boolean stopReceiverRegistered;
     private final Runnable widgetSessionListener = () -> {
         if (sessionAvailable() && player != null) {
@@ -135,7 +153,8 @@ public class AudioPlaybackService extends MediaSessionService {
                 sourceErrors, this::sessionAvailable, Session::generation);
         sleepTimer = new AudioSleepTimer(this, player);
         audioBroadcast = new AudioBroadcastController(this, player);
-        queueStore.restore(player, accountId);
+        AudioQueueStore.Result restored = queueStore.restore(player, accountId);
+        reportRestoredQueue(restored);
         // Prepare without playing so external transport controls can resume after restoration.
         if (player.getMediaItemCount() > 0) player.prepare();
         player.addListener(queueListener);
@@ -182,7 +201,51 @@ public class AudioPlaybackService extends MediaSessionService {
     private void persistQueue() {
         if (!stopping && player != null && queueStore != null && accountId != null
                 && Session.isAuthorized(this) && accountId.equals(Session.getUserId(this))) {
-            queueStore.save(player, accountId);
+            if (preserveFailedRestore) return;
+            AudioQueueStore.Result result = queueStore.save(player, accountId);
+            if (result.failed && !reportedQueueFailure) {
+                AudioQueueNotice.record(this, accountId, 0, 0, false, true);
+                Toast.makeText(this, R.string.audio_queue_state_failed, Toast.LENGTH_LONG).show();
+            }
+            reportedQueueFailure = result.failed;
+            if (result.excluded > reportedExcluded) {
+                AudioQueueNotice.record(this, accountId, result.excluded, 0, false, false);
+                Toast.makeText(this, getString(R.string.audio_queue_items_not_saved, result.excluded),
+                        Toast.LENGTH_LONG).show();
+            }
+            reportedExcluded = result.excluded;
+        }
+    }
+
+    void reportRestoredQueue(AudioQueueStore.Result result) {
+        preserveFailedRestore = result.failed;
+        if (result.excluded > 0 || result.unavailable > 0 || result.failed) {
+            AudioQueueNotice.record(this, accountId, result.excluded, result.unavailable, false, result.failed);
+            if (result.failed) {
+                Toast.makeText(this, R.string.audio_queue_state_failed, Toast.LENGTH_LONG).show();
+                return;
+            }
+            Toast.makeText(this, getString(R.string.audio_queue_items_not_restored,
+                    result.excluded, result.unavailable), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    void reportLocalPlaybackError(Player player, PlaybackException error) {
+        androidx.media3.common.MediaItem item = player.getCurrentMediaItem();
+        if (item == null || item.localConfiguration == null
+                || !"content".equalsIgnoreCase(item.localConfiguration.uri.getScheme())) return;
+        boolean inaccessible = error.errorCode == PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND
+                || error.errorCode == PlaybackException.ERROR_CODE_IO_NO_PERMISSION;
+        Throwable cause = error;
+        for (int depth = 0; !inaccessible && cause != null && depth < 20; depth++) {
+            inaccessible = cause instanceof java.io.FileNotFoundException || cause instanceof SecurityException;
+            Throwable next = cause.getCause();
+            if (next == cause) break;
+            cause = next;
+        }
+        if (inaccessible && sessionAvailable()) {
+            AudioQueueNotice.record(this, accountId, 0, 0, true, false);
+            Toast.makeText(this, R.string.audio_local_item_unavailable, Toast.LENGTH_LONG).show();
         }
     }
 
