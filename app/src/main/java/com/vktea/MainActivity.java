@@ -33,6 +33,7 @@ public class MainActivity extends com.vktea.ui.TeaActivity implements MenuEntry.
 
     private static final String STATE_SECTION = "current_section";
     private static final String ACTION_OPEN_AUDIO = "com.vktea.action.OPEN_AUDIO";
+    public static final String ACTION_OPEN_MESSAGES = "com.vktea.action.OPEN_MESSAGES";
     /** Открывает профиль пользователя при запуске (клик по авторе пересланного сообщения). */
     public static final String EXTRA_OPEN_PROFILE = "open_profile_id";
 
@@ -182,6 +183,9 @@ public class MainActivity extends com.vktea.ui.TeaActivity implements MenuEntry.
         } else if (ACTION_OPEN_AUDIO.equals(getIntent().getAction())) {
             getIntent().setAction(null);
             showSection(R.id.menu_audios);
+        } else if (ACTION_OPEN_MESSAGES.equals(getIntent().getAction())) {
+            getIntent().setAction(null);
+            showSection(R.id.menu_messages);
         } else if (getIntent().hasExtra(EXTRA_OPEN_PROFILE)) {
             long profileId = getIntent().getLongExtra(EXTRA_OPEN_PROFILE, 0);
             getIntent().removeExtra(EXTRA_OPEN_PROFILE);
@@ -557,6 +561,9 @@ public class MainActivity extends com.vktea.ui.TeaActivity implements MenuEntry.
             artistSearchNavigation.pending = null;
             artistSearchNavigation.pendingSimilar = similarClaim;
             deliverArtistSearch();
+        } else if (menu != null && ACTION_OPEN_MESSAGES.equals(intent.getAction())) {
+            intent.setAction(null);
+            showSection(R.id.menu_messages);
         } else if (menu != null && ACTION_OPEN_AUDIO.equals(intent.getAction())) {
             intent.setAction(null);
             showSection(R.id.menu_audios);

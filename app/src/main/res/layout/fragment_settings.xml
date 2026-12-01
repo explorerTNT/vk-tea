@@ -91,6 +91,8 @@
         <include layout="@layout/settings_chat_privacy" />
         <include layout="@layout/settings_pin_entry" />
 
+        <include layout="@layout/settings_message_notifications" />
+
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
