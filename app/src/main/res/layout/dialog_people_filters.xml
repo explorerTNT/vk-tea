@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:paddingStart="24dp" android:paddingEnd="24dp">
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="@string/search_filter_sex" />
+    <Spinner android:id="@+id/search_filter_sex" android:layout_width="match_parent"
+        android:layout_height="48dp" />
+    <EditText android:id="@+id/search_filter_age_from" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:hint="@string/search_filter_age_from"
+        android:inputType="number" android:maxLength="3" android:importantForAutofill="no" />
+    <EditText android:id="@+id/search_filter_age_to" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:hint="@string/search_filter_age_to"
+        android:inputType="number" android:maxLength="3" android:importantForAutofill="no" />
+    <TextView android:id="@+id/search_filter_error" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:text="@string/search_filter_invalid"
+        android:textColor="?android:attr/textColorPrimary" android:accessibilityLiveRegion="polite"
+        android:visibility="gone" />
+</LinearLayout>

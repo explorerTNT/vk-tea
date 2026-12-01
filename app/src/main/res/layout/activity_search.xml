@@ -66,9 +66,24 @@
             android:text="@string/search_tab_groups" />
     </com.google.android.material.tabs.TabLayout>
 
+    <TextView
+        android:id="@+id/search_people_filters"
+        android:layout_width="match_parent"
+        android:layout_height="48dp"
+        android:background="?attr/selectableItemBackground"
+        android:gravity="center_vertical"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:text="@string/search_people_filters"
+        android:textColor="@color/vk_blue"
+        android:clickable="true"
+        android:focusable="true"
+        android:visibility="gone" />
+
     <FrameLayout
         android:layout_width="match_parent"
-        android:layout_height="match_parent">
+        android:layout_height="0dp"
+        android:layout_weight="1">
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/search_list"
@@ -94,4 +109,10 @@
             android:indeterminateTint="@color/vk_blue"
             android:visibility="gone" />
     </FrameLayout>
+    <Button
+        android:id="@+id/search_more"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/search_more"
+        android:visibility="gone" />
 </LinearLayout>

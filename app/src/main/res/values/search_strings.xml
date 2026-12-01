@@ -1,5 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="search_people_filters">Фильтры людей</string>
+    <string name="search_people_filters_active">Фильтры людей • включены</string>
+    <string name="search_filter_sex">Пол</string>
+    <string name="search_filter_any">Любой</string>
+    <string name="search_filter_female">Женский</string>
+    <string name="search_filter_male">Мужской</string>
+    <string name="search_filter_age_from">Возраст от</string>
+    <string name="search_filter_age_to">Возраст до</string>
+    <string name="search_filter_invalid">Укажите возраст от 14 до 80 лет: нижняя граница не должна превышать верхнюю.</string>
+    <string name="search_filter_apply">Применить</string>
+    <string name="search_filter_reset">Сбросить</string>
+    <string name="search_more">Показать ещё</string>
+    <string name="search_more_failed">Не удалось загрузить следующую страницу. Попробуйте ещё раз.</string>
     <string name="search_hint">Поиск</string>
     <string name="search_tab_hints">Подсказки</string>
     <string name="search_tab_people">Люди</string>
