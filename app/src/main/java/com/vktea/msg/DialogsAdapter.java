@@ -12,6 +12,7 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.vktea.R;
+import com.vktea.auth.Session;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -23,6 +24,8 @@ public class DialogsAdapter extends RecyclerView.Adapter<DialogsAdapter.DialogVi
     private final MessageAvatars.Images images;
     interface PrivacyListener { void onPrivacyRequested(Dialog dialog); }
     private PrivacyListener privacyListener;
+    private boolean offline;
+    void setOffline(boolean value) { offline = value; notifyDataSetChanged(); }
     void setPrivacyListener(PrivacyListener listener) { privacyListener = listener; }
 
     public DialogsAdapter() { this(null); }
@@ -69,11 +72,14 @@ public class DialogsAdapter extends RecyclerView.Adapter<DialogsAdapter.DialogVi
     @Override
     public void onBindViewHolder(@NonNull DialogViewHolder holder, int position) {
         Dialog dialog = dialogs.get(position);
+        long session = Session.generation();
         holder.name.setText(dialog.title);
         holder.excerpt.setText(dialog.excerpt);
-        holder.time.setText(DateUtils.getRelativeTimeSpanString(dialog.date * 1000L,
-                System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS));
-        holder.unread.setVisibility(dialog.unread ? View.VISIBLE : View.GONE);
+        holder.time.setVisibility(!offline && dialog.date > 0 ? View.VISIBLE : View.GONE);
+        holder.time.setText(!offline && dialog.date > 0 ? DateUtils.getRelativeTimeSpanString(dialog.date * 1000L,
+                System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS) : "");
+        holder.excerpt.setText(offline ? "" : dialog.excerpt);
+        holder.unread.setVisibility(!offline && dialog.unread ? View.VISIBLE : View.GONE);
         holder.unread.setText(dialog.unreadCount > 0
                 ? (dialog.unreadCount > 999 ? "999+" : String.valueOf(dialog.unreadCount)) : "");
         boolean group = dialog.peerId < 0 || dialog.peerId >= 2000000000L;
@@ -90,16 +96,20 @@ public class DialogsAdapter extends RecyclerView.Adapter<DialogsAdapter.DialogVi
             if (images == null) MessageAvatars.bind(holder.avatar, dialog.photo, group);
             else MessageAvatars.bind(holder.avatar, dialog.photo, group, images);
         }
-        holder.itemView.setOnLongClickListener(privacyListener == null ? null : v -> {
+        holder.itemView.setOnLongClickListener(offline || privacyListener == null ? null : v -> {
+            if (offline || session != Session.generation() || !dialogs.contains(dialog) || privacyListener == null) return true;
             privacyListener.onPrivacyRequested(dialog);
             return true;
         });
-        holder.itemView.setOnClickListener(v ->
-                holder.itemView.getContext().startActivity(
+        holder.itemView.setLongClickable(!offline && privacyListener != null);
+        holder.itemView.setOnClickListener(offline ? null : v -> {
+            if (offline || session != Session.generation() || !dialogs.contains(dialog)) return;
+            holder.itemView.getContext().startActivity(
                         new Intent(holder.itemView.getContext(), ChatActivity.class)
                                 .putExtra(ChatActivity.EXTRA_PEER_ID, dialog.peerId)
                                 .putExtra(ChatActivity.EXTRA_TITLE, dialog.title)
-                                .putExtra(ChatActivity.EXTRA_PHOTO, dialog.photo)));
+                                .putExtra(ChatActivity.EXTRA_PHOTO, dialog.photo));
+        });
     }
 
     @Override

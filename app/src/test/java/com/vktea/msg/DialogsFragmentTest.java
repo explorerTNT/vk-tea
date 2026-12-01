@@ -11,6 +11,7 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import com.vktea.R;
 import com.vktea.api.VKApi;
+import com.vktea.auth.Session;
 
 import org.json.JSONObject;
 import org.junit.After;
@@ -36,13 +37,14 @@ public class DialogsFragmentTest {
     private DialogsAdapter adapter;
 
     @Before public void open() {
+        Session.save(org.robolectric.RuntimeEnvironment.getApplication(), "synthetic-token", "101");
         controller = Robolectric.buildActivity(Host.class).setup();
         fragment = controller.get().fragment;
         RecyclerView list = fragment.requireView().findViewById(R.id.dialogs_list);
         adapter = (DialogsAdapter) list.getAdapter();
     }
 
-    @After public void close() { controller.close(); }
+    @After public void close() { controller.close(); Session.clear(org.robolectric.RuntimeEnvironment.getApplication()); }
 
     @Test public void hydratesPeopleAndCommunitiesSeparatelyEvenWithKnownTitles() throws Exception {
         fragment.dialogs.get(0).success(history());
@@ -112,6 +114,89 @@ public class DialogsFragmentTest {
         assertFalse(((SwipeRefreshLayout) fragment.requireView().findViewById(R.id.dialogs_refresh)).isRefreshing());
     }
 
+    @Test public void cachedRowsAreLabeledAndCannotOpenOrMutateConversations() {
+        fragment.store.complete(new DialogsSnapshotStore.Snapshot(java.util.Collections.singletonList(
+                new Dialog(42, "Cached peer", "", "", 0, false)), fragment.clock));
+        assertEquals(1, adapter.getItemCount());
+        assertEquals(android.view.View.VISIBLE, fragment.requireView().findViewById(R.id.dialogs_offline_notice).getVisibility());
+        RecyclerView list = fragment.requireView().findViewById(R.id.dialogs_list);
+        DialogsAdapter.DialogViewHolder holder = adapter.onCreateViewHolder(list, 0);
+        adapter.onBindViewHolder(holder, 0);
+        assertFalse(holder.itemView.hasOnClickListeners());
+        assertFalse(holder.itemView.isLongClickable());
+        assertEquals(android.view.View.GONE, holder.time.getVisibility());
+        assertEquals(android.view.View.GONE, holder.unread.getVisibility());
+    }
+
+    @Test public void networkFailureSanitizesAndMarksExistingLiveRows() throws Exception {
+        fragment.dialogs.get(0).success(json("{\"response\":{\"items\":[{\"message\":{\"user_id\":42,\"title\":\"Peer\",\"text\":\"private preview\",\"date\":123,\"read_state\":0}}]}}"));
+        assertEquals("private preview", adapter.items().get(0).excerpt);
+        fragment.load();
+        fragment.dialogs.get(1).error(new Exception());
+        Dialog stale = adapter.items().get(0);
+        assertEquals("", stale.excerpt); assertEquals("", stale.photo); assertEquals(0, stale.date); assertFalse(stale.unread);
+        assertEquals(android.view.View.VISIBLE, fragment.requireView().findViewById(R.id.dialogs_offline_notice).getVisibility());
+        RecyclerView list = fragment.requireView().findViewById(R.id.dialogs_list);
+        DialogsAdapter.DialogViewHolder holder = adapter.onCreateViewHolder(list, 0);
+        adapter.onBindViewHolder(holder, 0);
+        assertFalse(holder.itemView.hasOnClickListeners());
+    }
+
+    @Test public void delayedCacheNeverReplacesFreshResults() throws Exception {
+        fragment.dialogs.get(0).success(history());
+        fragment.store.complete(new DialogsSnapshotStore.Snapshot(java.util.Collections.singletonList(
+                new Dialog(999, "Old", "", "", 0, false)), fragment.clock));
+        assertEquals(42, adapter.items().get(0).peerId);
+        assertEquals(android.view.View.GONE, fragment.requireView().findViewById(R.id.dialogs_offline_notice).getVisibility());
+    }
+
+    @Test public void previouslyBoundLiveHolderCannotOpenAfterNetworkFailureBeforeRebind() throws Exception {
+        fragment.dialogs.get(0).success(history());
+        RecyclerView list = fragment.requireView().findViewById(R.id.dialogs_list);
+        DialogsAdapter.DialogViewHolder holder = adapter.onCreateViewHolder(list, 0);
+        adapter.onBindViewHolder(holder, 0);
+        fragment.load(); fragment.dialogs.get(1).error(new Exception());
+        holder.itemView.performClick();
+        assertNull(org.robolectric.Shadows.shadowOf(controller.get()).getNextStartedActivity());
+        assertTrue(holder.itemView.performLongClick());
+    }
+
+    @Test public void oldInMemorySnapshotExpiresWhileScreenRemainsOpen() throws Exception {
+        fragment.dialogs.get(0).success(history());
+        fragment.clock += DialogsDiskCache.TTL_MS + 1;
+        fragment.load();
+        assertEquals(0, adapter.getItemCount());
+        fragment.dialogs.get(1).error(new Exception());
+        assertEquals(0, adapter.getItemCount());
+        android.widget.TextView notice = fragment.requireView().findViewById(R.id.dialogs_offline_notice);
+        assertEquals(android.view.View.VISIBLE, notice.getVisibility());
+        assertEquals(fragment.getString(R.string.dialogs_offline_unavailable), notice.getText().toString());
+    }
+
+    @Test public void clockRollbackInvalidatesInMemorySnapshot() throws Exception {
+        fragment.dialogs.get(0).success(history());
+        fragment.clock--;
+        fragment.load(); fragment.dialogs.get(1).error(new Exception());
+        assertEquals(0, adapter.getItemCount());
+    }
+
+    @Test public void validEmptySnapshotStillShowsOfflineNotice() throws Exception {
+        fragment.dialogs.get(0).success(json("{\"response\":{\"items\":[]}}"));
+        fragment.load(); fragment.dialogs.get(1).error(new Exception());
+        assertEquals(0, adapter.getItemCount());
+        android.widget.TextView notice = fragment.requireView().findViewById(R.id.dialogs_offline_notice);
+        assertEquals(android.view.View.VISIBLE, notice.getVisibility());
+        assertEquals(fragment.getString(R.string.dialogs_offline_notice), notice.getText().toString());
+    }
+
+    @Test public void peerHydrationDoesNotExtendSnapshotAge() throws Exception {
+        fragment.dialogs.get(0).success(history());
+        long savedAt = fragment.store.savedAt;
+        fragment.clock += 10_000;
+        fragment.users.get(0).success(json("{\"response\":[{\"id\":42,\"first_name\":\"Synthetic\"}]}"));
+        assertEquals(savedAt, fragment.store.savedAt);
+    }
+
     private static JSONObject history() throws Exception {
         return json("{\"response\":{\"items\":["
                 + "{\"message\":{\"user_id\":42,\"title\":\"Already known name\"}},"
@@ -134,6 +219,10 @@ public class DialogsFragmentTest {
     }
 
     public static class OfflineDialogs extends DialogsFragment {
+        long clock = System.currentTimeMillis();
+        @Override protected long nowMillis() { return clock; }
+        final TestStore store = new TestStore();
+        @Override protected DialogsSnapshotStore createSnapshotStore() { return store; }
         @Override protected void subscribeLiveUpdates() { }
         @Override protected void unsubscribeLiveUpdates() { }
         final List<VKApi.Callback> dialogs = new ArrayList<>();
@@ -144,5 +233,14 @@ public class DialogsFragmentTest {
         @Override protected void requestDialogs(VKApi.Callback callback) { dialogs.add(callback); }
         @Override protected void requestUsers(String ids, VKApi.Callback callback) { userIds.add(ids); users.add(callback); }
         @Override protected void requestGroups(String ids, VKApi.Callback callback) { groupIds.add(ids); groups.add(callback); }
+    }
+    static class TestStore implements DialogsSnapshotStore {
+        Callback callback;
+        long savedAt;
+        @Override public void read(String account, long generation, Callback callback) { this.callback = callback; }
+        void complete(Snapshot snapshot) { callback.loaded(snapshot); }
+        @Override public void write(String account, long generation, List<Dialog> dialogs, long savedAt) { this.savedAt = savedAt; }
+        @Override public void invalidate(String account, long generation) { }
+        @Override public void close() { }
     }
 }

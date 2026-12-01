@@ -37,12 +37,20 @@ public class DialogsFragment extends Fragment {
     private long sessionGeneration;
     @Nullable private String sessionUser;
     private boolean sessionRevoked;
+    private DialogsSnapshotStore snapshotStore;
+    private View offlineNotice;
+    private boolean hasFreshNetwork;
+    private List<Dialog> safeRows = new java.util.ArrayList<>();
+    private boolean hasSafeRows;
+    private long safeSavedAt;
 
     @Override public void onCreate(@Nullable Bundle state) {
         super.onCreate(state);
         Session.Snapshot initial = Session.snapshot(requireContext());
         sessionGeneration = initial.generation;
         sessionUser = initial.userId;
+        sessionRevoked = initial.token == null || initial.token.isEmpty();
+        snapshotStore = createSnapshotStore();
         Session.addChangeListener(sessionUpdates);
     }
 
@@ -60,6 +68,11 @@ public class DialogsFragment extends Fragment {
         if (refresh != null) refresh.setRefreshing(false);
         if (changedUser) {
             if (adapter != null) adapter.clear();
+            hasFreshNetwork = false;
+            safeRows.clear();
+            hasSafeRows = false;
+            safeSavedAt = 0;
+            setOffline(false);
             DialogsParser.setSelfId(0);
         }
         return true;
@@ -67,6 +80,7 @@ public class DialogsFragment extends Fragment {
 
     private void onSessionChanged() {
         if (!isAdded() || !synchronizeSession()) return;
+        if (!sessionRevoked && adapter != null) restoreSnapshot();
         if (adapter != null && getView() != null && getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.STARTED)
                 && !sessionRevoked) load();
     }
@@ -103,6 +117,7 @@ public class DialogsFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
         super.onViewCreated(view, state);
         refresh = view.findViewById(R.id.dialogs_refresh);
+        offlineNotice = view.findViewById(R.id.dialogs_offline_notice);
         RecyclerView list = view.findViewById(R.id.dialogs_list);
         list.setLayoutManager(new LinearLayoutManager(requireContext()));
         adapter = new DialogsAdapter();
@@ -113,16 +128,49 @@ public class DialogsFragment extends Fragment {
         });
         list.setAdapter(adapter);
         refresh.setOnRefreshListener(this::load);
+        restoreSnapshot();
         load();
+    }
+
+    protected DialogsSnapshotStore createSnapshotStore() { return new AsyncDialogsSnapshotStore(requireContext()); }
+
+    private void setOffline(boolean offline) {
+        if (offlineNotice != null) {
+            ((android.widget.TextView) offlineNotice).setText(R.string.dialogs_offline_notice);
+            offlineNotice.setVisibility(offline ? View.VISIBLE : View.GONE);
+        }
+        if (adapter != null) adapter.setOffline(offline);
+    }
+
+    private void restoreSnapshot() {
+        if (snapshotStore == null || sessionRevoked || sessionUser == null || adapter == null) return;
+        final String account = sessionUser;
+        final long session = sessionGeneration;
+        final DialogsAdapter target = adapter;
+        snapshotStore.read(account, session, snapshot -> {
+            if (!isAdded() || target != adapter || getView() == null || session != sessionGeneration
+                    || session != Session.generation() || !Objects.equals(account, sessionUser)
+                    || hasFreshNetwork || snapshot == null || !validSnapshotTime(snapshot.savedAt)) return;
+            target.clear();
+            for (Dialog dialog : snapshot.dialogs) target.add(dialog);
+            safeRows = copySafeRows(snapshot.dialogs);
+            hasSafeRows = true;
+            safeSavedAt = snapshot.savedAt;
+            setOffline(true);
+        });
     }
 
     protected void load() {
         if (adapter == null || refresh == null) return;
         if (Session.generation() != sessionGeneration) { onSessionChanged(); return; }
         if (sessionRevoked) return;
+        if (hasSafeRows && !validSnapshotTime(safeSavedAt)) staleRows(adapter);
         final int request = ++generation;
         loading = true;
         final DialogsAdapter target = adapter;
+        final String account = sessionUser;
+        final long session = sessionGeneration;
+        snapshotStore.beginNetworkLoad(account, session);
         refresh.setRefreshing(true);
         requestDialogs(new VKApi.Callback() {
             @Override public void success(JSONObject response) {
@@ -134,17 +182,53 @@ public class DialogsFragment extends Fragment {
             DialogsParser.setSelfId(Long.parseLong(selfId));
         }
         List<Dialog> dialogs = DialogsParser.parse(response);
+                    hasFreshNetwork = true;
+                    safeRows = copySafeRows(dialogs);
+                    safeSavedAt = nowMillis();
+                    hasSafeRows = true;
+                    snapshotStore.write(account, session, safeRows, safeSavedAt);
                     target.clear();
                     for (Dialog dialog : dialogs) target.add(dialog);
+                    setOffline(false);
                     applyCachedPeers(target);
                     loadAvatars(request, target);
-                }
+                } else staleRows(target);
                 finishLoad();
             }
             @Override public void error(Exception e) {
-                if (current(request, target)) finishLoad();
+                if (current(request, target)) {
+                    if (e instanceof VKApi.SessionChangedException) {
+                        target.clear(); safeRows.clear(); hasSafeRows = false; safeSavedAt = 0; hasFreshNetwork = false; setOffline(false);
+                        snapshotStore.invalidate(account, session);
+                    } else staleRows(target);
+                    finishLoad();
+                }
             }
         });
+    }
+
+    private void staleRows(DialogsAdapter target) {
+        if (!hasSafeRows || !validSnapshotTime(safeSavedAt)) {
+            target.clear(); safeRows.clear(); hasSafeRows = false; safeSavedAt = 0;
+            setOffline(true);
+            if (offlineNotice != null) ((android.widget.TextView) offlineNotice).setText(R.string.dialogs_offline_unavailable);
+            return;
+        }
+        target.clear();
+        for (Dialog item : safeRows) target.add(item);
+        setOffline(true);
+    }
+
+    protected long nowMillis() { return System.currentTimeMillis(); }
+    private boolean validSnapshotTime(long savedAt) {
+        long now = nowMillis();
+        return savedAt > 0 && now >= savedAt && now - savedAt <= DialogsDiskCache.TTL_MS;
+    }
+
+    private static List<Dialog> copySafeRows(List<Dialog> source) {
+        java.util.ArrayList<Dialog> safe = new java.util.ArrayList<>();
+        for (Dialog row : source) safe.add(new Dialog(row.peerId, row.title, "", "", 0, false, 0));
+        return safe;
     }
 
     private void finishLoad() {
@@ -215,6 +299,17 @@ public class DialogsFragment extends Fragment {
                     String photo = MessageAvatars.photoUrl(peer);
                     PeerCache.store(requireContext(), groups ? -id : id, name, photo);
                     target.applyUser(groups ? -id : id, name, photo);
+                    if (!name.trim().isEmpty()) {
+                        long peerId = groups ? -id : id;
+                        boolean changed = false;
+                        for (Dialog row : safeRows) if (row.peerId == peerId && !name.equals(row.title)) {
+                            row.title = name; changed = true;
+                        }
+                        if (changed && hasSafeRows && validSnapshotTime(safeSavedAt)) {
+                            snapshotStore.beginNetworkLoad(sessionUser, sessionGeneration);
+                            snapshotStore.write(sessionUser, sessionGeneration, safeRows, safeSavedAt);
+                        }
+                    }
                 }
             }
             @Override public void error(Exception e) { }
@@ -233,11 +328,17 @@ public class DialogsFragment extends Fragment {
         livePending = false;
         adapter = null;
         refresh = null;
+        offlineNotice = null;
+        hasFreshNetwork = false;
+        safeRows.clear();
+        hasSafeRows = false;
+        safeSavedAt = 0;
         super.onDestroyView();
     }
 
     @Override public void onDestroy() {
         Session.removeChangeListener(sessionUpdates);
+        if (snapshotStore != null) snapshotStore.close();
         super.onDestroy();
     }
 }
