@@ -4,6 +4,8 @@ import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
 
 import android.app.Dialog;
+import android.app.Activity;
+import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
 import android.os.Looper;
@@ -12,6 +14,7 @@ import android.widget.FrameLayout;
 
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.activity.result.ActivityResult;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -37,6 +40,8 @@ import org.robolectric.shadows.ShadowDialog;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.io.File;
+import java.io.FileOutputStream;
 
 /** Offline UI checks: never dispatch a real VK request. */
 @RunWith(RobolectricTestRunner.class)
@@ -133,6 +138,19 @@ public class PhotosAlbumActionsUiTest {
         assertEquals(9, restored.currentAlbum.id);
 
         deliverPickedUri(Uri.parse("content://synthetic.example/photo"));
+        Intent launched = shadowOf(controller.get()).getNextStartedActivity();
+        // Consume picker launch and identify the following app-owned editor.
+        if (launched != null && launched.getComponent() == null)
+            launched = shadowOf(controller.get()).getNextStartedActivity();
+        assertNotNull(launched);
+        assertNotNull(launched.getComponent());
+        assertEquals(PhotoCropActivity.class.getName(), launched.getComponent().getClassName());
+        // The editor is now open; recreating the host must retain the same target.
+        controller.recreate();
+        fragment = controller.get().fragment;
+        assertSame(restored, new ViewModelProvider(fragment).get(PhotoActionsViewModel.class));
+        File edited = createEditedFile();
+        deliverEditedUri(Activity.RESULT_OK, editedUri(edited));
         Dialog dialog = ShadowDialog.getLatestDialog();
         assertTrue(dialog instanceof AlertDialog);
         assertTrue(dialog.isShowing());
@@ -143,6 +161,7 @@ public class PhotosAlbumActionsUiTest {
         assertFalse("A stale confirmation must not start an upload", restored.isBusy());
         shadowOf(Looper.getMainLooper()).idle();
         assertEquals(0, writes.get());
+        assertFalse("A stale edited file must be cleaned", edited.exists());
     }
 
     @Test public void pickerResultAfterAccountChangeDoesNotOpenUploadConfirmation() throws Exception {
@@ -163,6 +182,136 @@ public class PhotosAlbumActionsUiTest {
         java.lang.reflect.Method method = PhotosFragment.class.getDeclaredMethod("onPhotoPicked", Uri.class);
         method.setAccessible(true);
         method.invoke(fragment, uri);
+    }
+
+    @Test public void cancellingUploadConfirmationRemovesOnlyEditedFile() throws Exception {
+        openAlbum(9, 42, true);
+        view(R.id.photos_upload).performClick();
+        deliverPickedUri(Uri.parse("content://synthetic.example/photo"));
+        File edited = createEditedFile();
+        File untouched = File.createTempFile("original", ".jpg", RuntimeEnvironment.getApplication().getCacheDir());
+        try {
+            deliverEditedUri(Activity.RESULT_OK, editedUri(edited));
+            AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+            assertTrue(dialog.isShowing());
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertFalse(edited.exists());
+            assertTrue(untouched.exists());
+            assertFalse(new ViewModelProvider(fragment).get(PhotoActionsViewModel.class).isBusy());
+            assertEquals(0, writes.get());
+        } finally { untouched.delete(); }
+    }
+
+    @Test public void editorCancelledDoesNotStartUpload() throws Exception {
+        openAlbum(9, 42, true);
+        view(R.id.photos_upload).performClick();
+        deliverPickedUri(Uri.parse("content://synthetic.example/photo"));
+        deliverEditedUri(Activity.RESULT_CANCELED, null);
+        assertFalse(new ViewModelProvider(fragment).get(PhotoActionsViewModel.class).isBusy());
+        assertEquals(0, writes.get());
+    }
+
+    @Test public void confirmationSurvivesRotationWithoutDeletingEditedFile() throws Exception {
+        openAlbum(9, 42, true);
+        view(R.id.photos_upload).performClick();
+        deliverPickedUri(Uri.parse("content://synthetic.example/photo"));
+        File edited = createEditedFile();
+        deliverEditedUri(Activity.RESULT_OK, editedUri(edited));
+        assertTrue(((AlertDialog) ShadowDialog.getLatestDialog()).isShowing());
+        controller.recreate();
+        fragment = controller.get().fragment;
+        PhotoActionsViewModel restored = new ViewModelProvider(fragment).get(PhotoActionsViewModel.class);
+        assertNotNull(restored.pendingUri);
+        assertTrue("Recreation must retain the edit while confirmation is open", edited.exists());
+        AlertDialog confirm = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertTrue(confirm.isShowing());
+        confirm.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertFalse(edited.exists());
+        assertFalse(restored.isBusy());
+    }
+
+    @Test public void unexpectedEditorResultCannotRemoveAnotherCachedPhoto() throws Exception {
+        openAlbum(9, 42, true);
+        view(R.id.photos_upload).performClick();
+        deliverPickedUri(Uri.parse("content://synthetic.example/photo"));
+        File directory = new File(RuntimeEnvironment.getApplication().getCacheDir(), "photo-share");
+        assertTrue(directory.isDirectory() || directory.mkdirs());
+        File other = File.createTempFile("other-photo-", ".png", directory);
+        try {
+            Dialog previous = ShadowDialog.getLatestDialog();
+            deliverEditedUri(Activity.RESULT_OK, editedUri(other));
+            shadowOf(Looper.getMainLooper()).idle();
+            assertTrue("Only editor-owned files may be deleted", other.exists());
+            assertSame("Foreign output must not open confirmation", previous, ShadowDialog.getLatestDialog());
+            assertFalse(new ViewModelProvider(fragment).get(PhotoActionsViewModel.class).isBusy());
+        } finally { other.delete(); }
+    }
+
+    @Test public void originalCanBeConfirmedAndCancellingLeavesItUntouched() throws Exception {
+        openAlbum(9, 42, true);
+        File directory = new File(RuntimeEnvironment.getApplication().getCacheDir(), "photo-share");
+        assertTrue(directory.isDirectory() || directory.mkdirs());
+        File original = File.createTempFile("original-", ".gif", directory);
+        try {
+            Uri uri = editedUri(original);
+            view(R.id.photos_upload).performClick();
+            deliverPickedUri(uri);
+            deliverEditedResult(Activity.RESULT_OK, new Intent().setData(uri).putExtra("original", true));
+            AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+            assertTrue(dialog.isShowing());
+            dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertTrue("Cancelling must never delete the original", original.exists());
+            assertFalse(new ViewModelProvider(fragment).get(PhotoActionsViewModel.class).isBusy());
+        } finally { original.delete(); }
+    }
+
+    @Test public void claimedOriginalMustMatchSelectedUri() throws Exception {
+        openAlbum(9, 42, true);
+        File directory = new File(RuntimeEnvironment.getApplication().getCacheDir(), "photo-share");
+        assertTrue(directory.isDirectory() || directory.mkdirs());
+        File selected = File.createTempFile("selected-", ".gif", directory);
+        File other = File.createTempFile("other-", ".gif", directory);
+        try {
+            view(R.id.photos_upload).performClick();
+            deliverPickedUri(editedUri(selected));
+            Dialog previous = ShadowDialog.getLatestDialog();
+            deliverEditedResult(Activity.RESULT_OK, new Intent().setData(editedUri(other)).putExtra("original", true));
+            shadowOf(Looper.getMainLooper()).idle();
+            assertSame("Another URI must not open confirmation", previous, ShadowDialog.getLatestDialog());
+            assertTrue(selected.exists()); assertTrue(other.exists());
+            assertFalse(new ViewModelProvider(fragment).get(PhotoActionsViewModel.class).isBusy());
+        } finally { selected.delete(); other.delete(); }
+    }
+
+    private void deliverEditedUri(int resultCode, Uri uri) throws Exception {
+        deliverEditedResult(resultCode, uri == null ? null : new Intent().setData(uri));
+    }
+
+    private void deliverEditedResult(int resultCode, Intent intent) throws Exception {
+        java.lang.reflect.Method method = PhotosFragment.class.getDeclaredMethod("onPhotoEdited", ActivityResult.class);
+        method.setAccessible(true);
+        method.invoke(fragment, new ActivityResult(resultCode, intent));
+    }
+
+    private File createEditedFile() throws Exception {
+        File directory = new File(RuntimeEnvironment.getApplication().getCacheDir(), "album_photo_edits");
+        assertTrue(directory.isDirectory() || directory.mkdirs());
+        File file = File.createTempFile("edit-output-", ".png", directory);
+        try (FileOutputStream stream = new FileOutputStream(file)) { stream.write(new byte[]{1, 2, 3}); }
+        return file;
+    }
+
+    private Uri editedUri(File file) {
+        // Windows Robolectric canonical paths do not match FileProvider's Unix separator.
+        // This is the URI shape generated by its configured cache-path mapping.
+        boolean share = file.getParentFile().getName().equals("photo-share");
+        String root = share ? "photo_share" : "album_photo_edits";
+        return new Uri.Builder().scheme("content")
+                .authority(RuntimeEnvironment.getApplication().getPackageName() + (share ? ".photo-files" : ".photo-edit-files"))
+                .appendPath(root).appendPath(file.getName()).build();
     }
 
     private void openAlbum(long id, long owner, Boolean canUpload) throws Exception {
@@ -204,6 +353,11 @@ public class PhotosAlbumActionsUiTest {
     public static class OfflinePhotos extends PhotosFragment {
         final List<String> methods = new ArrayList<>();
         final List<VKApi.Callback> callbacks = new ArrayList<>();
+        @Override public ViewModelProvider.Factory getDefaultViewModelProviderFactory() {
+            // AndroidViewModelFactory's singleton can retain a previous Robolectric
+            // test's Application and therefore read another test's session/cache.
+            return new ViewModelProvider.AndroidViewModelFactory(requireActivity().getApplication());
+        }
         @Override protected void requestPhotos(String method, String params, VKApi.Callback callback) {
             methods.add(method); callbacks.add(callback);
         }
