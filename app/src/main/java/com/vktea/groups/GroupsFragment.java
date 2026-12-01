@@ -24,6 +24,7 @@ import com.google.android.material.tabs.TabLayout;
 import com.vktea.MainActivity;
 import com.vktea.R;
 import com.vktea.feed.ProfileFragment;
+import com.vktea.auth.Session;
 
 import java.util.List;
 
@@ -33,7 +34,7 @@ public class GroupsFragment extends Fragment {
     private GroupsAdapter adapter;
     private TabLayout tabs;
     private EditText search;
-    private TextView empty, notice;
+    private TextView empty, notice, cacheNotice;
     private View clear, emptyState, loading, noticeRow;
     private RecyclerView list;
     private SwipeRefreshLayout refresh;
@@ -41,14 +42,34 @@ public class GroupsFragment extends Fragment {
     private TextWatcher watcher;
     private List<Group> renderedRows;
     private boolean rendering;
+    private final Runnable sessionListener = this::onSessionChanged;
 
     @Override public void onCreate(@Nullable Bundle saved) {
         super.onCreate(saved);
         model = new ViewModelProvider(this, createModelFactory()).get(GroupsViewModel.class);
+        model.sessionChanged();
+        Session.addChangeListener(sessionListener);
         if (saved != null) {
             model.setQuery(saved.getString("groups_query", ""));
             model.setManagementOnly(saved.getBoolean("groups_management", false));
         }
+    }
+
+    private void onSessionChanged() {
+        if (!isAdded()) return;
+        model.sessionChanged();
+        if (getView() != null) model.ensureLoaded();
+    }
+
+    @Override public void onStart() {
+        super.onStart();
+        model.sessionChanged();
+        model.ensureLoaded();
+    }
+
+    @Override public void onDestroy() {
+        Session.removeChangeListener(sessionListener);
+        super.onDestroy();
     }
 
     protected ViewModelProvider.Factory createModelFactory() {
@@ -68,6 +89,7 @@ public class GroupsFragment extends Fragment {
         emptyState = view.findViewById(R.id.groups_empty_state);
         loading = view.findViewById(R.id.groups_loading);
         notice = view.findViewById(R.id.groups_notice);
+        cacheNotice = view.findViewById(R.id.groups_cache_notice);
         noticeRow = view.findViewById(R.id.groups_notice_row);
         refresh = view.findViewById(R.id.groups_refresh);
         list = view.findViewById(R.id.groups_list);
@@ -107,8 +129,16 @@ public class GroupsFragment extends Fragment {
     private void render(GroupsViewModel.State state) {
         if (adapter == null) return;
         rendering = true;
-        tabs.getTabAt(0).setText(state.loaded ? getString(R.string.groups_all_count, state.totalCount) : getString(R.string.groups_all));
-        tabs.getTabAt(1).setText(state.loaded ? getString(R.string.groups_management_count, state.managementCount) : getString(R.string.groups_management));
+        tabs.getTabAt(0).setText(state.loaded && !state.fromCache ? getString(R.string.groups_all_count, state.totalCount) : getString(R.string.groups_all));
+        tabs.getTabAt(1).setText(state.fromCache ? getString(R.string.groups_management_unavailable)
+                : state.loaded ? getString(R.string.groups_management_count, state.managementCount) : getString(R.string.groups_management));
+        tabs.getTabAt(1).view.setEnabled(!state.fromCache);
+        cacheNotice.setVisibility(state.fromCache ? View.VISIBLE : View.GONE);
+        if (state.fromCache) {
+            String timestamp = java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,
+                    java.text.DateFormat.SHORT).format(new java.util.Date(state.cacheTime));
+            cacheNotice.setText(getString(R.string.groups_cache_notice, timestamp));
+        }
         tabs.selectTab(tabs.getTabAt(state.managementOnly ? 1 : 0));
         if (!search.getText().toString().equals(state.query)) {
             search.setText(state.query);
@@ -159,7 +189,7 @@ public class GroupsFragment extends Fragment {
         menu = new PopupMenu(requireContext(), anchor);
         GroupsViewModel.State state = model.getCurrentState();
         menu.getMenu().add(0, 1, 0, R.string.groups_all).setCheckable(true).setChecked(!state.managementOnly);
-        menu.getMenu().add(0, 2, 1, R.string.groups_management).setCheckable(true).setChecked(state.managementOnly);
+        menu.getMenu().add(0, 2, 1, R.string.groups_management).setCheckable(true).setChecked(state.managementOnly).setEnabled(!state.fromCache);
         menu.getMenu().add(1, 3, 2, R.string.groups_refresh).setEnabled(!state.loading);
         menu.setOnMenuItemClickListener(item -> {
             if (list == null) return false;
@@ -172,6 +202,10 @@ public class GroupsFragment extends Fragment {
 
     protected void openGroup(Group group) {
         if (!isAdded() || getView() == null || group.id <= 0) return;
+        if (!model.isCurrentSession()) { onSessionChanged(); return; }
+        boolean present = false;
+        for (Group row : model.getCurrentState().visibleItems) if (row == group) { present = true; break; }
+        if (!present) return;
         hideSearchKeyboard();
         if (getActivity() instanceof MainActivity) {
             ((MainActivity) getActivity()).openFragment(ProfileFragment.newInstance(-group.id), R.string.groups_profile_title);
@@ -202,7 +236,7 @@ public class GroupsFragment extends Fragment {
         tabs = null;
         search = null;
         clear = emptyState = loading = noticeRow = null;
-        empty = notice = null;
+        empty = notice = cacheNotice = null;
         list = null;
         refresh = null;
         super.onDestroyView();
