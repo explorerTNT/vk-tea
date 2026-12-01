@@ -2,6 +2,8 @@ package com.vktea.photos;
 
 import android.os.Bundle;
 import android.net.Uri;
+import android.app.Activity;
+import android.content.Intent;
 import android.text.InputFilter;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -17,6 +19,7 @@ import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.appcompat.app.AlertDialog;
 import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.ActivityResult;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.GridLayoutManager;
@@ -56,8 +59,11 @@ public class PhotosFragment extends Fragment {
     private final Runnable sessionListener = this::onSessionChanged;
     private PhotoActionsViewModel actions;
     private AlertDialog actionDialog;
+    private boolean destroyingView;
     private final ActivityResultLauncher<String> photoPicker = registerForActivityResult(
             new ActivityResultContracts.GetContent(), this::onPhotoPicked);
+    private final ActivityResultLauncher<Intent> photoEditor = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), this::onPhotoEdited);
 
     @Override public void onCreate(@Nullable Bundle state) {
         super.onCreate(state);
@@ -72,9 +78,10 @@ public class PhotosFragment extends Fragment {
 
     @Override public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
+        destroyingView = false;
         sessionGeneration = Session.generation();
         if (actions.viewSession != sessionGeneration) {
-            actions.albumsTab = false; actions.currentAlbum = null; actions.clearPicker();
+            actions.albumsTab = false; actions.currentAlbum = null; actions.clearPicker(); actions.discardEdited();
             actions.viewSession = sessionGeneration;
         }
         albumsTab = actions.albumsTab;
@@ -112,7 +119,7 @@ public class PhotosFragment extends Fragment {
         refresh.setOnRefreshListener(() -> reload(false));
         retry.setOnClickListener(v -> reload(false));
         view.findViewById(R.id.photos_back_albums).setOnClickListener(v -> {
-            openAlbum = null; actions.currentAlbum = null; actions.clearPicker(); reload(true);
+            openAlbum = null; actions.currentAlbum = null; actions.clearPicker(); actions.discardEdited(); reload(true);
         });
         view.findViewById(R.id.photos_create_album).setOnClickListener(v -> albumForm(null));
         view.findViewById(R.id.photos_upload).setOnClickListener(v -> selectPhoto());
@@ -140,13 +147,14 @@ public class PhotosFragment extends Fragment {
                         albumsTab = tab.getPosition() == 1;
                         actions.albumsTab = albumsTab;
                         openAlbum = null;
-                        actions.currentAlbum = null; actions.clearPicker();
+                        actions.currentAlbum = null; actions.clearPicker(); actions.discardEdited();
                         reload(true);
                     }
                     @Override public void onTabUnselected(com.google.android.material.tabs.TabLayout.Tab tab) { }
                     @Override public void onTabReselected(com.google.android.material.tabs.TabLayout.Tab tab) { }
                 });
         reload(true);
+        if (actions.pendingUri != null) showUploadConfirmation();
     }
 
     private void reload(boolean clearVisible) {
@@ -167,7 +175,7 @@ public class PhotosFragment extends Fragment {
         if (!isAdded() || getView() == null || sessionGeneration == Session.generation()) return;
         sessionGeneration = Session.generation();
         openAlbum = null;
-        actions.currentAlbum = null; actions.clearPicker(); actions.viewSession = sessionGeneration;
+        actions.currentAlbum = null; actions.clearPicker(); actions.discardEdited(); actions.viewSession = sessionGeneration;
         if (actionDialog != null) { actionDialog.dismiss(); actionDialog = null; }
         reload(true);
     }
@@ -176,7 +184,8 @@ public class PhotosFragment extends Fragment {
         Session.removeChangeListener(sessionListener);
         requestGeneration++;
         loadingData = false;
-        if (actionDialog != null) { actionDialog.dismiss(); actionDialog = null; }
+        destroyingView = true;
+        if (actionDialog != null) { AlertDialog old = actionDialog; actionDialog = null; old.dismiss(); }
         super.onDestroyView();
     }
 
@@ -374,17 +383,60 @@ public class PhotosFragment extends Fragment {
 
     private void onPhotoPicked(@Nullable Uri uri) {
         final long generation = actions.pickerSession, albumId = actions.pickerAlbum, owner = actions.pickerOwner;
-        final String title = actions.pickerTitle;
-        actions.clearPicker();
         final PhotosModels.AlbumEntry album = openAlbum;
         if (uri == null || !currentSession(generation) || !ownAlbum(album) || !album.canUpload
-                || album.id != albumId || album.ownerId != owner) return;
+                || album.id != albumId || album.ownerId != owner) { actions.clearPicker(); return; }
+        actions.pickerUri = uri;
+        try {
+            photoEditor.launch(new Intent(requireContext(), PhotoCropActivity.class).setData(uri)
+                    .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION));
+        } catch (RuntimeException failure) {
+            actions.clearPicker();
+            Toast.makeText(requireContext(), R.string.photos_action_failed, Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void onPhotoEdited(ActivityResult result) {
+        Uri uri = result == null || result.getData() == null ? null : result.getData().getData();
+        android.content.Context context = getContext();
+        final long generation = actions.pickerSession, albumId = actions.pickerAlbum, owner = actions.pickerOwner;
+        final String title = actions.pickerTitle;
+        final Uri original = actions.pickerUri;
+        boolean originalSelected = result != null && result.getData() != null
+                && result.getData().getBooleanExtra("original", false) && uri != null && uri.equals(original);
+        actions.clearPicker();
+        final PhotosModels.AlbumEntry album = openAlbum;
+        if (result == null || result.getResultCode() != Activity.RESULT_OK || uri == null
+                || context == null || (!originalSelected && !PhotoEditProcessor.isOwned(context.getApplicationContext(), uri))
+                || !currentSession(generation) || !ownAlbum(album) || !album.canUpload
+                || album.id != albumId || album.ownerId != owner) {
+            if (context != null && (original == null || !original.equals(uri))) PhotoEditProcessor.deleteOwned(context.getApplicationContext(), uri);
+            return;
+        }
+        actions.discardEdited();
+        actions.pendingUri = uri; actions.pendingSession = generation; actions.pendingAlbum = albumId;
+        actions.pendingOwner = owner; actions.pendingTitle = title; actions.pendingOwned = !originalSelected;
+        showUploadConfirmation();
+    }
+
+    private void showUploadConfirmation() {
+        final long generation = actions.pendingSession, albumId = actions.pendingAlbum, owner = actions.pendingOwner;
+        final String title = actions.pendingTitle;
+        final PhotosModels.AlbumEntry album = openAlbum;
+        if (actions.pendingUri == null || !currentSession(generation) || !ownAlbum(album) || !album.canUpload
+                || album.id != albumId || album.ownerId != owner) { actions.discardEdited(); return; }
         actionDialog = new AlertDialog.Builder(requireContext()).setTitle(R.string.photos_upload)
                 .setMessage(getString(R.string.photos_upload_confirm, title))
                 .setNegativeButton(android.R.string.cancel, null).setPositiveButton(R.string.photos_confirm, (d, w) -> {
-                    if (currentSession(generation) && openAlbum == album && ownAlbum(album) && album.canUpload)
-                        actions.upload(uri, albumId);
+                    if (currentSession(generation) && openAlbum == album && ownAlbum(album) && album.canUpload
+                            && actions.pendingUri != null) {
+                        boolean owned = actions.pendingOwned;
+                        actions.upload(actions.takeEdited(), albumId, owned);
+                    }
                 }).show();
+        actionDialog.setOnDismissListener(d -> {
+            if (!destroyingView && actionDialog == d) { actionDialog = null; actions.discardEdited(); }
+        });
     }
 
     protected void requestPhotos(String method, String params, VKApi.Callback callback) {

@@ -24,18 +24,30 @@ public final class PhotoActionsViewModel extends AndroidViewModel {
     final PhotoAlbumUploader uploader;
     long pickerSession = -1, pickerAlbum, pickerOwner;
     String pickerTitle;
+    Uri pickerUri;
+    Uri pendingUri;
+    boolean pendingOwned;
+    long pendingSession = -1, pendingAlbum, pendingOwner;
+    String pendingTitle;
     boolean albumsTab;
     long viewSession = -1;
     PhotosModels.AlbumEntry currentAlbum;
 
     public PhotoActionsViewModel(@NonNull Application app) { super(app); uploader = new PhotoAlbumUploader(app); }
     boolean isBusy() { return Boolean.TRUE.equals(busy.getValue()); }
-    void clearPicker() { pickerSession = -1; pickerAlbum = 0; pickerOwner = 0; pickerTitle = null; }
-    void upload(Uri uri, long album) {
-        if (isBusy()) return;
+    void clearPicker() { pickerSession = -1; pickerAlbum = 0; pickerOwner = 0; pickerTitle = null; pickerUri = null; }
+    Uri takeEdited() {
+        Uri value = pendingUri;
+        pendingUri = null; pendingSession = -1; pendingAlbum = 0; pendingOwner = 0; pendingTitle = null; pendingOwned = false;
+        return value;
+    }
+    void discardEdited() { boolean owned = pendingOwned; Uri uri = takeEdited(); if (owned) PhotoEditProcessor.deleteOwned(getApplication(), uri); }
+    void upload(Uri uri, long album, boolean owned) {
+        if (isBusy()) { if (owned) PhotoEditProcessor.deleteOwned(getApplication(), uri); return; }
         final long generation = Session.generation();
         busy.setValue(true);
         boolean started = uploader.upload(uri, album, outcome -> {
+            if (owned) PhotoEditProcessor.deleteOwned(getApplication(), uri);
             busy.setValue(false);
             int message;
             switch (outcome) {
@@ -48,7 +60,7 @@ public final class PhotoActionsViewModel extends AndroidViewModel {
             }
             result.setValue(new Result(generation, outcome == PhotoAlbumUploader.Result.SUCCESS, message, 3, album));
         });
-        if (!started) { busy.setValue(false); result.setValue(new Result(generation, false, com.vktea.R.string.photos_action_failed, 3, album)); }
+        if (!started) { if (owned) PhotoEditProcessor.deleteOwned(getApplication(), uri); busy.setValue(false); result.setValue(new Result(generation, false, com.vktea.R.string.photos_action_failed, 3, album)); }
     }
     void album(int action, long album, String title, String description) {
         if (isBusy()) return;
@@ -69,4 +81,5 @@ public final class PhotoActionsViewModel extends AndroidViewModel {
         else if (action == 1) PhotoAlbumMutations.edit(getApplication(), album, title, description, callback);
         else PhotoAlbumMutations.delete(getApplication(), album, callback);
     }
+    @Override protected void onCleared() { discardEdited(); super.onCleared(); }
 }
