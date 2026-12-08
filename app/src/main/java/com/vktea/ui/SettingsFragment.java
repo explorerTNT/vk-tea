@@ -85,6 +85,10 @@ public class SettingsFragment extends Fragment {
         hideRead.setChecked(com.vktea.msg.ChatPrivacyPreferences.hideReadReceipts(requireContext()));
         hideRead.setOnCheckedChangeListener((button, checked) ->
                 com.vktea.msg.ChatPrivacyPreferences.setHideReadReceipts(button.getContext(), checked));
+        androidx.appcompat.widget.SwitchCompat hideTyping = view.findViewById(R.id.settings_hide_typing);
+        hideTyping.setChecked(com.vktea.msg.ChatPrivacyPreferences.hideTyping(requireContext()));
+        hideTyping.setOnCheckedChangeListener((button, checked) ->
+                com.vktea.msg.ChatPrivacyPreferences.setHideTyping(button.getContext(), checked));
         darkSwitch.setChecked(prefs.getBoolean("dark_theme", false));
         darkSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
             prefs.edit().putBoolean("dark_theme", isChecked).apply();

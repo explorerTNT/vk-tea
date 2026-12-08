@@ -43,6 +43,7 @@ public class ChatPrivacyTest {
         context = RuntimeEnvironment.getApplication();
         context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit();
         context.getSharedPreferences("chat_read_receipt_overrides", Context.MODE_PRIVATE).edit().clear().commit();
+        context.getSharedPreferences("chat_typing_overrides", Context.MODE_PRIVATE).edit().clear().commit();
         context.getSharedPreferences("session", Context.MODE_PRIVATE).edit()
                 .putString("access_token", "synthetic-token").putString("user_id", "101").commit();
         FakeApi.methods.clear();
@@ -191,7 +192,8 @@ public class ChatPrivacyTest {
         assertEquals(1, count("messages.markAsRead"));
     }
 
-    @Test public void inputDoesNotSendTypingStatus() {
+    @Test public void hiddenTypingSwitchStopsSendingTypingStatus() {
+        ChatPrivacyPreferences.setHideTyping(context, true);
         FakeChat chat = open();
         ((EditText) chat.findViewById(R.id.chat_input)).setText("Synthetic text");
         shadowOf(Looper.getMainLooper()).idle();
@@ -266,6 +268,49 @@ public class ChatPrivacyTest {
         assertEquals(ChatPrivacyPreferences.ReadMode.INHERIT,
                 ChatPrivacyPreferences.readMode(context, "102", 42));
         assertEquals(0, count("messages.markAsRead"));
+    }
+
+    @Test public void peerTypingReplacesTheSubtitleAndExpiresAfterSevenSeconds() throws Exception {
+        FakeChat chat = open();
+        android.widget.TextView status = chat.findViewById(R.id.chat_peer_status);
+        assertNotEquals(View.VISIBLE, status.getVisibility());
+        chat.onLivePeerActivity(43, 42, true);
+        chat.onLivePeerActivity(42, 101, true);
+        assertNotEquals(View.VISIBLE, status.getVisibility());
+        chat.onLivePeerActivity(42, 7, true);
+        assertEquals(View.VISIBLE, status.getVisibility());
+        assertTrue(status.getText().toString().startsWith("печатает ..."));
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(8));
+        assertNotEquals(View.VISIBLE, status.getVisibility());
+    }
+
+    @Test public void ownTypingIsSentOncePerFiveSecondsUnlessHidden() throws Exception {
+        FakeChat chat = open();
+        EditText input = chat.findViewById(R.id.chat_input);
+        input.setText("hi");
+        assertEquals(1, count("messages.setActivity"));
+        assertTrue(FakeApi.parameters.contains("peer_id=42&type=typing"));
+        input.setText("hi again");
+        assertEquals(1, count("messages.setActivity"));
+        ChatPrivacyPreferences.setHideTyping(context, true);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6));
+        input.setText("more");
+        assertEquals(1, count("messages.setActivity"));
+        ChatPrivacyPreferences.setHideTyping(context, false);
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6));
+        input.setText("even more");
+        assertEquals(2, count("messages.setActivity"));
+    }
+
+    @Test public void perDialogHiddenTypingOverridesTheGlobalSwitch() throws Exception {
+        assertFalse(ChatPrivacyPreferences.hideTyping(context, "101", 42));
+        ChatPrivacyPreferences.setHideTyping(context, true);
+        assertTrue(ChatPrivacyPreferences.hideTyping(context, "101", 42));
+        ChatPrivacyPreferences.setTypingHidden(context, "101", 42, false);
+        assertFalse(ChatPrivacyPreferences.hideTyping(context, "101", 42));
+        assertTrue(ChatPrivacyPreferences.hideTyping(context, "101", 43));
+        ChatPrivacyPreferences.setHideTyping(context, false);
+        assertFalse(ChatPrivacyPreferences.hideTyping(context, "101", 42));
     }
 
     private static int count(String method) {

@@ -1,12 +1,15 @@
 package com.vktea.msg;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 
-/** Local, opt-in read-receipt preference shared by chats on this device. */
+/** Local read-receipt and typing preferences shared by chats on this device. */
 public final class ChatPrivacyPreferences {
     private static final String PREFS = "settings";
     private static final String HIDE_READ = "hide_message_read_receipts";
     private static final String CHAT_PREFS = "chat_read_receipt_overrides";
+    private static final String HIDE_TYPING = "hide_typing";
+    private static final String TYPING_PREFS = "chat_typing_overrides";
 
     public enum ReadMode { INHERIT, HIDE, SEND }
 
@@ -51,5 +54,37 @@ public final class ChatPrivacyPreferences {
 
     public static void setHideReadReceipts(Context context, boolean hide) {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(HIDE_READ, hide).apply();
+    }
+
+    /** Typing status is sent by default; the switch and per-dialog overrides only hide it. */
+    public static boolean hideTyping(Context context) {
+        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean(HIDE_TYPING, false);
+    }
+
+    public static void setHideTyping(Context context, boolean hide) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(HIDE_TYPING, hide).apply();
+    }
+
+    public static boolean canSetTyping(String userId, long peerId) {
+        return chatKey(userId, peerId) != null;
+    }
+
+    /** null when the dialog follows the global switch. */
+    public static Boolean typingOverride(Context context, String userId, long peerId) {
+        String key = chatKey(userId, peerId);
+        if (key == null) return null;
+        SharedPreferences overrides = context.getSharedPreferences(TYPING_PREFS, Context.MODE_PRIVATE);
+        return overrides.contains(key) ? overrides.getBoolean(key, false) : null;
+    }
+
+    public static void setTypingHidden(Context context, String userId, long peerId, boolean hidden) {
+        String key = chatKey(userId, peerId);
+        if (key == null) return;
+        context.getSharedPreferences(TYPING_PREFS, Context.MODE_PRIVATE).edit().putBoolean(key, hidden).apply();
+    }
+
+    public static boolean hideTyping(Context context, String userId, long peerId) {
+        Boolean override = typingOverride(context, userId, peerId);
+        return override != null ? override : hideTyping(context);
     }
 }

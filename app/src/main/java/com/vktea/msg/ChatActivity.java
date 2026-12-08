@@ -9,8 +9,12 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.text.Editable;
+import android.text.SpannableString;
+import android.text.Spanned;
 import android.text.TextWatcher;
 import android.text.format.DateUtils;
+import android.text.style.ImageSpan;
+import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewTreeObserver;
 import android.widget.EditText;
@@ -41,9 +45,11 @@ import org.json.JSONObject;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.Objects;
 
@@ -101,7 +107,164 @@ public class ChatActivity extends AppCompatActivity {
     @androidx.annotation.Nullable private ViewTreeObserver.OnPreDrawListener pendingRead;
     private final SharedPreferences.OnSharedPreferenceChangeListener privacyUpdates = (prefs, key) -> updateReadEligibility();
     private final Runnable sessionUpdates = () -> { synchronizeSession(); updateReadEligibility(); };
-    private final MessageLongPoll.Listener liveUpdates = this::onLiveMessagesChanged;
+    private final TypingState typing = new TypingState(SystemClock::elapsedRealtime);
+    private final Map<Integer, String[]> typingNames = new HashMap<>();
+    private final Set<Integer> typingNameRequests = new HashSet<>();
+    private CharSequence baseStatusText;
+    private int baseStatusVisibility = View.GONE;
+    private boolean typingExpiryPosted;
+    private boolean composerSilent;
+    private final Runnable typingExpiry = this::expireTyping;
+    private final MessageLongPoll.Listener liveUpdates = new MessageLongPoll.Listener() {
+        @Override public void onMessagesChanged() { onLiveMessagesChanged(); }
+        @Override public void onPeerActivity(long eventPeer, int userId, boolean active) {
+            onLivePeerActivity(eventPeer, userId, active);
+        }
+    };
+
+    private long ownUserId() {
+        try {
+            return sessionUser == null ? 0 : Long.parseLong(sessionUser);
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
+
+    /** LongPoll typing and message signals of the open dialog. Own signals are never shown. */
+    protected void onLivePeerActivity(long eventPeer, int userId, boolean active) {
+        if (eventPeer != peerId || isSelfChat || userId <= 0 || userId >= 2_000_000_000
+                || userId == ownUserId()) return;
+        if (active ? typing.touch(userId) : typing.stop(userId)) renderPeerStatus();
+        if (!active) return;
+        scheduleTypingExpiry();
+        if (peerId >= 2_000_000_000L && !typingNames.containsKey(userId)) resolveTypingNames();
+    }
+
+    private void scheduleTypingExpiry() {
+        if (typingExpiryPosted || !typing.isTyping()) return;
+        typingExpiryPosted = true;
+        readHandler.postDelayed(typingExpiry, typing.nextExpiry());
+    }
+
+    private void expireTyping() {
+        typingExpiryPosted = false;
+        if (typing.expire()) renderPeerStatus();
+        scheduleTypingExpiry();
+    }
+
+    private void clearTyping() {
+        readHandler.removeCallbacks(typingExpiry);
+        typingExpiryPosted = false;
+        typing.clear();
+        renderPeerStatus();
+    }
+
+    /** Typing replaces the subtitle; the stored online status returns when nobody is typing. */
+    private void renderPeerStatus() {
+        if (peerStatus == null || isSelfChat) return;
+        CharSequence text = typingText();
+        if (text == null) {
+            peerStatus.setText(baseStatusText);
+            peerStatus.setVisibility(baseStatusVisibility);
+            return;
+        }
+        peerStatus.setText(text);
+        peerStatus.setVisibility(View.VISIBLE);
+    }
+
+    private String typingName(int userId) {
+        String[] known = typingNames.get(userId);
+        return known == null ? "?" : TypingState.name(known[0], known[1]);
+    }
+
+    private CharSequence typingText() {
+        List<Integer> users = typing.users();
+        if (users.isEmpty()) return null;
+        String text;
+        if (peerId < 2_000_000_000L) {
+            text = getString(R.string.typing_empty);
+        } else {
+            List<String> names = new ArrayList<>();
+            for (int userId : users) names.add(typingName(userId));
+            if (names.size() == 1) text = getString(R.string.typing_one, names.get(0));
+            else if (names.size() == 2) text = getString(R.string.typing_two, names.get(0), names.get(1));
+            else text = getResources().getQuantityString(R.plurals.typing_more, names.size() - 1,
+                    names.get(0), names.size() - 1);
+        }
+        SpannableString span = new SpannableString(text + " ...");
+        span.setSpan(new ImageSpan(new TypingDrawable(getResources().getDisplayMetrics().density,
+                        peerStatus.getCurrentTextColor())),
+                text.length() + 1, text.length() + 4, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return span;
+    }
+
+    private void rememberNames(JSONArray profiles) {
+        if (profiles == null) return;
+        for (int i = 0; i < profiles.length(); i++) {
+            JSONObject profile = profiles.optJSONObject(i);
+            long id = profile == null ? 0 : profile.optLong("id");
+            if (id <= 0 || id >= 2_000_000_000L) continue;
+            String first = profile.optString("first_name");
+            String last = profile.optString("last_name");
+            if (first.isEmpty() && last.isEmpty()) continue;
+            typingNames.put((int) id, new String[] {first, last});
+        }
+    }
+
+    /** Chat authors missing from the loaded history are resolved on demand. */
+    private void resolveTypingNames() {
+        StringBuilder ids = new StringBuilder();
+        List<Integer> requested = new ArrayList<>();
+        for (int userId : typing.users()) {
+            if (typingNames.containsKey(userId) || typingNameRequests.contains(userId)) continue;
+            if (ids.length() > 0) ids.append(',');
+            ids.append(userId);
+            typingNameRequests.add(userId);
+            requested.add(userId);
+        }
+        if (requested.isEmpty() || sessionUser == null) return;
+        final String requestUser = sessionUser;
+        final long requestSession = sessionGeneration;
+        VKApi.get(this, "users.get", "user_ids=" + ids + "&fields=first_name,last_name", new VKApi.Callback() {
+            @Override public void success(JSONObject json) {
+                runOnUiThread(() -> {
+                    typingNameRequests.removeAll(requested);
+                    if (isFinishing() || isDestroyed() || requestSession != sessionGeneration
+                            || !Objects.equals(requestUser, Session.getUserId(ChatActivity.this))) return;
+                    rememberNames(json == null ? null : json.optJSONArray("response"));
+                    renderPeerStatus();
+                });
+            }
+            @Override public void error(Exception e) {
+                runOnUiThread(() -> typingNameRequests.removeAll(requested));
+            }
+        });
+    }
+
+    /** Coffee: one messages.setActivity per 5 seconds while the composer text changes. */
+    private void sendTypingIfNeeded() {
+        if (peerId == 0 || isSelfChat || !foregroundResumed || composerSilent || editingMessageId != 0
+                || sessionUser == null || inputView == null || inputView.getText().length() == 0) return;
+        final String requestUser = sessionUser;
+        final long requestPeer = peerId;
+        final long requestSession = sessionGeneration;
+        synchronized (Session.class) {
+            if (!typing.readyToSend() || requestSession != Session.generation()
+                    || ChatPrivacyPreferences.hideTyping(this, requestUser, requestPeer)) return;
+        }
+        final android.content.Context app = getApplicationContext();
+        VKApi.mutateGuarded(app, "messages.setActivity", "peer_id=" + requestPeer + "&type=typing",
+                new VKApi.Callback() {
+                    @Override public void success(JSONObject response) { }
+                    @Override public void error(Exception e) { }
+                }, () -> {
+                    synchronized (Session.class) {
+                        return requestSession == Session.generation() && Session.isAuthorized(app)
+                                && Objects.equals(requestUser, Session.getUserId(app))
+                                && !ChatPrivacyPreferences.hideTyping(app, requestUser, requestPeer);
+                    }
+                });
+    }
 
     protected void onLiveMessagesChanged() {
         if (loading) livePending = true;
@@ -156,6 +319,19 @@ public class ChatActivity extends AppCompatActivity {
                 if (synchronizeSession()) ChatPrivacyDialog.show(this, sessionUser, sessionGeneration, peerId);
                 return true;
             });
+            // Coffee: per-dialog «Скрытый набор» checkbox.
+            if (ChatPrivacyPreferences.canSetTyping(sessionUser, peerId)) {
+                MenuItem hidden = menu.getMenu().add(R.string.typing_hidden_title).setCheckable(true);
+                hidden.setChecked(ChatPrivacyPreferences.hideTyping(this, sessionUser, peerId));
+                hidden.setOnMenuItemClickListener(item -> {
+                    if (!synchronizeSession()) return true;
+                    boolean enable = !ChatPrivacyPreferences.hideTyping(this, sessionUser, peerId);
+                    ChatPrivacyPreferences.setTypingHidden(this, sessionUser, peerId, enable);
+                    Toast.makeText(this, enable ? R.string.typing_hidden_on : R.string.typing_hidden_off,
+                            Toast.LENGTH_SHORT).show();
+                    return true;
+                });
+            }
             menu.show();
         });
         peerAvatar = findViewById(R.id.chat_peer_avatar);
@@ -221,6 +397,7 @@ public class ChatActivity extends AppCompatActivity {
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
                 composerRevision++;
                 updateComposerSend();
+                sendTypingIfNeeded();
             }
             @Override public void afterTextChanged(Editable s) { }
         });
@@ -534,6 +711,7 @@ public class ChatActivity extends AppCompatActivity {
         readHandler.removeCallbacks(delayedVisibleRead);
         clearPendingVisibleRead();
         unsubscribeLiveUpdates();
+        clearTyping();
         if (voicePlayer != null) voicePlayer.close();
         if (voiceRecorder != null) voiceRecorder.close();
         super.onStop();
@@ -657,6 +835,9 @@ public class ChatActivity extends AppCompatActivity {
         EditText input = findViewById(R.id.chat_input);
         if (input != null) input.setText("");
         if (peerName != null) peerName.setText("");
+        clearTyping();
+        baseStatusText = null;
+        baseStatusVisibility = View.GONE;
         if (peerStatus != null) peerStatus.setVisibility(View.GONE);
         if (peerAvatar != null) MessageAvatars.clear(peerAvatar);
         finish();
@@ -680,7 +861,9 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private void updatePeer(JSONObject data) {
-        if (data == null || isSelfChat) return;
+        if (data == null) return;
+        rememberNames(data.optJSONArray("profiles"));
+        if (isSelfChat) return;
         JSONArray peers = data.optJSONArray(peerId < 0 ? "groups" : "profiles");
         if (peers == null) return;
         for (int i = 0; i < peers.length(); i++) {
@@ -691,16 +874,17 @@ public class ChatActivity extends AppCompatActivity {
             if (!name.isEmpty()) peerName.setText(name);
             bindPeerPhoto(MessageAvatars.photoUrl(peer));
             if (peer.optInt("online") == 1) {
-                peerStatus.setText(R.string.online_now);
-                peerStatus.setVisibility(View.VISIBLE);
+                baseStatusText = getString(R.string.online_now);
+                baseStatusVisibility = View.VISIBLE;
             } else {
                 JSONObject seen = peer.optJSONObject("last_seen");
                 long time = seen == null ? 0 : seen.optLong("time");
-                peerStatus.setVisibility(time > 0 ? View.VISIBLE : View.GONE);
-                if (time > 0) peerStatus.setText(getString(R.string.last_seen_fmt,
+                baseStatusVisibility = time > 0 ? View.VISIBLE : View.GONE;
+                baseStatusText = time > 0 ? getString(R.string.last_seen_fmt,
                         DateUtils.getRelativeTimeSpanString(time * 1000L,
-                                System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)));
+                                System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS)) : null;
             }
+            renderPeerStatus();
             break;
         }
     }
@@ -1086,7 +1270,9 @@ public class ChatActivity extends AppCompatActivity {
         if (editingMessageId > 0 && draftBeforeEditing != null) {
             String draft = draftBeforeEditing;
             draftBeforeEditing = null;
+            composerSilent = true;
             inputView.setText(draft);
+            composerSilent = false;
             inputView.setSelection(inputView.length());
         }
     }

@@ -41,6 +41,90 @@ public class MessageLongPollTest {
         assertFalse(MessageLongPoll.hasRelevantUpdates(new JSONArray("[[],null]")));
     }
 
+    @Test public void typingEventsResolveDialogAndAuthor() throws Exception {
+        assertEquals(42, MessageLongPoll.activityPeer(new JSONArray("[61,1,0,42]")));
+        assertEquals(42, MessageLongPoll.activityUser(new JSONArray("[61,1,0,42]")));
+        assertEquals(2000000005L, MessageLongPoll.activityPeer(new JSONArray("[62,1,0,5,77]")));
+        assertEquals(77, MessageLongPoll.activityUser(new JSONArray("[62,1,0,5,77]")));
+        assertEquals(2000000123L, MessageLongPoll.activityPeer(new JSONArray("[62,7,1,2000000123,456]")));
+        assertEquals(456, MessageLongPoll.activityUser(new JSONArray("[62,7,1,2000000123,456]")));
+        assertEquals(2000000005L, MessageLongPoll.activityPeer(new JSONArray("[62,1,0,5,77,2000000005]")));
+        assertEquals(77, MessageLongPoll.activityUser(new JSONArray("[62,1,0,5,77,2000000005]")));
+        assertEquals(77, MessageLongPoll.messageUser(new JSONArray("[4,9,1,2000000005,1,\"\",\"hi\",{\"from\":\"77\"}]")));
+        assertEquals(42, MessageLongPoll.messageUser(new JSONArray("[4,9,1,42,1,\"\",\"hi\",{}]")));
+    }
+
+    @Test public void typingSignalsReachTheListenerWithoutReloadingMessages() throws Exception {
+        FakeTransport transport = new FakeTransport();
+        MessageLongPoll poll = MessageLongPoll.forTesting(RuntimeEnvironment.getApplication(), transport);
+        int[] changes = {0};
+        List<String> activity = new ArrayList<>();
+        MessageLongPoll.Listener listener = new MessageLongPoll.Listener() {
+            @Override public void onMessagesChanged() { changes[0]++; }
+            @Override public void onPeerActivity(long peerId, int userId, boolean typing) {
+                activity.add(peerId + ":" + userId + ":" + typing);
+            }
+        };
+        poll.addListener(listener);
+        transport.acquisitions.get(0).success(server("10"));
+        advance(500);
+        transport.polls.get(0).success(new JSONObject("{\"ts\":\"11\",\"updates\":[[61,1,0,42],"
+                + "[62,1,0,5,77],[4,9,1,2000000005,1,\"\",\"hi\",{\"from\":\"77\"}]]}"));
+        advance(500);
+        assertEquals(2, changes[0]);
+        assertEquals(3, activity.size());
+        assertTrue(activity.contains("42:42:true"));
+        assertTrue(activity.contains("2000000005:77:true"));
+        assertTrue(activity.contains("2000000005:77:false"));
+        poll.removeListener(listener);
+    }
+
+    @Test public void longPollV21ComposingEventsReachTheListenerWithoutReloadingMessages() throws Exception {
+        FakeTransport transport = new FakeTransport();
+        MessageLongPoll poll = MessageLongPoll.forTesting(RuntimeEnvironment.getApplication(), transport);
+        int[] changes = {0};
+        List<String> activity = new ArrayList<>();
+        MessageLongPoll.Listener listener = new MessageLongPoll.Listener() {
+            @Override public void onMessagesChanged() { changes[0]++; }
+            @Override public void onPeerActivity(long peerId, int userId, boolean typing) { activity.add(peerId + ":" + userId + ":" + typing); }
+        };
+        poll.addListener(listener);
+        transport.acquisitions.get(0).success(server("10"));
+        advance(500);
+        int base = changes[0];
+        transport.polls.get(0).success(new JSONObject("{\"ts\":\"11\",\"updates\":[[63,2000000123,[456,789],2,1700000000],[64,2000000123,[456],1,1700000001]]}"));
+        advance(500);
+        assertEquals(base, changes[0]);
+        assertEquals(3, activity.size());
+        assertTrue(activity.contains("2000000123:456:true"));
+        assertTrue(activity.contains("2000000123:789:true"));
+        assertEquals(false, MessageLongPoll.hasRelevantUpdates(new JSONArray("[[63,42,[7],1,1700000000]]")));
+        assertEquals(false, MessageLongPoll.hasRelevantUpdates(new JSONArray("[[68,42,[7],1,1700000000]]")));
+        poll.removeListener(listener);
+    }
+
+    @Test public void longPollV21MessageStopsTheAuthorAndInvalidatesState() throws Exception {
+        FakeTransport transport = new FakeTransport();
+        MessageLongPoll poll = MessageLongPoll.forTesting(RuntimeEnvironment.getApplication(), transport);
+        int[] changes = {0};
+        List<String> activity = new ArrayList<>();
+        MessageLongPoll.Listener listener = new MessageLongPoll.Listener() {
+            @Override public void onMessagesChanged() { changes[0]++; }
+            @Override public void onPeerActivity(long peerId, int userId, boolean typing) { activity.add(peerId + ":" + userId + ":" + typing); }
+        };
+        poll.addListener(listener);
+        transport.acquisitions.get(0).success(server("10"));
+        advance(500);
+        int base = changes[0];
+        transport.polls.get(0).success(new JSONObject("{\"ts\":\"11\",\"updates\":[[10004,55,1,123,2000000123,1700000000,\"\",\"\",{\"from\":\"456\"},1234567890,1700000000,0]]}"));
+        advance(500);
+        assertEquals(base + 1, changes[0]);
+        assertEquals(1, activity.size());
+        assertTrue(activity.contains("2000000123:456:false"));
+        assertEquals(true, MessageLongPoll.hasRelevantUpdates(new JSONArray("[[10004,55,1,123,2000000123,1700000000]]")));
+        poll.removeListener(listener);
+    }
+
     @Test public void syntheticConnectionReplaysEventsAndRecoversCursors() throws Exception {
         FakeTransport transport = new FakeTransport();
         MessageLongPoll poll = MessageLongPoll.forTesting(RuntimeEnvironment.getApplication(), transport);

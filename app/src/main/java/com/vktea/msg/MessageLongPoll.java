@@ -26,7 +26,16 @@ import okhttp3.Response;
 
 /** One foreground long-poll connection shared by visible screens. No credentials are logged. */
 public final class MessageLongPoll {
-    public interface Listener { void onMessagesChanged(); }
+    public interface Listener {
+        void onMessagesChanged();
+        /** Another user started typing (active=true) or posted a message in the same dialog. */
+        default void onPeerActivity(long peerId, int userId, boolean active) { }
+    }
+    /** Protocol 21 delivers typing events; 3 is the fallback for sessions where it is not served. */
+    private static final int VERSION = 21;
+    private static final int LEGACY_VERSION = 3;
+    private static final int FIRST_COMPOSING = 63;
+    private static final int LAST_COMPOSING = 68;
     private static MessageLongPoll instance;
     private final Context context;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -36,6 +45,9 @@ public final class MessageLongPoll {
     interface Transport {
         void acquire(VKApi.Callback callback);
         Cancel poll(String server, String key, String ts, PollCallback callback);
+        default int version() { return LEGACY_VERSION; }
+        /** The server rejected the newer protocol: continue on the fallback one. */
+        default void downgrade() { }
     }
     interface Cancel { void cancel(); }
     interface PollCallback { void success(JSONObject response); void failure(); }
@@ -47,6 +59,7 @@ public final class MessageLongPoll {
     private int failures;
     private int protocolFailures;
     private String server, key, ts;
+    private int streamVersion;
     private boolean pendingNotification;
     private int notificationGeneration;
 
@@ -113,11 +126,15 @@ public final class MessageLongPoll {
                 String newKey = data == null ? "" : data.optString("key", "");
                 String newTs = data == null ? "" : data.optString("ts", "");
                 if (endpoint == null || newKey.isEmpty() || newTs.isEmpty()) { retry(current, false); return; }
+                int version = transport.version();
+                boolean switched = version != streamVersion;
                 server = endpoint.toString(); key = newKey;
-                if (!preserveTs || ts == null) ts = newTs;
+                // A cursor belongs to one protocol and cannot continue another one.
+                if (!preserveTs || ts == null || switched) ts = newTs;
+                streamVersion = version;
                 failures = 0;
                 // A fresh cursor can skip events while disconnected; reload the authoritative state.
-                if (!preserveTs) notifyChanged();
+                if (!preserveTs || switched) notifyChanged();
                 poll(current);
             }
             @Override public void error(Exception error) {
@@ -145,16 +162,53 @@ public final class MessageLongPoll {
     }
 
     private final class NetworkTransport implements Transport {
+        /** Set when the newer protocol is not served for this session; kept until the process restarts. */
+        private volatile boolean legacy;
+        @Override public int version() { return legacy ? LEGACY_VERSION : VERSION; }
+        @Override public void downgrade() { legacy = true; }
         @Override public void acquire(VKApi.Callback callback) {
+            if (legacy) {
+                legacy(callback);
+                return;
+            }
+            VKApi.get(context, "messages.getDiff", "lp_version=21&extended_filters=credentials", new VKApi.Callback() {
+                @Override public void success(JSONObject root) {
+                    JSONObject data = root == null ? null : root.optJSONObject("response");
+                    JSONObject credentials = data == null ? null : data.optJSONObject("credentials");
+                    if (credentials == null) { fallback(callback); return; }
+                    try {
+                        JSONObject shape = new JSONObject();
+                        shape.put("server", credentials.optString("server_lp", ""));
+                        shape.put("key", credentials.optString("key", ""));
+                        shape.put("ts", credentials.optString("ts", ""));
+                        callback.success(new JSONObject().put("response", shape));
+                    } catch (JSONException impossible) {
+                        fallback(callback);
+                    }
+                }
+                @Override public void error(Exception error) {
+                    // A dropped connection or a changed session is handled by the polling loop itself.
+                    if (error instanceof IOException || error instanceof JSONException
+                            || error instanceof VKApi.SessionChangedException) callback.error(error);
+                    else fallback(callback);
+                }
+            }, "5.131");
+        }
+        private void fallback(VKApi.Callback callback) {
+            legacy = true;
+            legacy(callback);
+        }
+        private void legacy(VKApi.Callback callback) {
             VKApi.get(context, "messages.getLongPollServer", "lp_version=3&use_ssl=1", callback);
         }
         @Override public Cancel poll(String server, String key, String ts, PollCallback callback) {
             HttpUrl base = HttpUrl.parse(server);
             if (base == null) { callback.failure(); return () -> { }; }
+            boolean old = legacy;
             HttpUrl url = base.newBuilder().addQueryParameter("act", "a_check")
                     .addQueryParameter("key", key).addQueryParameter("ts", ts)
-                    .addQueryParameter("wait", "25").addQueryParameter("mode", "10")
-                    .addQueryParameter("version", "3").build();
+                    .addQueryParameter("wait", "25").addQueryParameter("mode", old ? "10" : "746")
+                    .addQueryParameter("version", old ? "3" : "21").build();
             Call request = client.newCall(new Request.Builder().url(url).header("User-Agent", VKApi.userAgent()).build());
             request.enqueue(new Callback() {
                 @Override public void onFailure(Call ignored, IOException error) { callback.failure(); }
@@ -181,13 +235,74 @@ public final class MessageLongPoll {
             return;
         }
         if (failed == 2) { afterProtocolFailure(current, () -> acquire(current, true)); return; }
+        if (failed == 4) { transport.downgrade(); afterProtocolFailure(current, () -> acquire(current, false)); return; }
         if (failed != 0) { afterProtocolFailure(current, () -> acquire(current, false)); return; }
         String next = data.optString("ts", "");
         JSONArray updates = data.optJSONArray("updates");
         if (next.isEmpty() || updates == null) { retry(current, false); return; }
         ts = next; failures = 0; protocolFailures = 0;
+        dispatchActivity(updates);
         if (hasRelevantUpdates(updates)) notifyChanged();
         poll(current);
+    }
+    /** Typing signals and new messages are handed to the screens before the stored state is reloaded. */
+    private void dispatchActivity(JSONArray updates) {
+        for (int i = 0; i < updates.length(); i++) {
+            JSONArray event = updates.optJSONArray(i);
+            if (event == null) continue;
+            int code = event.optInt(0, 0);
+            if (code >= FIRST_COMPOSING && code <= LAST_COMPOSING) {
+                JSONArray users = event.optJSONArray(2);
+                if (users == null) continue;
+                long peer = event.optLong(1, 0);
+                for (int u = 0; u < users.length(); u++) deliver(code, peer, users.optInt(u, 0), true);
+            } else if (code == 4 || code == 10004) {
+                deliver(code, messagePeer(event), messageUser(event), false);
+            } else if (code == 61 || code == 62) {
+                deliver(code, activityPeer(event), activityUser(event), true);
+            }
+        }
+    }
+    private void deliver(int code, long peer, int user, boolean active) {
+        if (peer == 0 || user <= 0 || user >= 2_000_000_000) return;
+        android.util.Log.d("VKTea", "lp activity: code=" + code + " chat=" + (peer >= 2_000_000_000L)
+                + " listeners=" + listeners.size());
+        for (Listener listener : new ArrayList<>(listeners)) {
+            listener.onPeerActivity(peer, user, active);
+        }
+    }
+    /** LongPoll v3: [61, msg_id, flags, user_id] and [62, msg_id, flags, peer_id, user_id]; older servers send chat_id instead of peer_id. */
+    static long activityPeer(JSONArray event) {
+        int code = event.optInt(0, 0);
+        if (code == 61) return event.optLong(3, 0);
+        if (code != 62) return 0;
+        long third = event.optLong(3, 0);
+        if (third >= 2_000_000_000L) return third;
+        for (int i = event.length() - 1; i >= 5; i--) {
+            long value = event.optLong(i, 0);
+            if (value >= 2_000_000_000L) return value;
+        }
+        return 2_000_000_000L + third;
+    }
+    static int activityUser(JSONArray event) {
+        int code = event.optInt(0, 0);
+        return code == 61 ? event.optInt(3, 0) : code == 62 ? event.optInt(4, 0) : 0;
+    }
+    /** New message: v3 [4, msg_id, flags, from_id, ...]; v21 [10004, msg_id, flags, int, peer_id, ...]. */
+    static long messagePeer(JSONArray event) {
+        return event.optInt(0, 0) == 10004 ? event.optLong(4, 0) : event.optLong(3, 0);
+    }
+    /** In chats the author of a new message is inside the attached object: v3 at 7, v21 at 8. */
+    static int messageUser(JSONArray event) {
+        boolean current = event.optInt(0, 0) == 10004;
+        JSONObject extra = event.optJSONObject(current ? 8 : 7);
+        String from = extra == null ? "" : extra.optString("from", "");
+        if (from.matches("-?[1-9][0-9]{0,17}")) {
+            long id = Long.parseLong(from);
+            return id == (int) id ? (int) id : 0;
+        }
+        long peer = messagePeer(event);
+        return peer == (int) peer ? (int) peer : 0;
     }
     private void afterProtocolFailure(int current, Runnable recovery) {
         protocolFailures = Math.min(6, protocolFailures + 1);
@@ -206,7 +321,7 @@ public final class MessageLongPoll {
             if (event == null || event.length() == 0) continue;
             int code = event.optInt(0, 0);
             // Typing and ephemeral activity do not change the stored state shown by these screens.
-            if (code > 0 && code != 61 && code != 62) return true;
+            if (code > 0 && code != 61 && code != 62 && !(code >= FIRST_COMPOSING && code <= LAST_COMPOSING)) return true;
         }
         return false;
     }

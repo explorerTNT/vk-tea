@@ -43,13 +43,24 @@
         android:textColor="@color/almost_black"
         android:textSize="13sp" />
 
+    <androidx.appcompat.widget.SwitchCompat
+        android:id="@+id/settings_hide_typing"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:minHeight="48dp"
+        android:paddingStart="16dp"
+        android:paddingEnd="16dp"
+        android:text="@string/settings_hide_typing"
+        android:textColor="@color/almost_black"
+        android:textSize="15sp" />
+
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
         android:paddingBottom="8dp"
-        android:text="@string/settings_typing_notice"
+        android:text="@string/settings_hide_typing_details"
         android:textColor="@color/post_time"
         android:textSize="13sp" />
 </merge>
