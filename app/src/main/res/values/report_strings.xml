@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_feedback">Обратная связь</string>
+    <string name="settings_report_details">Отчёт содержит версию приложения, модель телефона и технические сведения о работе приложения. Данные аккаунта не отправляются.</string>
+    <string name="crash_report_title">Приложение завершилось с ошибкой</string>
+    <string name="crash_report_message">В прошлый раз VK Tea неожиданно остановился. Отправить разработчику отчёт о сбое?\n\nОтчёт содержит только версию приложения, модель телефона и технические сведения. Данные аккаунта не отправляются.</string>
+    <string name="crash_report_later">Не сейчас</string>
+    <string name="crash_report_send">Отправить отчёт</string>
+    <string name="settings_crash_test">Проверка отчёта о сбое</string>
+    <string name="crash_test_confirm">Приложение остановится с ошибкой. После перезапуска появится предложение отправить отчёт. Продолжить?</string>
+</resources>

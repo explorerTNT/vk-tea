@@ -105,6 +105,20 @@ public class SettingsFragment extends Fragment {
             }).start();
         });
 
+        view.findViewById(R.id.settings_report).setOnClickListener(v -> BugReporter.report(requireContext()));
+
+        View crashTest = view.findViewById(R.id.settings_crash_test);
+        if (BuildConfig.DEBUG) {
+            crashTest.setVisibility(View.VISIBLE);
+            crashTest.setOnClickListener(v -> new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                    .setMessage(R.string.crash_test_confirm)
+                    .setNegativeButton(android.R.string.cancel, null)
+                    .setPositiveButton(android.R.string.ok, (dialog, which) -> {
+                        throw new IllegalStateException("debug crash test");
+                    })
+                    .show());
+        }
+
         view.findViewById(R.id.settings_check_updates).setOnClickListener(v -> {
             if (getActivity() instanceof com.vktea.MainActivity) {
                 ((com.vktea.MainActivity) getActivity()).checkForUpdatesPublic();

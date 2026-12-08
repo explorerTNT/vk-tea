@@ -7,5 +7,6 @@ public class VKTeaApplication extends Application {
     @Override public void onCreate() {
         super.onCreate();
         com.vktea.audio.AudioOfflineCache.resumeRetired(this);
+        com.vktea.ui.CrashReporter.install(this);
     }
 }

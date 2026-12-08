@@ -167,6 +167,52 @@
             android:paddingTop="20dp"
             android:paddingEnd="16dp"
             android:paddingBottom="4dp"
+            android:text="@string/settings_feedback"
+            android:textColor="@color/post_time"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/settings_report"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:text="@string/send_bug_report"
+            android:textColor="@color/almost_black"
+            android:textSize="15sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="4dp"
+            android:text="@string/settings_report_details"
+            android:textColor="@color/post_time"
+            android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/settings_crash_test"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:text="@string/settings_crash_test"
+            android:textColor="@color/post_time"
+            android:textSize="15sp"
+            android:visibility="gone" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="16dp"
+            android:paddingTop="20dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="4dp"
             android:text="@string/settings_about"
             android:textColor="@color/post_time"
             android:textSize="13sp" />
