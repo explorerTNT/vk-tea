@@ -142,9 +142,15 @@
                 android:gravity="center" android:importantForAccessibility="no"
                 android:text="@string/audio_repeat_one_indicator" android:textColor="@color/audio_accent" android:textSize="11sp" android:visibility="gone" />
         </FrameLayout>
-        <ImageButton android:id="@+id/audio_player_download" style="@style/audio_player_icon"
-            android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1"
-            android:contentDescription="@string/audio_player_download" android:src="@drawable/audio_player_download" />
+        <FrameLayout android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1">
+            <ImageButton android:id="@+id/audio_player_download" style="@style/audio_player_icon"
+                android:layout_width="match_parent" android:layout_height="48dp"
+                android:contentDescription="@string/audio_player_download" android:src="@drawable/audio_player_download" />
+            <ProgressBar android:id="@+id/audio_player_download_progress"
+                style="?android:attr/progressBarStyleHorizontal" android:layout_width="32dp" android:layout_height="3dp"
+                android:layout_gravity="center_horizontal|bottom" android:layout_marginBottom="6dp" android:max="1000"
+                android:importantForAccessibility="no" android:visibility="gone" />
+        </FrameLayout>
         <ImageButton android:id="@+id/audio_player_menu" style="@style/audio_player_icon"
             android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1"
             android:contentDescription="@string/audio_player_menu" android:src="@drawable/audio_player_menu" />

@@ -14,6 +14,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
@@ -57,6 +58,21 @@ public class AudioPlayerActivity extends AppCompatActivity {
     private static final String STATE_AUDIBLE_VOLUME = "audio_player_audible_volume";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private final Runnable downloadTick = new Runnable() {
+        @Override public void run() {
+            com.vktea.audio.AudioOfflineCache.Progress progress = com.vktea.audio.AudioOfflineCache.progress();
+            if (downloadProgress == null) return;
+            if (progress == null) {
+                downloadProgress.setVisibility(View.GONE);
+            } else {
+                int permille = progress.permille();
+                downloadProgress.setIndeterminate(permille < 0);
+                if (permille >= 0) downloadProgress.setProgress(permille);
+                downloadProgress.setVisibility(View.VISIBLE);
+            }
+            handler.postDelayed(this, 300);
+        }
+    };
     private final ExecutorService artworkExecutor = Executors.newSingleThreadExecutor();
     private final Player.Listener playerListener = new Player.Listener() {
         @Override
@@ -109,6 +125,7 @@ public class AudioPlayerActivity extends AppCompatActivity {
     private ImageButton repeat;
     private View repeatOne;
     private ImageButton download;
+    private ProgressBar downloadProgress;
     private ImageButton menu;
 
     @Override
@@ -170,6 +187,7 @@ public class AudioPlayerActivity extends AppCompatActivity {
         repeat = findViewById(R.id.audio_player_repeat);
         repeatOne = findViewById(R.id.audio_player_repeat_one);
         download = findViewById(R.id.audio_player_download);
+        downloadProgress = findViewById(R.id.audio_player_download_progress);
         menu = findViewById(R.id.audio_player_menu);
         root.bind(seek, body, this::finish);
         title.setSelected(true);
@@ -257,6 +275,7 @@ public class AudioPlayerActivity extends AppCompatActivity {
         super.onStart();
         if (root == null || isFinishing()) return;
         started = true;
+        handler.post(downloadTick);
         connectionFailed = false;
         ListenableFuture<MediaController> pending = connectController(
                 new MediaController.Listener() {
@@ -300,6 +319,7 @@ public class AudioPlayerActivity extends AppCompatActivity {
         started = false;
         if (root != null) root.resetGesture();
         handler.removeCallbacks(progressTick);
+        handler.removeCallbacks(downloadTick);
         if (controller != null) controller.removeListener(playerListener);
         controller = null;
         if (controllerFuture != null) {
