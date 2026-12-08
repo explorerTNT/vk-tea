@@ -7,9 +7,11 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import okhttp3.HttpUrl;
@@ -20,18 +22,24 @@ final class HlsOfflineDownloader {
     interface Active { boolean isActive(); }
     private static final int MAX_MANIFEST = 1024 * 1024, MAX_OBJECTS = 2048;
     private static final Pattern URI = Pattern.compile("(?:^|,)\\s*URI\\s*=\\s*\"([^\"]+)\"");
+    private static final Pattern ATTRIBUTE = Pattern.compile("(?:^|,)\\s*([A-Z0-9-]+)\\s*=\\s*(\"[^\"]*\"|[^,]*)");
     private final Fetcher fetcher;
     private final Active active;
     private final File dir;
     private final long limit;
     private long used;
     private int count;
+    private String stage = "master";
+    private final Set<String> tags = new LinkedHashSet<>();
     private final Map<String, String> files = new HashMap<>();
     private final List<String> index = new ArrayList<>();
 
     HlsOfflineDownloader(Fetcher fetcher, Active active, File dir, long limit) {
         this.fetcher = fetcher; this.active = active; this.dir = dir; this.limit = limit;
     }
+
+    /** Diagnostic summary of the failed snapshot: tag and attribute names only. */
+    String summary() { return "stage=" + stage + " tags=" + tags; }
 
     void download(String url, File initial) throws Exception {
         String base = checkUrl(url);
@@ -48,18 +56,20 @@ final class HlsOfflineDownloader {
             boolean waiting = false;
             for (String raw : lines) {
                 String line = raw.trim();
+                if (line.startsWith("#")) tags.add(shape(line));
                 if (line.startsWith("#EXT-X-MEDIA:") || line.startsWith("#EXT-X-I-FRAME-STREAM-INF:")
-                        || line.startsWith("#EXT-X-SESSION-KEY:") || line.startsWith("#EXT-X-DEFINE:")) throw new IOException("unsupported master");
+                        || line.startsWith("#EXT-X-SESSION-KEY:") || line.startsWith("#EXT-X-DEFINE:")) throw new IOException("unsupported master " + tagName(line));
                 if (line.startsWith("#EXT-X-STREAM-INF:")) {
-                    if (waiting || line.contains("AUDIO=") || line.contains("VIDEO=") || line.contains("SUBTITLES=")) throw new IOException("unsupported rendition");
+                    if (waiting || line.contains("AUDIO=") || line.contains("VIDEO=") || line.contains("SUBTITLES=")) throw new IOException("unsupported rendition EXT-X-STREAM-INF");
                     waiting = true;
                 } else if (!line.isEmpty() && !line.startsWith("#")) {
                     if (!waiting) throw new IOException("unexpected URI");
                     if (variant == null) variant = resolve(base, line);
                     waiting = false;
-                } else if (line.startsWith("#") && line.contains("URI=")) throw new IOException("unsupported URI");
+                } else if (line.startsWith("#") && line.contains("URI=")) throw new IOException("unsupported URI " + tagName(line));
             }
             if (waiting || variant == null) throw new IOException("missing variant");
+            stage = "variant";
             File next = new File(dir, "playlist.part");
             long length = fetch(variant, next, Math.min(MAX_MANIFEST, limit - used));
             used += length;
@@ -68,6 +78,7 @@ final class HlsOfflineDownloader {
     }
 
     private void writeMedia(String base, String[] lines) throws Exception {
+        stage = "media";
         boolean end = false, segment = false, expectSegment = false;
         boolean encrypted = false, explicitIv = false;
         String pendingRange = null, previousResource = null;
@@ -76,13 +87,14 @@ final class HlsOfflineDownloader {
         for (String raw : lines) {
             String line = raw.trim();
             if (line.isEmpty()) continue;
+            if (line.startsWith("#")) tags.add(shape(line));
             if (line.equals("#EXT-X-ENDLIST")) end = true;
             if (line.startsWith("#EXTINF:")) {
                 if (expectSegment || end) throw new IOException("segment");
                 expectSegment = true;
                 int comma = line.indexOf(',');
-                if (comma < 0) throw new IOException("duration");
-                line = line.substring(0, comma + 1); // Do not retain arbitrary remote titles.
+                // The title is optional; do not retain arbitrary remote titles.
+                if (comma >= 0) line = line.substring(0, comma + 1);
             }
             if (line.startsWith("#EXT-X-BYTERANGE:")) {
                 if (!expectSegment || pendingRange != null) throw new IOException("range");
@@ -90,6 +102,7 @@ final class HlsOfflineDownloader {
             }
             if (!line.startsWith("#")) {
                 if (!expectSegment || end) throw new IOException("unexpected URI");
+                stage = "segment";
                 line = resource(base, line, false);
                 if (pendingRange != null) {
                     String[] range = pendingRange.split("@", -1);
@@ -104,13 +117,14 @@ final class HlsOfflineDownloader {
             } else if (line.startsWith("#EXT-X-KEY:")) {
                 String attrs = line.substring(line.indexOf(':') + 1);
                 String method = attribute(attrs, "METHOD"), format = attribute(attrs, "KEYFORMAT");
-                if (format != null && !format.equals("identity")) throw new IOException("DRM");
-                if (attribute(attrs, "KEYFORMATVERSIONS") != null) throw new IOException("unsupported key format");
+                if (format != null && !format.equals("identity")) throw new IOException("DRM " + format);
+                String versions = attribute(attrs, "KEYFORMATVERSIONS");
+                if (versions != null && !versions.replace("\"", "").matches("1(?:/1)*")) throw new IOException("unsupported key format " + versions);
                 if ("NONE".equals(method)) {
                     if (attribute(attrs, "URI") != null) throw new IOException("key");
                     encrypted = false; explicitIv = false;
                 } else {
-                    if (!"AES-128".equals(method)) throw new IOException("unsupported encryption");
+                    if (!"AES-128".equals(method)) throw new IOException("unsupported encryption " + method);
                     String iv = attribute(attrs, "IV");
                     if (iv != null && !iv.matches("0[xX][0-9a-fA-F]{1,32}")) throw new IOException("invalid IV");
                     encrypted = true; explicitIv = iv != null;
@@ -127,12 +141,15 @@ final class HlsOfflineDownloader {
                     checkedEnd(Long.parseLong(range.group(2)), Long.parseLong(range.group(1)), new File(dir, local.group(1)).length());
                 }
             } else if (line.startsWith("#") && !allowedMediaTag(line)) {
-                throw new IOException("unsupported tag");
+                // Legacy playlists carry bare hints; a tag with attributes may still hide a URI.
+                if (line.indexOf(':') >= 0) throw new IOException("unsupported tag " + tagName(line));
+                continue;
             }
             if (line.contains("://") || line.contains("{$")) throw new IOException("remote URI");
             out.append(line).append('\n');
         }
         if (!end || !segment || expectSegment) throw new IOException("not complete VOD");
+        stage = "index";
         byte[] data = out.toString().getBytes(StandardCharsets.UTF_8);
         if (data.length > MAX_MANIFEST || used + data.length > limit) throw new IOException("limit");
         write(new File(dir, "index.m3u8"), data); used += data.length;
@@ -142,6 +159,28 @@ final class HlsOfflineDownloader {
         write(new File(dir, "complete"), marker);
     }
 
+    /** Tag name plus attribute names; the encryption method and key format values are not secret. */
+    private static String shape(String line) {
+        String name = tagName(line);
+        StringBuilder out = new StringBuilder(name);
+        Matcher matcher = ATTRIBUTE.matcher(line.substring(name.length()));
+        boolean open = false;
+        while (matcher.find()) {
+            String attribute = matcher.group(1);
+            if (attribute.equals("URI") || attribute.equals("IV")) continue;
+            out.append(open ? ',' : '(').append(attribute);
+            String value = matcher.group(2);
+            if (value.length() <= 24 && (attribute.equals("METHOD") || attribute.equals("KEYFORMAT") || attribute.equals("KEYFORMATVERSIONS"))) {
+                out.append('=').append(value);
+            }
+            open = true;
+        }
+        return open ? out.append(')').toString() : name;
+    }
+    private static String tagName(String line) {
+        int colon = line.indexOf(':');
+        return colon < 0 ? line : line.substring(0, colon);
+    }
     private static String attribute(String attrs, String name) throws IOException {
         Matcher matcher = Pattern.compile("(?:^|,)\\s*" + name + "\\s*=\\s*(\"[^\"]*\"|[^,]*)").matcher(attrs);
         if (!matcher.find()) return null;
@@ -156,13 +195,14 @@ final class HlsOfflineDownloader {
                 || line.equals("#EXT-X-DISCONTINUITY") || line.startsWith("#EXT-X-PLAYLIST-TYPE:")
                 || line.equals("#EXT-X-ENDLIST") || line.startsWith("#EXT-X-BYTERANGE:")
                 || line.startsWith("#EXT-X-PROGRAM-DATE-TIME:") || line.equals("#EXT-X-INDEPENDENT-SEGMENTS")
-                || line.startsWith("#EXT-X-START:");
+                || line.startsWith("#EXT-X-START:") || line.startsWith("#EXT-X-ALLOW-CACHE:");
     }
     private static long checkedEnd(long offset, long length, long size) throws IOException {
         if (offset < 0 || length <= 0 || offset > size || length > size - offset) throw new IOException("invalid range");
         return offset + length;
     }
     private String replaceUri(String base, String line, boolean key) throws Exception {
+        stage = key ? "key" : "init";
         int colon = line.indexOf(':');
         String attrs = line.substring(colon + 1);
         Matcher m = URI.matcher(attrs);
@@ -187,7 +227,8 @@ final class HlsOfflineDownloader {
         return name;
     }
     private long fetch(String url, File dest, long remaining) throws Exception {
-        if (!active.isActive() || remaining <= 0) throw new IOException("cancelled or limit");
+        if (!active.isActive()) throw new IOException("cancelled");
+        if (remaining <= 0) throw new IOException("limit");
         long n = fetcher.fetch(url, dest, remaining);
         if (!active.isActive() || n <= 0 || n > remaining || !dest.isFile() || dest.length() != n) throw new IOException("incomplete");
         return n;

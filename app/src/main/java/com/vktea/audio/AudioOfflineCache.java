@@ -5,6 +5,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.util.Log;
 
 import androidx.annotation.Nullable;
 import androidx.media3.common.MediaItem;
@@ -21,6 +22,7 @@ import org.json.JSONObject;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -66,6 +68,14 @@ public final class AudioOfflineCache {
     }
     private AudioOfflineCache() {}
 
+    private static final String CANCELLED = "cancelled";
+
+    /** Short failure reason; signed CDN links and account data never become part of it. */
+    private static final class Failure extends Exception {
+        Failure(String reason) { super(reason); }
+    }
+    private static Failure fail(String reason) { return new Failure(reason); }
+
     public interface Callback { void onComplete(boolean success, String error); }
     public enum ClearResult { CLEARED, BUSY, SESSION_CHANGED, FAILED }
     public interface ClearCallback { void onComplete(ClearResult result); }
@@ -83,7 +93,11 @@ public final class AudioOfflineCache {
             synchronized (LOCK) {
                 if (job != null || transfers != 0 || cleaning || trackLeaseCount(hash(account), item.mediaId) != 0
                         || Session.audioCleanupPending(app, hash(account))) {
-                    if (Session.audioCleanupPending(app, hash(account))) resumeRetired(app);
+                    boolean pending = Session.audioCleanupPending(app, hash(account));
+                    if (pending) resumeRetired(app);
+                    Log.w("VKTea", "audio offline save refused: job=" + (job != null) + " transfers=" + transfers
+                            + " cleaning=" + cleaning + " trackLeases=" + trackLeaseCount(hash(account), item.mediaId)
+                            + " cleanup=" + pending);
                     callback.onComplete(false, "Дождитесь завершения работы с хранилищем"); return;
                 }
                 job = next;
@@ -98,7 +112,12 @@ public final class AudioOfflineCache {
                         if (!active(next)) { finish(next, false, "Загрузка отменена"); return; }
                         VkAudioTrack selected = null;
                         for (VkAudioTrack track : tracks) if (item.mediaId.equals(track.mediaId())) { selected = track; break; }
-                        if (selected == null || !selected.hasPlayableUrl()) { finish(next, false, "Аудиозапись недоступна"); return; }
+                        if (selected == null || !selected.hasPlayableUrl()) {
+                            Log.w("VKTea", "audio offline save: track unavailable, tracks=" + tracks.size()
+                                    + " available=" + (selected != null && selected.available)
+                                    + " url=" + (selected != null && !selected.url.isEmpty()));
+                            finish(next, false, "Аудиозапись недоступна"); return;
+                        }
                         String url = selected.url;
                         synchronized (LOCK) {
                             if (!active(next) || cleaning) { finish(next, false, "Загрузка отменена"); return; }
@@ -108,7 +127,11 @@ public final class AudioOfflineCache {
                             WORKER.execute(() -> transfer(next, url));
                         }
                     }
-                    @Override public void onError(VkAudioError ignored) { finish(next, false, "Не удалось получить аудиозапись"); }
+                    @Override public void onError(VkAudioError error) {
+                        Log.w("VKTea", "audio offline save: audio.getById failed " + (error == null ? "unknown"
+                                : error.kind + " api=" + error.apiCode + " http=" + error.httpStatus));
+                        finish(next, false, "Не удалось получить аудиозапись (" + (error == null ? "unknown" : error.kind) + ")");
+                    }
                 });
         }
     }
@@ -116,38 +139,45 @@ public final class AudioOfflineCache {
     private static void transfer(Job task, String url) {
         File temp = null;
         File hlsTemp = null;
+        HlsOfflineDownloader downloader = null;
         try {
             if (!active(task)) { finish(task, false, "Загрузка отменена"); return; }
             File dir = directory(task.app, task.account);
-            if (!dir.exists() && !dir.mkdirs()) throw new Exception();
+            if (!dir.exists() && !dir.mkdirs()) throw fail("storage dir");
             // Restore an interrupted replacement before discarding unfinished work.
             synchronized (LOCK) { if (leaseCount(hash(task.account)) == 0) recoverReplacements(dir); }
             File[] stale = dir.listFiles((d, name) -> name.endsWith(".part") && !name.endsWith(".backup.part"));
             if (stale != null) for (File partial : stale) deleteTree(partial);
             temp = File.createTempFile("download-", ".part", dir);
             Call call = HTTP.newCall(new Request.Builder().url(url).header("User-Agent", VKApi.userAgent()).build());
-            synchronized (LOCK) { if (!active(task)) throw new Exception(); task.call = call; }
+            synchronized (LOCK) { if (!active(task)) throw fail(CANCELLED); task.call = call; }
             try (Response response = call.execute()) {
-                if (response.code() != 200 || response.body() == null) throw new Exception();
+                if (response.body() == null) throw fail("http " + response.code() + " " + host(url));
+                if (response.code() != 200) throw httpFailure(response, url);
                 String type = response.header("Content-Type", "").toLowerCase(Locale.ROOT);
                 String path = Uri.parse(url).getPath();
-                if (type.contains("text/html")) throw new Exception();
+                if (type.contains("text/html")) throw fail("html response");
                 byte[] peek = response.peekBody(64).bytes();
                 String prefix = new String(peek, StandardCharsets.UTF_8).replace("\ufeff", "").trim();
                 boolean hls = type.contains("mpegurl") || prefix.startsWith("#EXTM3U")
                         || (path != null && path.toLowerCase(Locale.ROOT).endsWith(".m3u8"));
+                Log.i("VKTea", "audio offline save: host=" + host(url) + " type=" + type + " hls=" + hls
+                        + " declared=" + response.body().contentLength());
                 if (hls) {
                     hlsTemp = File.createTempFile("hls-", ".part", dir);
-                    if (!hlsTemp.delete() || !hlsTemp.mkdir()) throw new Exception();
+                    if (!hlsTemp.delete() || !hlsTemp.mkdir()) throw fail("storage temp dir");
                     File initial = new File(hlsTemp, "initial.part");
-                    copyResponse(task, response, initial, 1024 * 1024);
-                    HlsOfflineDownloader downloader = new HlsOfflineDownloader(
+                    copyResponse(task, response, url, initial, 1024 * 1024);
+                    task.objectTotal = Math.max(1, streamObjects(initial)); task.report();
+                    downloader = new HlsOfflineDownloader(
                             (address, destination, remaining) -> fetchHls(task, address, destination, remaining),
                             () -> active(task), hlsTemp, MAX_TRACK);
-                    downloader.download(url, initial);
-                    if (treeBytes(hlsTemp) > MAX_TRACK) throw new Exception();
+                    try { downloader.download(url, initial); }
+                    catch (Failure reason) { throw reason; }
+                    catch (IOException reason) { throw fail("HLS " + describe(reason)); }
+                    if (treeBytes(hlsTemp) > MAX_TRACK) throw fail("hls exceeds limit");
                     synchronized (LOCK) {
-                        if (!active(task)) throw new Exception();
+                        if (!active(task)) throw fail(CANCELLED);
                         File target = hlsDirectory(dir, task.item.mediaId);
                         long existing = treeBytes(target) + (audioFile(dir, task.item.mediaId).isFile() ? audioFile(dir, task.item.mediaId).length() : 0);
                         if (usedBytes(dir) - existing + treeBytes(hlsTemp) > MAX_TOTAL) {
@@ -157,6 +187,7 @@ public final class AudioOfflineCache {
                         try { publish(dir, task.item.mediaId, hlsTemp, metaTemp, true); }
                         finally { metaTemp.delete(); }
                     }
+                    Log.i("VKTea", "audio offline save: hls ok [" + downloader.summary() + "]");
                     finish(task, true, "Сохранено для прослушивания офлайн");
                     return;
                 }
@@ -168,22 +199,24 @@ public final class AudioOfflineCache {
                     int headerLength = 0, read;
                     while (headerLength < header.length && (read = in.read(header, headerLength, header.length - headerLength)) > 0) headerLength += read;
                     if (!supportedAudio(header, headerLength)) {
+                        Log.w("VKTea", "audio offline save: unsupported header " + hex(header, headerLength));
                         finish(task, false, "Формат не поддерживает офлайн-сохранение"); return;
                     }
                     out.write(header, 0, headerLength);
                     total = headerLength;
                     byte[] buffer = new byte[32768]; int n;
                     while ((n = in.read(buffer)) != -1) {
-                        if (!active(task)) throw new Exception();
+                        if (!active(task)) throw fail(CANCELLED);
                         total += n;
                         if (total > MAX_TRACK) { finish(task, false, "Файл превышает 128 МБ"); return; }
                         out.write(buffer, 0, n);
                     }
                     out.getFD().sync();
                 }
-                if (total == 0 || (declared >= 0 && declared != total)) throw new Exception();
+                if (total == 0) throw fail("empty file");
+                if (declared >= 0 && declared != total) throw fail("length " + total + "/" + declared);
                 synchronized (LOCK) {
-                    if (!active(task)) throw new Exception();
+                    if (!active(task)) throw fail(CANCELLED);
                     File audio = audioFile(dir, task.item.mediaId);
                     long existing = (audio.isFile() ? audio.length() : 0) + treeBytes(hlsDirectory(dir, task.item.mediaId));
                     if (usedBytes(dir) - existing + total > MAX_TOTAL) {
@@ -193,9 +226,18 @@ public final class AudioOfflineCache {
                     try { publish(dir, task.item.mediaId, temp, metaTemp, false); }
                     finally { metaTemp.delete(); }
                 }
+                Log.i("VKTea", "audio offline save: file ok bytes=" + total);
                 finish(task, true, "Сохранено для прослушивания офлайн");
             }
-        } catch (Exception ignored) { finish(task, false, "Не удалось сохранить аудиозапись"); }
+        } catch (Exception failure) {
+            String reason = describe(failure);
+            if (CANCELLED.equals(reason)) finish(task, false, "Загрузка отменена");
+            else {
+                // HLS summary carries tag and attribute names only.
+                Log.w("VKTea", "audio offline save failed: " + reason + (downloader == null ? "" : " [" + downloader.summary() + "]"));
+                finish(task, false, userReason(reason));
+            }
+        }
         finally {
             if (temp != null) temp.delete(); if (hlsTemp != null) deleteTree(hlsTemp);
             synchronized (LOCK) {
@@ -216,14 +258,14 @@ public final class AudioOfflineCache {
         File oldMeta = metadataFile(dir, id);
         File payloadBackup = new File(old.getPath() + ".backup.part");
         File metaBackup = new File(oldMeta.getPath() + ".backup.part");
-        if (payloadBackup.exists() || metaBackup.exists()) throw new Exception();
+        if (payloadBackup.exists() || metaBackup.exists()) throw fail("publish: backup exists");
         boolean movedOld = false, movedMeta = false, published = false;
         try {
-            if (oldMeta.exists()) { if (!oldMeta.renameTo(metaBackup)) throw new Exception(); movedMeta = true; }
-            if (old.exists()) { if (!old.renameTo(payloadBackup)) throw new Exception(); movedOld = true; }
-            if (!payload.renameTo(target)) throw new Exception();
+            if (oldMeta.exists()) { if (!oldMeta.renameTo(metaBackup)) throw fail("publish: metadata backup"); movedMeta = true; }
+            if (old.exists()) { if (!old.renameTo(payloadBackup)) throw fail("publish: payload backup"); movedOld = true; }
+            if (!payload.renameTo(target)) throw fail("publish: payload");
             published = true;
-            if (!metadata.renameTo(oldMeta)) throw new Exception();
+            if (!metadata.renameTo(oldMeta)) throw fail("publish: metadata");
             if (deleteTree(payloadBackup)) metaBackup.delete();
         } catch (Exception failure) {
             if (published && !deleteTree(target)) throw failure;
@@ -273,25 +315,31 @@ public final class AudioOfflineCache {
 
     private static long fetchHls(Job task, String address, File destination, long remaining) throws Exception {
         Call call = HTTP.newCall(new Request.Builder().url(address).header("User-Agent", VKApi.userAgent()).build());
-        synchronized (LOCK) { if (!active(task)) throw new Exception(); task.call = call; }
-        try (Response response = call.execute()) { return copyResponse(task, response, destination, remaining); }
+        synchronized (LOCK) { if (!active(task)) throw fail(CANCELLED); task.call = call; }
+        try (Response response = call.execute()) { return copyResponse(task, response, address, destination, remaining); }
+        finally { task.objects++; task.report(); }
     }
 
-    private static long copyResponse(Job task, Response response, File destination, long limit) throws Exception {
-        if (response.code() != 200 || response.body() == null || response.header("Content-Type", "").toLowerCase(Locale.ROOT).contains("text/html")) throw new Exception();
+    private static long copyResponse(Job task, Response response, String url, File destination, long limit) throws Exception {
+        if (response.body() == null) throw fail("http " + response.code() + " " + host(url));
+        if (response.code() != 200) throw httpFailure(response, url);
+        if (response.header("Content-Type", "").toLowerCase(Locale.ROOT).contains("text/html")) throw fail("html response");
         long declared = response.body().contentLength();
-        if (declared > limit) throw new Exception();
+        if (declared > limit) throw fail("object exceeds limit");
+        if (limit == MAX_TRACK) task.expected = declared;
         long total = 0;
         try (InputStream in = response.body().byteStream(); FileOutputStream out = new FileOutputStream(destination)) {
             byte[] buffer = new byte[32768]; int n;
             while ((n = in.read(buffer)) != -1) {
-                if (!active(task)) throw new Exception();
-                total += n; if (total > limit) throw new Exception();
+                if (!active(task)) throw fail(CANCELLED);
+                total += n; if (total > limit) throw fail("object exceeds limit");
+                task.bytes = total; if ((total & 0x7FFFF) < n) task.report();
                 out.write(buffer, 0, n);
             }
             out.getFD().sync();
         }
-        if (total == 0 || (declared >= 0 && total != declared)) throw new Exception();
+        if (total == 0) throw fail("empty response");
+        if (declared >= 0 && total != declared) throw fail("length " + total + "/" + declared);
         return total;
     }
 
@@ -545,6 +593,7 @@ public final class AudioOfflineCache {
         synchronized (LOCK) {
             if (job != task) return;
             job = null;
+            progress = null;
             if (task.repository != null) task.repository.close();
         }
         MAIN.post(() -> {
@@ -588,14 +637,69 @@ public final class AudioOfflineCache {
         return n >= 12 && b[4] == 'f' && b[5] == 't' && b[6] == 'y' && b[7] == 'p';
     }
     private static String str(@Nullable CharSequence value) { return value == null ? "" : value.toString(); }
+    private static String host(String url) {
+        String name = Uri.parse(url).getHost();
+        return name == null || name.isEmpty() ? "?" : name;
+    }
+    private static Failure httpFailure(Response response, String url) {
+        String reason = "http " + response.code() + " " + host(url), location = response.header("Location");
+        return fail(location == null ? reason : reason + " -> " + host(location));
+    }
+    // The exact reason stays in the log; a toast only has room for two short lines.
+    private static String userReason(String reason) {
+        if (reason.startsWith("HLS")) return "Формат аудиопотока не поддерживается";
+        if (reason.startsWith("http ")) return "Сервер вернул ошибку " + reason.substring(5).split(" ")[0];
+        if (reason.equals("html response")) return "Сервер вернул страницу вместо файла";
+        if (reason.startsWith("length ")) return "Файл загрузился не полностью";
+        if (reason.startsWith("publish:") || reason.startsWith("storage")) return "Не удалось записать файл в хранилище";
+        if (reason.equals("empty file") || reason.equals("empty response")) return "Сервер вернул пустой файл";
+        if (reason.equals("hls exceeds limit")) return "Файл превышает 128 МБ";
+        return "Не удалось скачать аудиозапись";
+    }
+    /** Message without query strings: signed CDN links never reach the log or the toast. */
+    private static String describe(Exception failure) {
+        String reason = failure.getMessage();
+        if (reason == null || reason.trim().isEmpty()) return failure.getClass().getSimpleName();
+        int query = reason.indexOf('?');
+        reason = query < 0 ? reason : reason.substring(0, query);
+        if (reason.length() > 120) reason = reason.substring(0, 120);
+        return failure instanceof Failure || failure instanceof IOException ? reason : failure.getClass().getSimpleName() + ": " + reason;
+    }
+    private static String hex(byte[] bytes, int length) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < length; i++) out.append(String.format(Locale.ROOT, "%02x", bytes[i] & 255));
+        return out.toString();
+    }
     private static String hash(String value) {
         try { byte[] hash = MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8));
             StringBuilder out = new StringBuilder(); for (byte b : hash) out.append(String.format(Locale.ROOT, "%02x", b & 255)); return out.toString();
         } catch (Exception impossible) { throw new IllegalStateException(impossible); }
     }
+    public static final class Progress {
+        public final long bytes, total; public final int objects, objectTotal;
+        Progress(long bytes, long total, int objects, int objectTotal) { this.bytes = bytes; this.total = total; this.objects = objects; this.objectTotal = objectTotal; }
+        /** 0..1000, negative while the size is unknown. */
+        public int permille() {
+            if (objectTotal > 0) return (int) Math.min(1000, objects * 1000L / objectTotal);
+            return total > 0 ? (int) Math.min(1000, bytes * 1000L / total) : -1;
+        }
+    }
+    private static volatile Progress progress;
+    /** Snapshot of the running save, null when idle. */
+    @Nullable public static Progress progress() { return progress; }
+    private static int streamObjects(File playlist) {
+        int count = 0;
+        try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(new java.io.FileInputStream(playlist), StandardCharsets.UTF_8))) {
+            String line;
+            while ((line = reader.readLine()) != null) if (!line.isEmpty() && !line.startsWith("#")) count++;
+        } catch (IOException ignored) { return 0; }
+        return count;
+    }
     private static final class Job {
         final android.app.Application app; final MediaItem item; final String account, token; final long generation; final Callback callback;
         boolean cancelled; @Nullable VkAudioRepository repository; @Nullable VkAudioRepository.Request request; @Nullable Call call;
-        Job(android.app.Application app, MediaItem item, String account, String token, long generation, Callback callback) { this.app = app; this.item = item; this.account = account; this.token = token; this.generation = generation; this.callback = callback; }
+        volatile long bytes, expected = -1; volatile int objects, objectTotal;
+        Job(android.app.Application app, MediaItem item, String account, String token, long generation, Callback callback) { this.app = app; this.item = item; this.account = account; this.token = token; this.generation = generation; this.callback = callback; progress = new Progress(0, -1, 0, 0); }
+        void report() { progress = new Progress(bytes, expected, objects, objectTotal); }
     }
 }

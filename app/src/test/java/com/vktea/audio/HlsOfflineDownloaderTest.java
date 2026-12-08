@@ -54,6 +54,24 @@ public class HlsOfflineDownloaderTest {
         new File(dir, "object-0002.bin").delete();
         assertFalse(HlsOfflineDownloader.valid(dir));
     }
+    @Test public void vkMediaPlaylistWithLegacyTagsAndRelativeSegmentsIsSaved() throws Exception {
+        put("https://cdn.example/path/a1b2c3.ts", "segment one");
+        put("https://cdn.example/path/d4e5f6.ts", "segment two");
+        File dir = snapshot("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-MEDIA-SEQUENCE:0\n#EXT-X-ALLOW-CACHE:YES\n"
+                + "#EXT-X-TARGETDURATION:6\n#EXTINF:5.085,\na1b2c3.ts\n#EXT-X-GAP\n#EXTINF:5.4,\nd4e5f6.ts\n"
+                + "#EXT-X-ENDLIST\n", 4096);
+        assertTrue(HlsOfflineDownloader.valid(dir));
+        String local = read(new File(dir, "index.m3u8"));
+        assertTrue(local.contains("#EXT-X-ALLOW-CACHE:YES"));
+        assertFalse(local.contains("#EXT-X-GAP"));
+        assertEquals("segment one", read(new File(dir, "object-0001.bin")));
+        assertEquals("segment two", read(new File(dir, "object-0002.bin")));
+        put("https://cdn.example/path/segment", "abc");
+        try {
+            snapshot("#EXTM3U\n#EXT-X-FOO:YES\n#EXTINF:2,\nsegment\n#EXT-X-ENDLIST\n", 1024);
+            fail("expected rejection");
+        } catch (IOException expected) { }
+    }
     @Test public void liveDrmUnknownUriAndMissingSegmentsNeverCommit() throws Exception {
         String[] invalid = {
                 "#EXTM3U\n#EXTINF:2,\nsegment\n",
@@ -95,5 +113,25 @@ public class HlsOfflineDownloaderTest {
     @Test public void rejectsNetworkProtocolsAndSeparateRenditions() throws Exception {
         try { snapshot("#EXTM3U\n#EXTINF:1,\nfile:///private\n#EXT-X-ENDLIST\n", 1024); fail(); } catch (IOException expected) { }
         try { snapshot("#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,URI=\"audio.m3u8\"\n#EXT-X-STREAM-INF:BANDWIDTH=1,AUDIO=\"a\"\nvideo.m3u8\n", 1024); fail(); } catch (IOException expected) { }
+    }
+    @Test public void optionalTitleAndIdentityKeyVersionAreAccepted() throws Exception {
+        put("https://cdn.example/path/segment", "abc");
+        put("https://cdn.example/path/key.bin", "0123456789abcdef");
+        File dir = snapshot("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-PLAYLIST-TYPE:VOD\n"
+                + "#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\",IV=0x1,KEYFORMAT=\"identity\",KEYFORMATVERSIONS=\"1\"\n"
+                + "#EXTINF:4.8\nsegment\n#EXT-X-ENDLIST\n", 4096);
+        assertTrue(HlsOfflineDownloader.valid(dir));
+        String local = read(new File(dir, "index.m3u8"));
+        assertTrue(local.contains("#EXTINF:4.8\n"));
+        assertTrue(local.contains("KEYFORMATVERSIONS=\"1\""));
+        assertTrue(local.contains("URI=\"object-0001.bin\""));
+        assertFalse(local.contains("key.bin"));
+        for (String versions : new String[] {"\"2\"", "\"1/2\""}) {
+            try {
+                snapshot("#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\",IV=0x1,KEYFORMATVERSIONS=" + versions
+                        + "\n#EXTINF:4.8\nsegment\n#EXT-X-ENDLIST\n", 4096);
+                fail("expected rejection " + versions);
+            } catch (IOException expected) { assertTrue(expected.getMessage(), expected.getMessage().contains("unsupported key format " + versions.replace("\"", ""))); }
+        }
     }
 }
