@@ -108,6 +108,7 @@ android {
 
     testOptions {
         unitTests.includeAndroidResources = true
+        unitTests.all { it.maxHeapSize = "1024m" }
     }
 }
 
