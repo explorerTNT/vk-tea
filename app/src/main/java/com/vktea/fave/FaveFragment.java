@@ -72,6 +72,7 @@ public class FaveFragment extends Fragment {
         LinearLayoutManager layout = new LinearLayoutManager(requireContext());
         list.setLayoutManager(layout);
         list.setAdapter(new Adapter());
+        com.vktea.util.RecyclerSteady.steady(list);
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
                 if (dy <= 0) return;

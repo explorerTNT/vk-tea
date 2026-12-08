@@ -371,6 +371,7 @@ public class ChatActivity extends AppCompatActivity {
         });
         adapter = new ChatMessagesAdapter(chatCallback(), peerId);
         list.setAdapter(adapter);
+        com.vktea.util.RecyclerSteady.steady(list);
         loadingView = findViewById(R.id.chat_loading);
         stateView = findViewById(R.id.chat_state);
         stateText = findViewById(R.id.chat_state_text);

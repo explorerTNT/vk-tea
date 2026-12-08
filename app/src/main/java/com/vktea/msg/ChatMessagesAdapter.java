@@ -93,6 +93,8 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
         return fwd.peerId == 0 || fwd.peerId == peerId ? fwd : null;
     }
 
+    private static final Object PAYLOAD_STATE = new Object();
+
     public void replaceAll(List<ChatMessage> rows) {
         List<ChatMessage> before = new ArrayList<>(messages);
         List<ChatMessage> after = rows == null ? new ArrayList<>() : new ArrayList<>(rows);
@@ -112,14 +114,65 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
                 return old.id != 0 && old.id == updated.id && old.out == updated.out;
             }
             @Override public boolean areContentsTheSame(int oldPosition, int newPosition) {
-                // The row also depends on its neighbours, read cursor and attachment state.
-                // Rebind matched rows while retaining their identity and scroll position.
-                return false;
+                // Неизменная строка не перерисовывается: зависит от содержимого и соседей.
+                return sameContent(before.get(oldPosition), after.get(newPosition))
+                        && sameContext(before, oldPosition, after, newPosition);
             }
         }, false);
         messages.clear();
         messages.addAll(after);
         changes.dispatchUpdatesTo(this);
+    }
+
+    private static boolean eq(Object a, Object b) {
+        return a == b || (a != null && a.equals(b));
+    }
+
+    private static boolean sameContent(@Nullable ChatMessage a, @Nullable ChatMessage b) {
+        if (a == b) return true;
+        if (a == null || b == null) return false;
+        return a.id == b.id && a.out == b.out && a.fromId == b.fromId && a.date == b.date
+                && a.peerId == b.peerId && a.authorKnown == b.authorKnown
+                && eq(a.author, b.author) && eq(a.avatar, b.avatar) && eq(a.body, b.body)
+                && sameAttachments(a.attachments, b.attachments)
+                && sameMessages(a.forwarded, b.forwarded) && sameContent(a.replyTo, b.replyTo);
+    }
+
+    private static boolean sameMessages(@Nullable List<ChatMessage> a, @Nullable List<ChatMessage> b) {
+        if (a == b) return true;
+        if (a == null || b == null || a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) if (!sameContent(a.get(i), b.get(i))) return false;
+        return true;
+    }
+
+    private static boolean sameAttachments(@Nullable List<ChatAttachment> a, @Nullable List<ChatAttachment> b) {
+        if (a == b) return true;
+        if (a == null || b == null || a.size() != b.size()) return false;
+        for (int i = 0; i < a.size(); i++) {
+            ChatAttachment x = a.get(i);
+            ChatAttachment y = b.get(i);
+            if (!eq(x.type, y.type) || !eq(x.url, y.url) || !eq(x.previewUrl, y.previewUrl)
+                    || !eq(x.title, y.title) || !eq(x.subtitle, y.subtitle)
+                    || !eq(x.accessKey, y.accessKey) || x.id != y.id || x.ownerId != y.ownerId
+                    || x.width != y.width || x.height != y.height || x.duration != y.duration) return false;
+        }
+        return true;
+    }
+
+    private static boolean sameContext(List<ChatMessage> before, int oldPosition,
+                                       List<ChatMessage> after, int newPosition) {
+        return sameNeighbour(before, oldPosition - 1, after, newPosition - 1)
+                && sameNeighbour(before, oldPosition + 1, after, newPosition + 1);
+    }
+
+    private static boolean sameNeighbour(List<ChatMessage> before, int oldPosition,
+                                         List<ChatMessage> after, int newPosition) {
+        boolean oldMissing = oldPosition < 0 || oldPosition >= before.size();
+        boolean newMissing = newPosition < 0 || newPosition >= after.size();
+        if (oldMissing || newMissing) return oldMissing == newMissing;
+        ChatMessage a = before.get(oldPosition);
+        ChatMessage b = after.get(newPosition);
+        return a.out == b.out && a.fromId == b.fromId && a.date == b.date;
     }
 
     public void add(ChatMessage message) {
@@ -156,19 +209,50 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
 
     public void setSelectedIds(@Nullable Set<Long> ids) {
         selectedIds = ids;
-        notifyItemRangeChanged(0, getItemCount());
+        notifyItemRangeChanged(0, getItemCount(), PAYLOAD_STATE);
     }
 
     /** Coffee/официальный клиент: исходящее прочитано, когда id <= conversation.out_read. */
     public void setReadCursor(long outRead) {
         if (readCursor == outRead) return;
         readCursor = outRead;
-        notifyItemRangeChanged(0, getItemCount());
+        notifyItemRangeChanged(0, getItemCount(), PAYLOAD_STATE);
     }
 
     @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         return new Holder(LayoutInflater.from(parent.getContext()).inflate(
                 viewType == 1 ? R.layout.item_msg_out : R.layout.item_msg_in, parent, false));
+    }
+
+    @Override public void onBindViewHolder(@NonNull Holder holder, int position, @NonNull List<Object> payloads) {
+        if (payloads.size() == 1 && payloads.get(0) == PAYLOAD_STATE) {
+            bindState(holder, position);
+            return;
+        }
+        super.onBindViewHolder(holder, position, payloads);
+    }
+
+    private void bindState(@NonNull Holder holder, int position) {
+        ChatMessage message = messages.get(position);
+        boolean night = (holder.itemView.getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+        applySelection(holder, message, night);
+        bindStatusIcon(holder, message, night, new SimpleDateFormat("HH:mm", Locale.getDefault())
+                .format(new Date(message.date * 1000L)));
+    }
+
+    private void applySelection(@NonNull Holder holder, ChatMessage message, boolean night) {
+        boolean selected = selectedIds != null && selectedIds.contains(message.id);
+        if (selected) {
+            holder.bubble.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0x334774A8));
+        } else if (night && !message.out) {
+            holder.bubble.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFF2C2D2E));
+            holder.text.setTextColor(0xFFE7E8EA);
+        } else {
+            holder.bubble.setBackgroundTintList(null);
+            holder.text.setTextColor(0xFF20252B);
+        }
     }
 
     @Override public void onBindViewHolder(@NonNull Holder holder, int position) {
@@ -195,15 +279,7 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
         }
         int group = groupAt(position);
         holder.bubble.setBackgroundResource((message.out ? OUT_BACKGROUNDS : IN_BACKGROUNDS)[group]);
-        if (selected) {
-            holder.bubble.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0x334774A8));
-        } else if (night && !message.out) {
-            holder.bubble.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFF2C2D2E));
-            holder.text.setTextColor(0xFFE7E8EA);
-        } else {
-            holder.bubble.setBackgroundTintList(null);
-            holder.text.setTextColor(0xFF20252B);
-        }
+        applySelection(holder, message, night);
         holder.bubble.setPaddingRelative(dp(holder.bubble, message.out ? 12 : 22), dp(holder.bubble, 7),
                 dp(holder.bubble, message.out ? 22 : 12), dp(holder.bubble, 6));
         holder.row.setPaddingRelative(holder.row.getPaddingStart(),

@@ -100,6 +100,7 @@ public class NewsFeedFragment extends Fragment {
             }
         });
         list.setAdapter(adapter);
+        com.vktea.util.RecyclerSteady.steady(list);
 
         newPostsButton.setOnClickListener(v -> {
             newPostsButton.setVisibility(View.GONE);
@@ -177,6 +178,7 @@ public class NewsFeedFragment extends Fragment {
         adapter.clear();
         stories.clear();
         storiesRow.setAdapter(null);
+        com.vktea.util.RecyclerSteady.steady(storiesRow);
         storiesRow.setVisibility(View.GONE);
         newPostsButton.setVisibility(View.GONE);
         refresh.setRefreshing(false);
@@ -256,6 +258,7 @@ public class NewsFeedFragment extends Fragment {
                         storiesRow.setLayoutManager(
                                 new LinearLayoutManager(requireContext(), LinearLayoutManager.HORIZONTAL, false));
                         storiesRow.setAdapter(new StoriesAdapter());
+                        com.vktea.util.RecyclerSteady.steady(storiesRow);
                     }
                 } catch (Exception ignored) {
                 }

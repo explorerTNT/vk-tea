@@ -78,6 +78,7 @@ public class PhotosFragment extends Fragment {
         GridLayoutManager grid = createGridLayoutManager();
         list.setLayoutManager(grid);
         list.setAdapter(adapter);
+        com.vktea.util.RecyclerSteady.steady(list);
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
                 if (dy <= 0 || albumsTab && openAlbum == null) return;

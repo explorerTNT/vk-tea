@@ -88,6 +88,7 @@ public class PostActivity extends AppCompatActivity {
         list.setLayoutManager(new LinearLayoutManager(this));
         adapter = new PostAdapter();
         list.setAdapter(adapter);
+        com.vktea.util.RecyclerSteady.steady(list);
 
         View send = findViewById(R.id.post_send);
         EditText input = findViewById(R.id.post_input);

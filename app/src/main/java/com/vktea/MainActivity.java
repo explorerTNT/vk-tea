@@ -144,6 +144,7 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
                 this::refreshMenuFriends, this::refreshMenuGroups,
                 this::openBirthdayProfile, this::openMenuGroup);
         menuView.setAdapter(menuAdapter);
+        com.vktea.util.RecyclerSteady.steady(menuView);
         ViewCompat.setOnApplyWindowInsetsListener(menuView, (v, insets) -> {
             Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
             menuAdapter.setSystemInsets(bars.top, bars.bottom);

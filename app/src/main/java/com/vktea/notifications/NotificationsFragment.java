@@ -53,6 +53,7 @@ public class NotificationsFragment extends Fragment {
         list.setLayoutManager(layout);
         adapter = new NotificationsAdapter(this::openEvent);
         list.setAdapter(adapter);
+        com.vktea.util.RecyclerSteady.steady(list);
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(@NonNull RecyclerView recycler, int dx, int dy) {
                 if (dy > 0 && layout.findLastVisibleItemPosition() >= adapter.getItemCount() - 4) model.loadMore();

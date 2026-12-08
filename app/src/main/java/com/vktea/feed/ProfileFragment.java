@@ -87,6 +87,7 @@ public class ProfileFragment extends Fragment {
         recycler.setLayoutManager(new LinearLayoutManager(requireContext()));
         adapter = new ProfileAdapter();
         recycler.setAdapter(adapter);
+        com.vktea.util.RecyclerSteady.steady(recycler);
         Session.addChangeListener(membershipSessionListener);
         refresh.setOnRefreshListener(this::refreshContent);
         refreshContent();

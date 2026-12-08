@@ -118,6 +118,7 @@ public class FriendsFragment extends Fragment {
             @Override public void respond(Friend friend, View anchor) { showRequestActions(friend, anchor); }
         }, false);
         list.setAdapter(showingRequests ? requestsAdapter : adapter);
+        com.vktea.util.RecyclerSteady.steady(list);
         tabs.addTab(tabs.newTab().setText(R.string.friends_all));
         tabs.addTab(tabs.newTab().setText(R.string.friends_online));
         tabs.addTab(tabs.newTab().setText(R.string.friends_requests));
@@ -126,6 +127,7 @@ public class FriendsFragment extends Fragment {
                 if (rendering) return;
                 showingRequests = tab.getPosition() == 2;
                 list.setAdapter(showingRequests ? requestsAdapter : adapter);
+                com.vktea.util.RecyclerSteady.steady(list);
                 if (showingRequests) { hideSearchKeyboard(); requests.ensureLoaded(); renderRequests(requests.getCurrentState()); }
                 else { model.setOnlineOnly(tab.getPosition() == 1); render(model.getCurrentState()); }
                 list.scrollToPosition(0);
@@ -330,6 +332,7 @@ public class FriendsFragment extends Fragment {
         menu = null;
         search.removeTextChangedListener(watcher);
         list.setAdapter(null);
+        com.vktea.util.RecyclerSteady.steady(list);
         adapter = null;
         requestsAdapter = null;
         renderedRows = null;

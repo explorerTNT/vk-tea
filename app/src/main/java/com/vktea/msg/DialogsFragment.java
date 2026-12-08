@@ -112,6 +112,7 @@ public class DialogsFragment extends Fragment {
             if (!sessionRevoked) ChatPrivacyDialog.show(requireContext(), sessionUser, sessionGeneration, dialog.peerId);
         });
         list.setAdapter(adapter);
+        com.vktea.util.RecyclerSteady.steady(list);
         refresh.setOnRefreshListener(this::load);
         load();
     }

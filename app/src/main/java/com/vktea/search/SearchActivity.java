@@ -72,6 +72,7 @@ public class SearchActivity extends AppCompatActivity {
         loading = findViewById(R.id.search_loading);
         list.setLayoutManager(new LinearLayoutManager(this));
         list.setAdapter(new Adapter());
+        com.vktea.util.RecyclerSteady.steady(list);
         findViewById(R.id.search_back).setOnClickListener(v -> finish());
         com.google.android.material.tabs.TabLayout tabs = findViewById(R.id.search_tabs);
         tabs.addOnTabSelectedListener(new com.google.android.material.tabs.TabLayout.OnTabSelectedListener() {

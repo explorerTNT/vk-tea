@@ -74,6 +74,7 @@ public class GroupsFragment extends Fragment {
         list.setLayoutManager(new LinearLayoutManager(requireContext()));
         adapter = new GroupsAdapter(this::openGroup);
         list.setAdapter(adapter);
+        com.vktea.util.RecyclerSteady.steady(list);
         tabs.addTab(tabs.newTab().setText(R.string.groups_all));
         tabs.addTab(tabs.newTab().setText(R.string.groups_management));
         tabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
