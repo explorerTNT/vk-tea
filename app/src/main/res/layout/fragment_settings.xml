@@ -193,18 +193,6 @@
             android:textColor="@color/post_time"
             android:textSize="13sp" />
 
-        <TextView
-            android:id="@+id/settings_crash_test"
-            android:layout_width="match_parent"
-            android:layout_height="48dp"
-            android:background="?attr/selectableItemBackground"
-            android:gravity="center_vertical"
-            android:paddingStart="16dp"
-            android:paddingEnd="16dp"
-            android:text="@string/settings_crash_test"
-            android:textColor="@color/post_time"
-            android:textSize="15sp"
-            android:visibility="gone" />
 
         <TextView
             android:layout_width="match_parent"

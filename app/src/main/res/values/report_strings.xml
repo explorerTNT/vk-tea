@@ -6,6 +6,4 @@
     <string name="crash_report_message">В прошлый раз VK Tea неожиданно остановился. Отправить разработчику отчёт о сбое?\n\nОтчёт содержит только версию приложения, модель телефона и технические сведения. Данные аккаунта не отправляются.</string>
     <string name="crash_report_later">Не сейчас</string>
     <string name="crash_report_send">Отправить отчёт</string>
-    <string name="settings_crash_test">Проверка отчёта о сбое</string>
-    <string name="crash_test_confirm">Приложение остановится с ошибкой. После перезапуска появится предложение отправить отчёт. Продолжить?</string>
 </resources>
