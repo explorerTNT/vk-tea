@@ -19,9 +19,9 @@ import java.util.Set;
 public class AudioQueueBackupRulesTest {
     @Test public void bothQueueFilesExcludedFromBackupAndDeviceTransfer() throws Exception {
         Context context = RuntimeEnvironment.getApplication();
-        assertEquals(set("audio_queue.xml", "audio_queue_notice.xml"), excludes(context, R.xml.audio_queue_backup_rules, "full-backup-content"));
-        assertEquals(set("audio_queue.xml", "audio_queue_notice.xml"), excludes(context, R.xml.audio_queue_extraction_rules, "cloud-backup"));
-        assertEquals(set("audio_queue.xml", "audio_queue_notice.xml"), excludes(context, R.xml.audio_queue_extraction_rules, "device-transfer"));
+        assertEquals(set("audio_queue.xml", "audio_queue_notice.xml", "message_notification_state.xml"), excludes(context, R.xml.audio_queue_backup_rules, "full-backup-content"));
+        assertEquals(set("audio_queue.xml", "audio_queue_notice.xml", "message_notification_state.xml"), excludes(context, R.xml.audio_queue_extraction_rules, "cloud-backup"));
+        assertEquals(set("audio_queue.xml", "audio_queue_notice.xml", "message_notification_state.xml"), excludes(context, R.xml.audio_queue_extraction_rules, "device-transfer"));
     }
 
     private static Set<String> excludes(Context context, int resource, String section) throws Exception {
