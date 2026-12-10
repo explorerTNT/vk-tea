@@ -45,6 +45,90 @@ public class ChatMessagesAdapterTest {
         @Override public void onAuthorClicked(long fromId) { authorClicks.add(fromId); }
     }, images);
 
+    @Test public void standaloneStickersAreTransparentAndRecyclingRestoresPhotoBubbles() {
+        Context context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VKTea);
+        ChatAttachment sticker = attachment("sticker", "Стикер", "https://example.invalid/sticker.png", 128, 128, 0);
+        ChatAttachment photo = attachment("photo", "Фото", "https://example.invalid/photo.png", 128, 128, 0);
+        for (boolean out : new boolean[]{false, true}) {
+            ChatMessagesAdapter.Holder holder = adapter.onCreateViewHolder(new FrameLayout(context), out ? 1 : 0);
+            adapter.replaceAll(Collections.singletonList(message(out, 1, "  ", sticker)));
+            adapter.onBindViewHolder(holder, 0);
+            assertNull(holder.bubble.getBackground());
+            assertEquals(View.GONE, holder.text.getVisibility());
+            assertFalse(holder.time.getText().toString().isEmpty());
+            View child = holder.attachments.getChildAt(0);
+            ChatMediaPreview preview = child.findViewById(R.id.chat_attachment_media);
+            ImageView image = child.findViewById(R.id.chat_attachment_image);
+            assertNull(preview.getBackground());
+            assertNull(image.getDrawable());
+            measure(holder.itemView, 380);
+            assertTrue(preview.getWidth() <= dp(context, 160));
+            assertEquals(preview.getWidth(), preview.getHeight());
+            assertInsideRow(holder, 380);
+            assertTrue(child.performClick());
+            assertSame(sticker, clicked.get(clicked.size() - 1));
+
+            Object statePayload = org.robolectric.util.ReflectionHelpers.getStaticField(ChatMessagesAdapter.class, "PAYLOAD_STATE");
+            adapter.setSelectedIds(Collections.singleton(1L));
+            adapter.onBindViewHolder(holder, 0, Collections.singletonList(statePayload));
+            assertNull(holder.bubble.getBackground());
+            assertTrue(holder.row.isSelected());
+            assertNotNull(holder.row.getBackground());
+            adapter.setSelectedIds(null);
+            adapter.onBindViewHolder(holder, 0, Collections.singletonList(statePayload));
+            assertNull(holder.bubble.getBackground());
+            assertNull(holder.row.getBackground());
+
+            adapter.onViewRecycled(holder);
+            adapter.replaceAll(Collections.singletonList(message(out, 2, "", photo)));
+            adapter.onBindViewHolder(holder, 0);
+            assertNotNull(holder.bubble.getBackground());
+            assertNotNull(holder.attachments.getChildAt(0).findViewById(R.id.chat_attachment_media).getBackground());
+        }
+    }
+
+    @Test public void stickerWithContextKeepsBubbleAndSelectionActsOnMessage() {
+        Context context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VKTea);
+        ChatAttachment sticker = attachment("sticker", "Стикер", "https://example.invalid/sticker.png", 128, 128, 0);
+        List<Long> messageClicks = new ArrayList<>(), longClicks = new ArrayList<>();
+        List<ChatAttachment> attachmentClicks = new ArrayList<>();
+        ChatMessagesAdapter local = new ChatMessagesAdapter(new ChatMessagesAdapter.Callback() {
+            @Override public void onAttachmentClicked(ChatAttachment value) { attachmentClicks.add(value); }
+            @Override public void onMessageClicked(ChatMessage value) { messageClicks.add(value.id); }
+            @Override public void onMessageLongClicked(ChatMessage value) { longClicks.add(value.id); }
+        }, images);
+        ChatMessagesAdapter.Holder holder = local.onCreateViewHolder(new FrameLayout(context), 1);
+        local.replaceAll(Collections.singletonList(message(true, 7, "", sticker)));
+        local.onBindViewHolder(holder, 0);
+        assertTrue(holder.attachments.getChildAt(0).performLongClick());
+        assertEquals(Collections.singletonList(7L), longClicks);
+        local.setSelectionMode(true);
+        local.onBindViewHolder(holder, 0);
+        assertTrue(holder.attachments.getChildAt(0).performClick());
+        assertEquals(Collections.singletonList(7L), messageClicks);
+        assertTrue(attachmentClicks.isEmpty());
+
+        local.setSelectionMode(false);
+        local.replaceAll(Collections.singletonList(message(true, 8, "Текст", sticker)));
+        local.onBindViewHolder(holder, 0);
+        assertNotNull(holder.bubble.getBackground());
+        ChatMessage quote = message(false, 40, "Цитата");
+        ChatMessage withReply = new ChatMessage(9, true, 42, "", "", "", time(),
+                Collections.singletonList(sticker), -1, Collections.emptyList(), quote);
+        local.replaceAll(Collections.singletonList(withReply));
+        local.onBindViewHolder(holder, 0);
+        assertNotNull(holder.bubble.getBackground());
+        ChatMessage withForward = new ChatMessage(10, true, 42, "", "", "", time(),
+                Collections.singletonList(sticker), -1, Collections.singletonList(quote), null);
+        local.replaceAll(Collections.singletonList(withForward));
+        local.onBindViewHolder(holder, 0);
+        assertNotNull(holder.bubble.getBackground());
+        ChatAttachment noPreview = attachment("sticker", "Стикер", "", 0, 0, 0);
+        local.replaceAll(Collections.singletonList(message(true, 11, "", noPreview)));
+        local.onBindViewHolder(holder, 0);
+        assertNotNull(holder.bubble.getBackground());
+    }
+
     @Test public void amoledMessageTextRemainsReadableForBothDirectionsAndSelection() {
         ContextThemeWrapper context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VKTea);
         context.getTheme().applyStyle(R.style.TeaPaletteNight, true);
@@ -572,6 +656,10 @@ public class ChatMessagesAdapterTest {
         @Override public void load(ImageView target, String url, boolean circle, ChatMessagesAdapter.ImageSize size) {
             if (size != null) lastSize = size;
             target.setImageResource(circle ? R.drawable.chat_avatar_placeholder : R.drawable.chat_attachment_placeholder);
+        }
+        @Override public void loadSticker(ImageView target, String url, ChatMessagesAdapter.ImageSize size) {
+            if (size != null) lastSize = size;
+            target.setImageDrawable(null);
         }
         @Override public void clear(ImageView target) { cleared.add(target); target.setImageDrawable(null); }
     }

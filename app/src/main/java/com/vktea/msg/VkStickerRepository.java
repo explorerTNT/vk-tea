@@ -29,6 +29,36 @@ import okhttp3.Response;
 /** VK-only, bounded nonlogging transport. A confirmed selection is never retried. */
 final class VkStickerRepository implements StickerRepository {
     interface Sessions { Credentials get(); }
+    interface Clock { long now(); }
+
+    /** In-memory only. Session generation changes on any credential change. */
+    static final class CatalogCache {
+        static final long TTL_MS = 3 * 60 * 1000L;
+        private long generation, loadedAt;
+        private String user = "", language = "";
+        private List<StickerPack> packs;
+
+        synchronized List<StickerPack> get(Credentials credentials, String locale, long now) {
+            if (packs == null || credentials == null || credentials.user.isEmpty() || credentials.token.isEmpty()
+                    || generation != credentials.generation || !user.equals(credentials.user)
+                    || !language.equals(locale) || now < loadedAt || now - loadedAt >= TTL_MS) {
+                clear();
+                return null;
+            }
+            return packs;
+        }
+
+        synchronized void put(Credentials credentials, String locale, long now, List<StickerPack> value) {
+            if (credentials == null || credentials.user.isEmpty() || credentials.token.isEmpty()
+                    || value == null || value.isEmpty() || value.size() > 500) return;
+            generation = credentials.generation; user = credentials.user; language = locale; loadedAt = now;
+            packs = Collections.unmodifiableList(new ArrayList<>(value));
+        }
+
+        synchronized void clear() { packs = null; user = ""; language = ""; generation = 0; loadedAt = 0; }
+    }
+    private static final CatalogCache SHARED_CATALOG = new CatalogCache();
+    static { Session.addChangeListener(SHARED_CATALOG::clear); }
     static final class Credentials {
         final String token, secret, user;
         final long generation;
@@ -44,6 +74,8 @@ final class VkStickerRepository implements StickerRepository {
     private final OkHttpClient client;
     private final HttpUrl endpoint;
     private final Sessions sessions;
+    private final CatalogCache cache;
+    private final Clock clock;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Set<Operation<?>> operations = ConcurrentHashMap.newKeySet();
     private Set<Long> allowed = Collections.emptySet();
@@ -54,10 +86,14 @@ final class VkStickerRepository implements StickerRepository {
         this(new OkHttpClient(), HttpUrl.get("https://api.vk.com/"), () -> {
             Session.Snapshot s = Session.snapshot(context);
             return new Credentials(s.token, s.secret, s.userId, s.generation);
-        });
+        }, SHARED_CATALOG, android.os.SystemClock::elapsedRealtime);
     }
     VkStickerRepository(OkHttpClient original, HttpUrl endpoint, Sessions sessions) {
+        this(original, endpoint, sessions, null, android.os.SystemClock::elapsedRealtime);
+    }
+    VkStickerRepository(OkHttpClient original, HttpUrl endpoint, Sessions sessions, CatalogCache cache, Clock clock) {
         this.endpoint = endpoint; this.sessions = sessions;
+        this.cache = cache; this.clock = clock;
         client = original.newBuilder().protocols(Collections.singletonList(Protocol.HTTP_1_1))
                 .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false)
                 .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).callTimeout(30, TimeUnit.SECONDS)
@@ -68,7 +104,17 @@ final class VkStickerRepository implements StickerRepository {
     }
 
     @Override public Request load(Callback<List<StickerPack>> callback) {
-        CatalogRequest request = new CatalogRequest(callback, sessions.get());
+        Credentials credentials = sessions.get();
+        String language = Locale.getDefault().getLanguage();
+        List<StickerPack> cached = cache == null || closed ? null
+                : cache.get(credentials, language, clock.now());
+        if (cached != null) {
+            Operation<List<StickerPack>> operation = new Operation<>(callback, credentials, true);
+            operations.add(operation);
+            operation.deliver(cached, null);
+            return operation;
+        }
+        CatalogRequest request = new CatalogRequest(callback, credentials, language);
         LinkedHashMap<String, String> args = new LinkedHashMap<>();
         args.put("type", "stickers"); args.put("merchant", "google");
         args.put("filters", "purchased,active,promoted,free,new"); args.put("func_v", "2");
@@ -78,15 +124,20 @@ final class VkStickerRepository implements StickerRepository {
     }
 
     private final class CatalogRequest implements Request, Callback<List<StickerPack>> {
-        final Callback<List<StickerPack>> callback; final Credentials session;
+        final Callback<List<StickerPack>> callback; final Credentials session; final String language;
         Request active; boolean canceled, fallbackUsed;
-        CatalogRequest(Callback<List<StickerPack>> callback, Credentials session) { this.callback = callback; this.session = session; }
+        CatalogRequest(Callback<List<StickerPack>> callback, Credentials session, String language) {
+            this.callback = callback; this.session = session; this.language = language;
+        }
         @Override public void cancel() { canceled = true; if (active != null) active.cancel(); }
         @Override public void success(List<StickerPack> value) {
             if (canceled || closed) return;
             // The legacy execute response may be successful but contain no usable packs.
             // Try the independently filtered public catalog once before presenting empty state.
             if (!fallbackUsed && value != null && value.isEmpty()) { fallback(); return; }
+            if (cache != null && session != null && session.matches(sessions.get())
+                    && language.equals(Locale.getDefault().getLanguage()))
+                cache.put(session, language, clock.now(), value);
             callback.success(value);
         }
         @Override public void error(StickerError error) { error(error, null); }

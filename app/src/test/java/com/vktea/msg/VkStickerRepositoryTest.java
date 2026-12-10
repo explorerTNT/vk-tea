@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import okhttp3.FormBody;
 import okhttp3.HttpUrl;
@@ -55,6 +56,67 @@ public class VkStickerRepositoryTest {
                         .put(new JSONObject().put("url", "https://evil.invalid/synthetic").put("width", 128).put("height", 128))
                         .put(new JSONObject().put("url", "https://sun1.userapi.com/synthetic").put("width", 256).put("height", 256)));
         assertEquals("https://sun1.userapi.com/synthetic", VkStickerRepository.parse(urls).get(0).stickers.get(0).imageUrl);
+    }
+
+    @Test public void freshMemoryCatalogIsSharedAcrossPanelsAndStillAuthorizesOnlyExplicitSend() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        AtomicLong now = new AtomicLong(100);
+        VkStickerRepository.CatalogCache cache = new VkStickerRepository.CatalogCache();
+        OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {
+            calls.incrementAndGet();
+            return response(chain, chain.request().url().encodedPath().endsWith("messages.send")
+                    ? "{\"response\":101}" : CATALOG);
+        }).build();
+        HttpUrl url = HttpUrl.get("https://synthetic.invalid/");
+        VkStickerRepository first = new VkStickerRepository(client, url, session::get, cache, now::get);
+        repository = first;
+        Result<List<StickerPack>> original = new Result<>(); first.load(original); await(original);
+        assertNull(original.error); assertEquals(1, calls.get());
+        first.close();
+
+        repository = new VkStickerRepository(client, url, session::get, cache, now::get);
+        Result<List<StickerPack>> cached = new Result<>(); repository.load(cached);
+        assertFalse("Cache callbacks must still be asynchronous", cached.done);
+        await(cached); assertNull(cached.error); assertEquals(42, cached.value.get(0).stickers.get(0).id);
+        assertEquals("Opening another panel must not send or refetch", 1, calls.get());
+        Result<Long> sent = new Result<>(); repository.send(7, 42, 123, sent); await(sent);
+        assertEquals(Long.valueOf(101), sent.value); assertEquals(2, calls.get());
+        Result<Long> unowned = new Result<>(); repository.send(7, 43, 123, unowned); await(unowned);
+        assertEquals(StickerError.ACCESS, unowned.error); assertEquals(2, calls.get());
+
+        Result<List<StickerPack>> canceled = new Result<>();
+        StickerRepository.Request request = repository.load(canceled); request.cancel();
+        shadowOf(Looper.getMainLooper()).idle(); assertFalse(canceled.done); assertEquals(2, calls.get());
+
+        VkStickerRepository closing = new VkStickerRepository(client, url, session::get, cache, now::get);
+        Result<List<StickerPack>> closed = new Result<>(); closing.load(closed); closing.close();
+        shadowOf(Looper.getMainLooper()).idle(); assertFalse(closed.done); assertEquals(2, calls.get());
+
+        Result<List<StickerPack>> stale = new Result<>(); repository.load(stale);
+        session.set(new VkStickerRepository.Credentials("other-token", "other-secret", "2", 11));
+        await(stale); assertEquals(StickerError.AUTH, stale.error); assertNull(stale.value); assertEquals(2, calls.get());
+        Result<List<StickerPack>> otherAccount = new Result<>(); repository.load(otherAccount); await(otherAccount);
+        assertNull(otherAccount.error); assertEquals(3, calls.get());
+        now.addAndGet(VkStickerRepository.CatalogCache.TTL_MS);
+        Result<List<StickerPack>> expired = new Result<>(); repository.load(expired); await(expired);
+        assertNull(expired.error); assertEquals(4, calls.get());
+        cache.clear();
+        Result<List<StickerPack>> cleared = new Result<>(); repository.load(cleared); await(cleared);
+        assertNull(cleared.error); assertEquals(5, calls.get());
+    }
+
+    @Test public void failedCatalogLoadsAreNotCached() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        VkStickerRepository.CatalogCache cache = new VkStickerRepository.CatalogCache();
+        OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain ->
+                response(chain, calls.incrementAndGet() == 1 ? "{\"error\":{\"error_code\":6}}" : CATALOG)).build();
+        repository = new VkStickerRepository(client, HttpUrl.get("https://synthetic.invalid/"), session::get, cache, () -> 100);
+        Result<List<StickerPack>> failed = new Result<>(); repository.load(failed); await(failed);
+        assertEquals(StickerError.RATE_LIMITED, failed.error); assertEquals(1, calls.get());
+        Result<List<StickerPack>> retried = new Result<>(); repository.load(retried); await(retried);
+        assertNull(retried.error); assertEquals(2, calls.get());
+        Result<List<StickerPack>> cached = new Result<>(); repository.load(cached); await(cached);
+        assertNull(cached.error); assertEquals(2, calls.get());
     }
 
     @Test public void emptyLegacyCatalogChecksPurchasedProductsOnce() throws Exception {

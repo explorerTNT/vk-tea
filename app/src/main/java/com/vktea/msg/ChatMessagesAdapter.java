@@ -47,6 +47,7 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
     interface ImageSize { void onSize(int width, int height); }
     interface Images {
         void load(ImageView target, String url, boolean circle, @Nullable ImageSize size);
+        void loadSticker(ImageView target, String url, @Nullable ImageSize size);
         void clear(ImageView target);
     }
 
@@ -295,9 +296,13 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
             } : null);
         }
         int group = groupAt(position);
-        holder.bubble.setBackgroundResource((message.out ? OUT_BACKGROUNDS : IN_BACKGROUNDS)[group]);
+        boolean stickerOnly = isStickerOnly(message);
+        if (stickerOnly) holder.bubble.setBackground(null);
+        else holder.bubble.setBackgroundResource((message.out ? OUT_BACKGROUNDS : IN_BACKGROUNDS)[group]);
         applySelection(holder, message, night);
-        holder.bubble.setPaddingRelative(dp(holder.bubble, message.out ? 12 : 22), dp(holder.bubble, 7),
+        if (stickerOnly) holder.bubble.setPaddingRelative(dp(holder.bubble, 4), dp(holder.bubble, 2),
+                dp(holder.bubble, 4), dp(holder.bubble, 2));
+        else holder.bubble.setPaddingRelative(dp(holder.bubble, message.out ? 12 : 22), dp(holder.bubble, 7),
                 dp(holder.bubble, message.out ? 22 : 12), dp(holder.bubble, 6));
         holder.row.setPaddingRelative(holder.row.getPaddingStart(),
                 dp(holder.row, group == SINGLE || group == TOP ? 4 : 1),
@@ -318,7 +323,7 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
         if (replyForward != null) renderQuote(holder, replyForward, nameColor, secondaryColor);
         else renderForwarded(holder.header, message, 0, nameColor, secondaryColor, bodyColor);
         holder.header.setVisibility(holder.header.getChildCount() == 0 ? View.GONE : View.VISIBLE);
-        holder.text.setText(message.body.isEmpty() && message.attachments.isEmpty()
+        holder.text.setText(stickerOnly ? "" : message.body.isEmpty() && message.attachments.isEmpty()
                 && message.forwarded.isEmpty() && message.replyTo == null
                 ? holder.text.getContext().getString(R.string.chat_message_empty)
                 : com.vktea.util.VkTextUtils.parse(message.body, linkColor(holder, night),
@@ -342,6 +347,21 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
         }
         for (ChatAttachment attachment : message.attachments) addAttachment(holder.attachments, holder.text, attachment);
         holder.attachments.setVisibility(holder.attachments.getChildCount() == 0 ? View.GONE : View.VISIBLE);
+        if (stickerOnly && holder.attachments.getChildCount() == 1 && callback != null) {
+            View sticker = holder.attachments.getChildAt(0);
+            if (selectionMode) sticker.setOnClickListener(v -> callback.onMessageClicked(message));
+            sticker.setOnLongClickListener(message.id > 0 ? v -> {
+                if (selectionMode) callback.onMessageClicked(message);
+                else callback.onMessageLongClicked(message);
+                return true;
+            } : null);
+        }
+    }
+
+    private static boolean isStickerOnly(ChatMessage message) {
+        return message.body.trim().isEmpty() && message.replyTo == null && message.forwarded.isEmpty()
+                && message.attachments.size() == 1 && "sticker".equals(message.attachments.get(0).type)
+                && !message.attachments.get(0).previewUrl.isEmpty();
     }
 
     /** Coffee MessageStatusDrawable: часы при отправке, точка при доставке, пусто при прочтении, ошибка. */
@@ -502,6 +522,13 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
         child.setTag(attachment);
         if (hasPreview && !voice && !audio) {
             ChatMediaPreview preview = child.findViewById(R.id.chat_attachment_media);
+            boolean sticker = "sticker".equals(attachment.type);
+            if (sticker) {
+                preview.setBackground(null);
+                preview.setClipToOutline(false);
+                preview.setMaximumPreferredWidth(dp(preview, 160));
+                if (attachment.width <= 0 || attachment.height <= 0) preview.setSourceDimensions(1, 1);
+            }
             preview.setSourceDimensions(attachment.width, attachment.height);
             ImageView image = child.findViewById(R.id.chat_attachment_image);
             image.setContentDescription(attachmentTitle(child, attachment));
@@ -514,10 +541,11 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
             boolean showCaption = video || !isPicture(attachment.type);
             caption.setVisibility(showCaption ? View.VISIBLE : View.GONE);
             caption.setText(showCaption ? attachmentTitle(child, attachment) : "");
-            images.load(image, attachment.previewUrl, false,
-                    attachment.width > 0 && attachment.height > 0 ? null : (width, height) -> {
-                        if (child.getTag() == attachment) preview.setSourceDimensions(width, height);
-                    });
+            ImageSize size = attachment.width > 0 && attachment.height > 0 ? null : (width, height) -> {
+                if (child.getTag() == attachment) preview.setSourceDimensions(width, height);
+            };
+            if (sticker) images.loadSticker(image, attachment.previewUrl, size);
+            else images.load(image, attachment.previewUrl, false, size);
         } else {
             ((TextView) child.findViewById(R.id.chat_attachment_title)).setText(audio || hasWallPhotos ? attachment.title : attachmentTitle(child, attachment));
             TextView subtitle = child.findViewById(R.id.chat_attachment_subtitle);
@@ -757,9 +785,19 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
                 MessageAvatars.bind(target, url, false);
                 return;
             }
+            loadMedia(target, url, size, false);
+        }
+        @Override public void loadSticker(ImageView target, String url, @Nullable ImageSize size) {
+            loadMedia(target, url, size, true);
+        }
+        private void loadMedia(ImageView target, String url, @Nullable ImageSize size, boolean sticker) {
             com.bumptech.glide.RequestBuilder<Drawable> request = Glide.with(target).load(url)
-                    .placeholder(R.drawable.chat_attachment_placeholder)
-                    .error(R.drawable.chat_attachment_placeholder).dontAnimate().fitCenter();
+                    .dontAnimate().fitCenter();
+            if (sticker) {
+                target.setImageDrawable(null);
+                request = request.error(R.drawable.ic_msg_error);
+            } else request = request.placeholder(R.drawable.chat_attachment_placeholder)
+                    .error(R.drawable.chat_attachment_placeholder);
             if (size != null) request = request.listener(new RequestListener<Drawable>() {
                 @Override public boolean onLoadFailed(@Nullable GlideException error, Object model,
                                                        Target<Drawable> target, boolean first) { return false; }

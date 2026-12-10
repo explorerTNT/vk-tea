@@ -9,6 +9,7 @@ public final class ChatMediaPreview extends FrameLayout {
     private int sourceWidth = 16;
     private int sourceHeight = 9;
     private int preferredWidth;
+    private int maximumPreferredWidth;
 
     public ChatMediaPreview(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -16,8 +17,10 @@ public final class ChatMediaPreview extends FrameLayout {
     }
 
     void setPreferredWidth(int width) {
-        preferredWidth = Math.max(1, width);
+        preferredWidth = Math.max(1, maximumPreferredWidth > 0 ? Math.min(width, maximumPreferredWidth) : width);
     }
+
+    void setMaximumPreferredWidth(int width) { maximumPreferredWidth = Math.max(0, width); }
 
     public void setSourceDimensions(int width, int height) {
         if (width > 0 && height > 0 && (sourceWidth != width || sourceHeight != height)) {
