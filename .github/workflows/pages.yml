@@ -1,0 +1,73 @@
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    paths: ['site/**', '.github/workflows/pages.yml']
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Publish site
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          # Событие релиза указывает на тег, а сайт всегда берём с ветки main.
+          ref: refs/heads/main
+
+      - name: Write the latest release into the page
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Версия и прямая ссылка на APK для тех, у кого выключен JavaScript.
+          set +e
+          set -uo pipefail
+          api="https://api.github.com/repos/${{ github.repository }}/releases/latest"
+          if release="$(curl -fsSL -H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" "${api}")"; then
+            tag="$(jq -r '.tag_name // ""' <<< "${release}")"
+            apk="$(jq -r '[.assets[] | select(.name | endswith(".apk"))][0].browser_download_url // ""' <<< "${release}")"
+            month="$(jq -r '.published_at // "" | .[5:7]' <<< "${release}")"
+            year="$(jq -r '.published_at // "" | .[0:4]' <<< "${release}")"
+            echo "release=${tag} apk=${apk} at=${month} ${year}"
+            if [ -n "${tag}" ]; then
+              sed -i -E "s|(<!-- release:tag -->)[^<]*(<!-- /release:tag -->)|\1${tag}\2|g" site/index.html
+            fi
+            if [ -n "${apk}" ]; then
+              sed -i -E "s|href=\"[^\"]*\"( data-download)|href=\"${apk}\"\1|g" site/index.html
+              sed -i -E "s|(\"downloadUrl\": \")[^\"]*(\")|\1${apk}\2|g" site/index.html
+            fi
+            if [ -n "${month}" ] && [ -n "${year}" ]; then
+              months=(января февраля марта апреля мая июня июля августа сентября октября ноября декабря)
+              sed -i -E "s|(<!-- release:date -->)[^<]*(<!-- /release:date -->)|\1${months[$((10#${month} - 1))]} ${year}\2|g" site/index.html
+            fi
+          else
+            echo "GitHub API недоступен, страница остаётся с версией из репозитория"
+          fi
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload site
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4

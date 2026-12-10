@@ -1,6 +1,7 @@
 # VK Tea
 
 [![Build](https://github.com/explorerTNT/vk-tea/actions/workflows/build.yml/badge.svg)](https://github.com/explorerTNT/vk-tea/actions/workflows/build.yml)
+[![Site](https://img.shields.io/badge/site-explorertnt.github.io%2Fvk--tea-E9A23B?labelColor=0B0908)](https://explorertnt.github.io/vk-tea/)
 
 Чай вместо кофе - современный неофициальный клиент ВКонтакте, вдохновлённый легендарным **VK Coffee**.
 
@@ -115,7 +116,7 @@ APK кладутся в `app/build/outputs/apk/<flavor>/<buildType>/`, имя в
 
 ## CI/CD и релизы
 
-Два workflow: `.github/workflows/build.yml` (CI) и `.github/workflows/release.yml` (релизы).
+Три workflow: `.github/workflows/build.yml` (CI), `.github/workflows/release.yml` (релизы) и `.github/workflows/pages.yml` (сайт, раздел «Сайт»).
 
 **Пуш / PR в `main` ничего не релизит.** CI прогоняет юнит-тесты, собирает `stageDebug` и `prodRelease` и кладёт APK в артефакты Actions (вкладка Actions -> конкретный прогон -> Artifacts). Релизная версия при этом не создаётся - это осознанная конвенция:
 
@@ -147,6 +148,15 @@ git push origin v0.5.0
 | `KEY_PASSWORD` | пароль ключа |
 
 Без секретов release собирается с debug-подписью (удобно для тестовых установок, не для распространения).
+
+## Сайт
+
+Исходники сайта лежат в `site/` и публикуются на GitHub Pages: https://explorertnt.github.io/vk-tea/
+
+- Чистый HTML, CSS и JavaScript без сборки: правки вносятся прямо в файлы, библиотеки и шрифты лежат рядом (`site/vendor`, `site/assets/fonts`).
+- Деплой делает `.github/workflows/pages.yml`: срабатывает при пуше в `main` с изменениями в `site/`, при публикации релиза и вручную. Перед публикацией в страницу подставляются версия и прямая ссылка на APK из последнего релиза.
+- APK в сайт не кладётся: кнопка скачивания ведёт на GitHub Releases.
+- Для локального просмотра запустите в папке `site` любой статический сервер, например `python -m http.server 8080`, и откройте `http://localhost:8080/`.
 
 ## Документация
 

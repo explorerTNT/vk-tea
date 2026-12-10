@@ -3,8 +3,10 @@ name: Build
 on:
   push:
     branches: [ main ]
+    paths-ignore: [ 'site/**' ]
   pull_request:
     branches: [ main ]
+    paths-ignore: [ 'site/**' ]
   workflow_dispatch:
 
 jobs:
