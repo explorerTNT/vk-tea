@@ -21,9 +21,10 @@ public final class StickerPanelViewModel extends AndroidViewModel {
         final List<StickerPack> packs;
         final boolean loading, sending, sent, sessionUncertain;
         final StickerError error;
-        State(List<StickerPack> packs, boolean loading, boolean sending, boolean sent, boolean sessionUncertain, StickerError error) {
+        final StickerDiagnostic diagnostic;
+        State(List<StickerPack> packs, boolean loading, boolean sending, boolean sent, boolean sessionUncertain, StickerError error, StickerDiagnostic diagnostic) {
             this.packs = Collections.unmodifiableList(new ArrayList<>(packs));
-            this.loading = loading; this.sending = sending; this.sent = sent; this.sessionUncertain = sessionUncertain; this.error = error;
+            this.loading = loading; this.sending = sending; this.sent = sent; this.sessionUncertain = sessionUncertain; this.error = error; this.diagnostic = diagnostic;
         }
     }
     private final StickerRepository repository;
@@ -35,6 +36,7 @@ public final class StickerPanelViewModel extends AndroidViewModel {
     private long peerId;
     private boolean loading, sending, sent, started, sessionInvalid, sessionUncertain;
     private StickerError error;
+    private StickerDiagnostic diagnostic;
     private long sendEvent;
     private long consumedEvent;
 
@@ -62,7 +64,7 @@ public final class StickerPanelViewModel extends AndroidViewModel {
     }
     void load() {
         if (!checkSession() || loading || sending) return;
-        loading = true; error = null; sent = false; publish();
+        loading = true; error = null; diagnostic = null; sent = false; publish();
         loadRequest = repository.load(new StickerRepository.Callback<List<StickerPack>>() {
             @Override public void success(List<StickerPack> value) {
                 if (!checkSession()) return;
@@ -70,9 +72,10 @@ public final class StickerPanelViewModel extends AndroidViewModel {
                 if (value != null) packs.addAll(value);
                 publish();
             }
-            @Override public void error(StickerError failure) {
+            @Override public void error(StickerError failure) { error(failure, null); }
+            @Override public void error(StickerError failure, StickerDiagnostic details) {
                 if (!checkSession()) return;
-                loading = false; error = failure; publish();
+                loading = false; error = failure; diagnostic = details; publish();
             }
         });
     }
@@ -80,7 +83,7 @@ public final class StickerPanelViewModel extends AndroidViewModel {
         if (!checkSession() || loading || sending || sticker == null || !contains(sticker.id)) return;
         int randomId;
         do { randomId = new SecureRandom().nextInt(); } while (randomId == 0);
-        sending = true; sent = false; error = null; publish();
+        sending = true; sent = false; error = null; diagnostic = null; publish();
         sendRequest = repository.send(peerId, sticker.id, randomId, new StickerRepository.Callback<Long>() {
             @Override public void success(Long id) {
                 if (!checkSession()) return;
@@ -124,9 +127,9 @@ public final class StickerPanelViewModel extends AndroidViewModel {
         sessionInvalid = true; sessionUncertain = sending; loading = false; sending = false; sent = false;
         if (loadRequest != null) loadRequest.cancel();
         if (sendRequest != null) sendRequest.cancel();
-        packs.clear(); error = StickerError.AUTH; publish();
+        packs.clear(); error = StickerError.AUTH; diagnostic = null; publish();
     }
-    private void publish() { state.setValue(new State(packs, loading, sending, sent, sessionUncertain, error)); }
+    private void publish() { state.setValue(new State(packs, loading, sending, sent, sessionUncertain, error, diagnostic)); }
     @Override protected void onCleared() {
         Session.removeChangeListener(sessionListener);
         if (loadRequest != null) loadRequest.cancel();

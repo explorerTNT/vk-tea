@@ -7,12 +7,29 @@ import java.util.List;
 
 /** Async, session-bound sticker operations. Callbacks arrive on the main thread. */
 interface StickerRepository extends AutoCloseable {
-    interface Callback<T> { void success(T value); void error(StickerError error); }
+    interface Callback<T> {
+        void success(T value);
+        void error(StickerError error);
+        default void error(StickerError error, StickerDiagnostic diagnostic) { error(error); }
+    }
     interface Request { void cancel(); }
     Request load(Callback<List<StickerPack>> callback);
     Request send(long peerId, long stickerId, int randomId, Callback<Long> callback);
     @Override void close();
     static StickerRepository create(Context context) { return new VkStickerRepository(context.getApplicationContext()); }
+}
+
+/** Only fixed labels and an optional bounded numeric code; never store response text or request data. */
+final class StickerDiagnostic {
+    enum Endpoint { EXECUTE, PRODUCTS }
+    enum Stage { NETWORK, HTTP, EMPTY_BODY, BODY_LIMIT, RESPONSE_FORMAT, API, EXECUTE_API }
+    final Endpoint endpoint;
+    final Stage stage;
+    final int code;
+    StickerDiagnostic(Endpoint endpoint, Stage stage, int code) {
+        this.endpoint = endpoint; this.stage = stage;
+        this.code = code > 0 && code <= 9999 ? code : 0;
+    }
 }
 
 enum StickerError { AUTH, ACCESS, NETWORK, RATE_LIMITED, UNAVAILABLE, INVALID, UNCONFIRMED, METHOD_UNAVAILABLE }

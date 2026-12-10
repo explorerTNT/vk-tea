@@ -341,6 +341,27 @@ public class ChatMessagesAdapterTest {
         assertInsideRow(holder, 280);
     }
 
+    @Test public void musicIsDisplayedAsPlayableTrackInsteadOfFile() {
+        ChatAttachment music = new ChatAttachment("audio", "Synthetic song", "Synthetic artist · 2:05", "",
+                "https://audio.invalid/track", 0, 0, 125, 22, -9, "synthetic_key");
+        ChatAttachment unavailable = new ChatAttachment("audio", "Unavailable", "", "",
+                "", 0, 0, 0, 0, 0, "");
+        for (boolean outgoing : new boolean[]{false, true}) {
+            adapter.replaceAll(Collections.singletonList(message(outgoing, 1, "", music, unavailable)));
+            ChatMessagesAdapter.Holder holder = bind(0, 280, 1.5f);
+            View row = holder.attachments.getChildAt(0);
+            assertNotNull(row.findViewById(R.id.chat_audio_play_icon));
+            assertEquals("Synthetic song", ((TextView) row.findViewById(R.id.chat_attachment_title)).getText().toString());
+            assertEquals("Synthetic artist · 2:05", ((TextView) row.findViewById(R.id.chat_attachment_subtitle)).getText().toString());
+            assertTrue(row.getContentDescription().toString().contains("Воспроизвести"));
+            assertTrue(row.performClick());
+            assertFalse(row.performLongClick());
+            assertEquals(music, clicked.get(clicked.size() - 1));
+            assertFalse(holder.attachments.getChildAt(1).performClick());
+            assertInsideRow(holder, 280);
+        }
+    }
+
     @Test public void voiceIsDisplayedAsPlayableAudioAndRecyclingRestoresDocumentAppearance() {
         ChatAttachment voice = new ChatAttachment("audio_message", "Голосовое сообщение", "0:17", "",
                 "https://example.invalid/voice.ogg", 0, 0, 17, 1, 42, "");

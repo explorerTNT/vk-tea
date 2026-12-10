@@ -35,11 +35,23 @@ public class NotificationTargetTest {
         assertEquals(NotificationTarget.Kind.WEB, NotificationTarget.parse("https://vk.com/page?text=wall1_2").kind);
     }
 
+    @Test public void wallReplyRetainsItsCommentAcrossSupportedUrlForms() {
+        for (String value : new String[]{"https://vk.com/wall-7_42?reply=13",
+                "https://vk.com/feed?w=wall-7_42%3Freply%3D13",
+                "https://vk.com/feed?w=wall-7_42%2Fall%3Freply%3D13"}) {
+            NotificationTarget target = NotificationTarget.parse(value);
+            assertEquals(NotificationTarget.Kind.POST, target.kind);
+            assertEquals(-7, target.ownerId); assertEquals(42, target.itemId); assertEquals(13, target.commentId);
+        }
+        assertEquals(NotificationTarget.Kind.WEB, NotificationTarget.parse("https://vk.com/wall-7_42?reply=0").kind);
+    }
+
     @Test public void linksWithKeysOrSpecificRepliesKeepTheirFullWebContext() {
         for (String value : new String[]{"https://vk.com/wall-7_42_key",
-                "https://vk.com/wall-7_42?access_key=secret", "https://vk.com/wall-7_42?reply=13",
-                "https://vk.com/feed?w=wall-7_42%3Freply%3D13",
-                "https://vk.com/feed?w=wall-7_42%2Fall%3Freply%3D13",
+                "https://vk.com/wall-7_42?access_key=secret",
+                "https://vk.com/wall-7_42?reply=13&hash=secret",
+                "https://vk.com/wall-7_42?reply=13&reply=14",
+                "https://vk.com/feed?w=wall-7_42%3Freply%3D13%26hash%3Dsecret",
                 "https://vk.com/photo-7_42#comment13"}) {
             NotificationTarget target = NotificationTarget.parse(value);
             assertNotNull(target); assertEquals(value, NotificationTarget.Kind.WEB, target.kind);

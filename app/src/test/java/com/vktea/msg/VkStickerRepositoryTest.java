@@ -254,6 +254,55 @@ public class VkStickerRepositoryTest {
         Result<Long> send = new Result<>(); repository.send(7, 42, 5, send); await(send); assertEquals(StickerError.ACCESS, send.error);
     }
 
+    @Test public void diagnosticsExposeOnlyFixedStageAndNumericCodeWithoutExtraRequests() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        AtomicReference<String> body = new AtomicReference<>("{\"error\":{\"error_code\":42,\"error_msg\":\"synthetic-private-text\"}}");
+        AtomicInteger httpCode = new AtomicInteger(200);
+        OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {
+            calls.incrementAndGet();
+            if (httpCode.get() == 0) throw new IOException("synthetic-private-text");
+            return new Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                    .code(httpCode.get()).message("Synthetic").body(ResponseBody.create(MediaType.get("application/json"), body.get())).build();
+        }).build();
+        repository = new VkStickerRepository(client, HttpUrl.get("https://synthetic.invalid/"), session::get);
+        Result<List<StickerPack>> api = new Result<>(); repository.load(api); await(api);
+        assertEquals(StickerError.UNAVAILABLE, api.error);
+        assertEquals(StickerDiagnostic.Endpoint.EXECUTE, api.diagnostic.endpoint);
+        assertEquals(StickerDiagnostic.Stage.API, api.diagnostic.stage); assertEquals(42, api.diagnostic.code);
+        assertEquals(1, calls.get());
+        body.set("{\"response\":false,\"execute_errors\":[{\"error_code\":6,\"error_msg\":\"synthetic-private-text\"}]}");
+        Result<List<StickerPack>> nested = new Result<>(); repository.load(nested); await(nested);
+        assertEquals(StickerDiagnostic.Stage.EXECUTE_API, nested.diagnostic.stage);
+        assertEquals(6, nested.diagnostic.code); assertEquals(2, calls.get());
+        httpCode.set(503);
+        Result<List<StickerPack>> http = new Result<>(); repository.load(http); await(http);
+        assertEquals(StickerDiagnostic.Stage.HTTP, http.diagnostic.stage); assertEquals(503, http.diagnostic.code);
+        assertEquals(3, calls.get());
+        httpCode.set(200); body.set("not-json synthetic-private-text");
+        Result<List<StickerPack>> format = new Result<>(); repository.load(format); await(format);
+        assertEquals(StickerDiagnostic.Stage.RESPONSE_FORMAT, format.diagnostic.stage); assertEquals(0, format.diagnostic.code);
+        assertEquals(4, calls.get());
+        httpCode.set(0);
+        Result<List<StickerPack>> network = new Result<>(); repository.load(network); await(network);
+        assertEquals(StickerError.NETWORK, network.error);
+        assertEquals(StickerDiagnostic.Stage.NETWORK, network.diagnostic.stage); assertEquals(0, network.diagnostic.code);
+        assertEquals(5, calls.get());
+    }
+
+    @Test public void diagnosticReportsFallbackEndpointAndBoundsCode() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {
+            calls.incrementAndGet();
+            return response(chain, chain.request().url().encodedPath().endsWith("execute.getStickerProducts")
+                    ? "{\"error\":{\"error_code\":3}}" : "{\"error\":{\"error_code\":987654}}" );
+        }).build();
+        repository = new VkStickerRepository(client, HttpUrl.get("https://synthetic.invalid/"), session::get);
+        Result<List<StickerPack>> result = new Result<>(); repository.load(result); await(result);
+        assertEquals(StickerDiagnostic.Endpoint.PRODUCTS, result.diagnostic.endpoint);
+        assertEquals(StickerDiagnostic.Stage.API, result.diagnostic.stage); assertEquals(0, result.diagnostic.code);
+        assertEquals(2, calls.get());
+    }
+
     private static Response response(okhttp3.Interceptor.Chain chain, String body) {
         return new Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("Synthetic")
                 .body(ResponseBody.create(MediaType.get("application/json"), body)).build();
@@ -266,8 +315,11 @@ public class VkStickerRepositoryTest {
         assertTrue("callback timed out", result.done);
     }
     private static final class Result<T> implements StickerRepository.Callback<T> {
-        boolean done; T value; StickerError error;
+        boolean done; T value; StickerError error; StickerDiagnostic diagnostic;
         @Override public void success(T value) { this.value = value; done = true; }
         @Override public void error(StickerError error) { this.error = error; done = true; }
+        @Override public void error(StickerError error, StickerDiagnostic diagnostic) {
+            this.diagnostic = diagnostic; error(error);
+        }
     }
 }

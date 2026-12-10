@@ -388,7 +388,7 @@ public class MainActivity extends com.vktea.ui.TeaActivity implements MenuEntry.
                         }
                         @Override public void renderFriends(List<com.vktea.friends.Friend> friends, boolean loading, boolean failed) {
                             if (isFinishing() || isDestroyed()) return;
-                            menuFriends = new ArrayList<>(friends.subList(0, Math.min(5, friends.size())));
+                            menuFriends = new ArrayList<>(friends);
                             menuFriendsLoading = loading;
                             menuFriendsFailed = failed;
                             renderMenuFriends();

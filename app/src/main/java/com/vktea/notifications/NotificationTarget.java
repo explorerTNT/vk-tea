@@ -14,12 +14,16 @@ final class NotificationTarget {
     private static final Pattern PROFILE = Pattern.compile("^(id|club|public|event)([0-9]+)$");
     private static final Pattern ACCESS_KEY = Pattern.compile("^[A-Za-z0-9_-]{1,256}$");
     final Kind kind;
-    final long ownerId, itemId;
+    final long ownerId, itemId, commentId;
     final String accessKey;
     final HttpUrl url;
 
     private NotificationTarget(Kind kind, long ownerId, long itemId, String accessKey, HttpUrl url) {
-        this.kind = kind; this.ownerId = ownerId; this.itemId = itemId;
+        this(kind, ownerId, itemId, accessKey, url, 0);
+    }
+
+    private NotificationTarget(Kind kind, long ownerId, long itemId, String accessKey, HttpUrl url, long commentId) {
+        this.kind = kind; this.ownerId = ownerId; this.itemId = itemId; this.commentId = commentId;
         this.accessKey = accessKey == null ? "" : accessKey; this.url = url;
     }
 
@@ -35,6 +39,10 @@ final class NotificationTarget {
     static NotificationTarget parse(String raw) {
         HttpUrl url = safeUrl(raw);
         if (url == null) return null;
+        // Only a single, numeric wall reply is understood natively. Preserve every other
+        // context in the web fallback instead of guessing its meaning.
+        NotificationTarget replyTarget = wallReply(url);
+        if (replyTarget != null) return replyTarget;
         // Native screens currently cannot preserve a target comment, fragment, or ambiguous
         // query key. Keep those links intact in the embedded WebView instead of dropping context.
         if (hasWebOnlyContext(url)) return web(url);
@@ -55,6 +63,25 @@ final class NotificationTarget {
             } catch (NumberFormatException ignored) { }
         }
         return web(url);
+    }
+
+    private static NotificationTarget wallReply(HttpUrl original) {
+        HttpUrl url = original;
+        if (url.queryParameterNames().size() == 1 && (url.queryParameter("w") != null || url.queryParameter("z") != null)) {
+            String nested = url.queryParameter("w") != null ? url.queryParameter("w") : url.queryParameter("z");
+            url = HttpUrl.parse("https://vk.com/" + (nested.startsWith("/") ? nested.substring(1) : nested));
+            if (url == null || !"vk.com".equals(url.host())) return null;
+        }
+        if (url.fragment() != null || (url.pathSize() != 1 && !(url.pathSize() == 2 && "all".equals(url.pathSegments().get(1)))) || url.queryParameterNames().size() != 1
+                || url.queryParameterValues("reply").size() != 1) return null;
+        String reply = url.queryParameter("reply");
+        if (reply == null || !reply.matches("[1-9][0-9]{0,18}")) return null;
+        NotificationTarget post = object(url.pathSegments().get(0), original);
+        if (post == null || post.kind != Kind.POST || !post.accessKey.isEmpty()) return null;
+        try {
+            long comment = Long.parseLong(reply);
+            return new NotificationTarget(Kind.POST, post.ownerId, post.itemId, "", original, comment);
+        } catch (NumberFormatException ignored) { return null; }
     }
 
     static String safeAccessKey(String value) {

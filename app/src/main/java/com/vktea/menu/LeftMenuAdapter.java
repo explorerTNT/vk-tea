@@ -76,7 +76,13 @@ public class LeftMenuAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
                                   List<com.vktea.friends.Friend> items, long sourceGeneration) {
         friendsGeneration = sourceGeneration; friendsEpoch++;
         friendsExpanded = expanded; friendsLoading = loading; friendsFailed = failed;
-        friends = items == null ? Collections.emptyList() : new ArrayList<>(items.subList(0, Math.min(5, items.size())));
+        friends = new ArrayList<>();
+        if (items != null) for (com.vktea.friends.Friend friend : items) {
+            if (friend != null && friend.online) {
+                friends.add(friend);
+                if (friends.size() == 5) break;
+            }
+        }
         notifySection(R.id.menu_friends);
     }
 

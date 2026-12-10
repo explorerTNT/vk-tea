@@ -1,0 +1,4 @@
+<resources>
+    <string name="chat_audio_play">Воспроизвести: %1$s</string>
+    <string name="chat_audio_unavailable">Аудиозапись недоступна: %1$s</string>
+</resources>

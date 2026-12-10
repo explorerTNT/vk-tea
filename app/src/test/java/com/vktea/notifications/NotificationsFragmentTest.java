@@ -178,7 +178,7 @@ public class NotificationsFragmentTest {
         adapter.submit(Collections.singletonList(empty)); adapter.onBindViewHolder(holder, 0);
         assertEquals("Второй", holder.text.getText().toString());
         assertEquals(View.GONE, holder.parent.getVisibility());
-        assertFalse(holder.itemView.performClick());
+        assertTrue(holder.itemView.performClick());
         fragment().openEvent(event("Внешняя ссылка", "", "https://vk.com.evil.invalid/path"));
         fragment().openEvent(event("Небезопасная ссылка", "", "http://vk.com/wall1_2"));
         assertNull(shadowOf(host.get()).getNextStartedActivity());
@@ -200,6 +200,7 @@ public class NotificationsFragmentTest {
         Intent discussion = shadowOf(host.get()).getNextStartedActivity();
         assertEquals(com.vktea.auth.AuthWebViewActivity.class.getName(), discussion.getComponent().getClassName());
         assertEquals("https://vk.com/video-7_42?reply=1", discussion.getDataString());
+        assertNotEquals(Intent.ACTION_VIEW, discussion.getAction());
 
         fragment().openEvent(event("Профиль", "", "https://vk.com/club19"));
         Intent profile = shadowOf(host.get()).getNextStartedActivity();
@@ -209,6 +210,7 @@ public class NotificationsFragmentTest {
         fragment().openEvent(event("Обсуждение", "", "https://vk.com/topic-7_9"));
         Intent web = shadowOf(host.get()).getNextStartedActivity();
         assertEquals(com.vktea.auth.AuthWebViewActivity.class.getName(), web.getComponent().getClassName());
+        assertEquals("https://vk.com/topic-7_9", web.getDataString());
         assertNotEquals(Intent.ACTION_VIEW, web.getAction());
     }
 
@@ -220,13 +222,25 @@ public class NotificationsFragmentTest {
         assertEquals(42, post.getLongExtra("post_id", 0));
     }
 
-    @Test public void targetedReplyAndPrivateWallKeepUrlInEmbeddedWebView() {
-        for (String url : new String[]{"https://vk.com/wall-7_42?reply=99", "https://vk.com/wall-7_42_private"}) {
-            fragment().openEvent(event("Ответ", "", url));
-            Intent web = shadowOf(host.get()).getNextStartedActivity();
-            assertEquals(com.vktea.auth.AuthWebViewActivity.class.getName(), web.getComponent().getClassName());
-            assertEquals(url, web.getDataString());
-        }
+    @Test public void targetedReplyOpensPostWithCommentAndPrivateKeyKeepsWebFallback() {
+        fragment().openEvent(event("Ответ", "", "https://vk.com/wall-7_42?reply=99"));
+        Intent post = shadowOf(host.get()).getNextStartedActivity();
+        assertEquals(com.vktea.feed.PostActivity.class.getName(), post.getComponent().getClassName());
+        assertEquals(-7, post.getLongExtra("owner_id", 0));
+        assertEquals(42, post.getLongExtra("post_id", 0));
+        assertEquals(99, post.getLongExtra("target_comment_id", 0));
+        fragment().openEvent(event("Ответ", "", "https://vk.com/wall-7_42_private"));
+        Intent web = shadowOf(host.get()).getNextStartedActivity();
+        assertEquals(com.vktea.auth.AuthWebViewActivity.class.getName(), web.getComponent().getClassName());
+        assertEquals("https://vk.com/wall-7_42_private", web.getDataString());
+        assertNotEquals(Intent.ACTION_VIEW, web.getAction());
+    }
+
+    @Test public void legacyReplyCommentIdIsPassedToPost() {
+        fragment().openEvent(new NotificationEvent("reply_comment", 1, "", "", "", "",
+                "https://vk.com/wall-7_42", "", 13));
+        Intent post = shadowOf(host.get()).getNextStartedActivity();
+        assertEquals(13, post.getLongExtra("target_comment_id", 0));
     }
 
     @Test public void legacyMediaKeyIsForwardedAndNeverBecomesAnUntrustedUrl() {

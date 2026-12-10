@@ -193,12 +193,16 @@ public class NotificationsFragment extends Fragment {
     protected void openEvent(NotificationEvent event) {
         if (!isAdded() || event == null) return;
         NotificationTarget target = NotificationTarget.parse(event.url);
-        if (target == null) return;
+        if (target == null) {
+            android.widget.Toast.makeText(requireContext(), R.string.notifications_target_unavailable, android.widget.Toast.LENGTH_SHORT).show();
+            return;
+        }
         String accessKey = target.accessKey.isEmpty()
                 ? NotificationTarget.safeAccessKey(event.accessKey) : target.accessKey;
         switch (target.kind) {
             case POST:
-                com.vktea.feed.PostActivity.startById(requireContext(), target.ownerId, target.itemId);
+                com.vktea.feed.PostActivity.startById(requireContext(), target.ownerId, target.itemId,
+                        target.commentId > 0 ? target.commentId : event.commentId);
                 return;
             case PHOTO:
                 com.vktea.feed.PhotoDiscussionActivity.start(requireContext(),

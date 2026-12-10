@@ -119,12 +119,14 @@ public final class ChatHistoryParser {
         JSONObject value = row.optJSONObject(type);
         if (value == null) return unavailable(type);
         long id = value.optLong("id", value.optLong("video_id", value.optLong("sticker_id", value.optLong("pid", 0))));
+        if ("audio".equals(type) && id <= 0) id = value.optLong("aid", 0);
         long owner = value.optLong("owner_id", value.optLong("from_id", value.optLong("to_id", 0)));
         String key = string(value, "access_key", "");
         int duration = positiveInt(value, "duration");
         Image image = null;
         String title = string(value, "title", "");
         String subtitle = "";
+        String audioArtist = "";
         String url = string(value, "url", "");
         int[] waveform = null;
         boolean nestedVoiceRestricted = false;
@@ -182,7 +184,8 @@ public final class ChatHistoryParser {
                 break;
             case "audio":
                 title = nonempty(title, "Аудиозапись");
-                subtitle = join(string(value, "artist", ""), duration > 0 ? time(duration) : "");
+                audioArtist = string(value, "artist", "");
+                subtitle = join(audioArtist, duration > 0 ? time(duration) : "");
                 break;
             case "audio_message":
                 title = "Голосовое сообщение";
@@ -238,7 +241,9 @@ public final class ChatHistoryParser {
         }
         boolean restricted = flag(value, "is_deleted", false) || flag(value, "deleted", false)
                 || value.optInt("content_restricted", 0) != 0
-                || flag(value, "content_restricted", false) || nestedVoiceRestricted;
+                || flag(value, "content_restricted", false) || nestedVoiceRestricted
+                || "audio".equals(type) && (flag(value, "is_restricted", false)
+                || !flag(value, "is_available", true));
         if (restricted) {
             title = nonempty(title, label(type)) + " · недоступно";
             url = "";
@@ -252,7 +257,7 @@ public final class ChatHistoryParser {
         int height = image != null && image.width > 0 && image.height > 0 ? image.height : positiveInt(value, "height");
         if (width == 0 || height == 0) { width = 0; height = 0; }
         return new ChatAttachment(type, title, subtitle, image == null ? "" : image.url,
-                url, width, height, duration, id, owner, key, restricted ? null : viewerPhoto(type, value), waveform);
+                url, width, height, duration, id, owner, key, restricted ? null : viewerPhoto(type, value), waveform, audioArtist);
     }
 
     /** VK supplies per-sample heights from 0 to 31. Preserve the recording's full time span. */

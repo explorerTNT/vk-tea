@@ -69,18 +69,42 @@ public class LeftMenuExpandedSectionsTest {
         final long[] opened = {0};
         LeftMenuAdapter adapter = new LeftMenuAdapter(entries, ignored -> {}, R.id.menu_friends);
         adapter.setExpandableActions(() -> toggled[0]++, () -> {}, () -> refreshed[0]++, () -> {}, id -> opened[0] = id, id -> {});
-        adapter.setFriendsSection(true, false, false, Arrays.asList(friend(1, true), friend(2, false), friend(3, false), friend(4, false), friend(5, false), friend(6, false)));
+        adapter.setFriendsSection(true, false, false, Arrays.asList(friend(1, true), friend(2, false),
+                friend(3, false), friend(4, false), friend(5, false), friend(6, true), friend(7, true),
+                friend(8, true), friend(9, true), friend(10, true)));
         RecyclerView.ViewHolder holder = bind(adapter, 2);
         LinearLayout rows = holder.itemView.findViewById(R.id.menu_expanded_rows);
         assertEquals(5, rows.getChildCount());
         assertTrue(rows.getChildAt(0).getContentDescription().toString().contains("онлайн"));
-        assertFalse(rows.getChildAt(1).getContentDescription().toString().contains("онлайн"));
+        assertTrue(rows.getChildAt(1).getContentDescription().toString().contains("Друг6"));
+        assertTrue(rows.getChildAt(4).getContentDescription().toString().contains("Друг9"));
         holder.itemView.findViewById(R.id.menu_expand).performClick();
         holder.itemView.findViewById(R.id.menu_expanded_refresh).performClick();
         rows.getChildAt(0).performClick();
         assertEquals(1, toggled[0]); assertEquals(1, refreshed[0]); assertEquals(1, opened[0]);
         adapter.onViewRecycled(holder);
         assertEquals(0, rows.getChildCount());
+    }
+
+    @Test public void refreshReplacesOnlineSnapshotAndEmptyStateExcludesOfflineFriends() {
+        LeftMenuAdapter adapter = new LeftMenuAdapter(entries(), null, 0);
+        adapter.setExpandableActions(() -> {}, () -> {}, () -> {}, () -> {}, id -> {}, id -> {});
+        adapter.setFriendsSection(true, false, false, Arrays.asList(friend(1, true), friend(2, false)));
+        RecyclerView.ViewHolder holder = bind(adapter, 2);
+        LinearLayout rows = holder.itemView.findViewById(R.id.menu_expanded_rows);
+        assertEquals(1, rows.getChildCount());
+        assertTrue(rows.getChildAt(0).getContentDescription().toString().contains("Друг1"));
+
+        adapter.setFriendsSection(true, false, false, Arrays.asList(friend(1, false), friend(2, true)));
+        adapter.onBindViewHolder(holder, 2);
+        assertEquals(1, rows.getChildCount());
+        assertTrue(rows.getChildAt(0).getContentDescription().toString().contains("Друг2"));
+
+        adapter.setFriendsSection(true, false, false, Arrays.asList(friend(1, false), friend(2, false)));
+        adapter.onBindViewHolder(holder, 2);
+        assertEquals(0, rows.getChildCount());
+        assertEquals(RuntimeEnvironment.getApplication().getString(R.string.menu_section_empty_friends),
+                ((TextView) holder.itemView.findViewById(R.id.menu_expanded_status)).getText().toString());
     }
 
     @Test public void reorderingKeepsSectionIdentityAndCounterPosition() {

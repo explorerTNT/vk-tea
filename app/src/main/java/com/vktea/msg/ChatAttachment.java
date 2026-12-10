@@ -15,6 +15,7 @@ public final class ChatAttachment {
     public final long id;
     public final long ownerId;
     public final String accessKey;
+    public final String audioArtist;
     public final ViewerPhoto viewerPhoto;
     private final int[] waveform;
 
@@ -33,6 +34,13 @@ public final class ChatAttachment {
     public ChatAttachment(String type, String title, String subtitle, String previewUrl, String url,
                           int width, int height, int duration, long id, long ownerId, String accessKey,
                           ViewerPhoto viewerPhoto, int[] waveform) {
+        this(type, title, subtitle, previewUrl, url, width, height, duration, id, ownerId, accessKey,
+                viewerPhoto, waveform, "");
+    }
+
+    public ChatAttachment(String type, String title, String subtitle, String previewUrl, String url,
+                          int width, int height, int duration, long id, long ownerId, String accessKey,
+                          ViewerPhoto viewerPhoto, int[] waveform, String audioArtist) {
         this.type = type == null || type.isEmpty() ? "unknown" : type;
         this.title = title == null || title.trim().isEmpty() ? "Вложение" : title;
         this.subtitle = subtitle == null ? "" : subtitle;
@@ -44,6 +52,7 @@ public final class ChatAttachment {
         this.id = id;
         this.ownerId = ownerId;
         this.accessKey = accessKey == null ? "" : accessKey;
+        this.audioArtist = audioArtist == null ? "" : audioArtist;
         this.waveform = waveform == null ? new int[0] : waveform.clone();
         this.viewerPhoto = viewerPhoto != null ? viewerPhoto
                 : ("photo".equals(this.type) || "posted_photo".equals(this.type))

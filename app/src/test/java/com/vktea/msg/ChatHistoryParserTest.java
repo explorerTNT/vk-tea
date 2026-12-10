@@ -282,6 +282,40 @@ public class ChatHistoryParserTest {
         assertEquals(128, parts.get(2).height);
     }
 
+    @Test public void musicKeepsArtistIdentityAndRestrictionsSeparateFromDocuments() throws Exception {
+        JSONObject music = object("id", 32, "owner_id", -91, "title", "Synthetic song",
+                "artist", "Synthetic artist", "duration", 125, "access_key", "synthetic_key");
+        JSONObject restricted = object("id", 33, "owner_id", -91, "title", "Unavailable song",
+                "artist", "Synthetic artist", "content_restricted", 1,
+                "url", "https://audio.invalid/restricted");
+        JSONObject document = object("title", "ordinary.ogg", "ext", "ogg", "url", "https://audio.invalid/file.ogg");
+        JSONObject legacy = object("aid", 34, "owner_id", 91, "title", "Legacy song");
+        JSONObject markedRestricted = object("id", 35, "owner_id", 91, "is_restricted", true);
+        JSONObject markedUnavailable = object("id", 36, "owner_id", 91, "is_available", false);
+        JSONObject numericUnavailable = object("id", 37, "owner_id", 91, "is_available", 0);
+        List<ChatAttachment> parts = only(message(1, 100, 91).put("attachments", array(
+                attachment("audio", music), attachment("audio", restricted), attachment("doc", document),
+                attachment("audio", legacy), attachment("audio", markedRestricted),
+                attachment("audio", markedUnavailable), attachment("audio", numericUnavailable)))).attachments;
+        assertEquals("audio", parts.get(0).type);
+        assertEquals("Synthetic song", parts.get(0).title);
+        assertEquals("Synthetic artist", parts.get(0).audioArtist);
+        assertEquals("Synthetic artist · 2:05", parts.get(0).subtitle);
+        assertEquals(-91, parts.get(0).ownerId);
+        assertEquals(32, parts.get(0).id);
+        assertEquals("synthetic_key", parts.get(0).accessKey);
+        assertTrue(ChatAudioPlayer.canPlay(parts.get(0)));
+        assertFalse(ChatAudioPlayer.canPlay(parts.get(1)));
+        assertEquals("", parts.get(1).url);
+        assertEquals("doc", parts.get(2).type);
+        assertFalse(ChatAudioPlayer.canPlay(parts.get(2)));
+        assertEquals(34, parts.get(3).id);
+        assertTrue(ChatAudioPlayer.canPlay(parts.get(3)));
+        assertFalse(ChatAudioPlayer.canPlay(parts.get(4)));
+        assertFalse(ChatAudioPlayer.canPlay(parts.get(5)));
+        assertFalse(ChatAudioPlayer.canPlay(parts.get(6)));
+    }
+
     @Test
     public void documentLinkAndVoiceKeepUsefulMetadataAndProperPreviewDimensions() throws Exception {
         JSONObject document = object("id", 21, "owner_id", 91, "title", "Synthetic.pdf", "ext", "pdf", "size", 2048,

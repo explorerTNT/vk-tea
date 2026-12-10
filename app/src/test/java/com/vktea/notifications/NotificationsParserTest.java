@@ -64,4 +64,24 @@ public class NotificationsParserTest {
         assertEquals("video_key", page.items.get(1).accessKey);
         assertEquals("", page.items.get(2).accessKey);
     }
+    @Test public void legacyRepliesUseNestedPostAndFeedbackCommentId() throws Exception {
+        EventPage page = NotificationsParser.parse(new JSONObject("{\"response\":{\"items\":["
+                + "{\"type\":\"reply_comment\",\"feedback\":{\"cid\":13},"
+                + "\"parent\":{\"id\":9,\"post\":{\"owner_id\":-7,\"id\":42}}},"
+                + "{\"type\":\"like_comment\",\"parent\":{\"id\":9,\"post\":{\"owner_id\":-7,\"id\":42}}},"
+                + "{\"type\":\"reply_comment\",\"feedback\":{\"id\":13},\"parent\":{\"owner_id\":-7,\"id\":9}}]}}"));
+        assertEquals("https://vk.com/wall-7_42", page.items.get(0).url);
+        assertEquals(13, page.items.get(0).commentId);
+        assertEquals("https://vk.com/wall-7_42", page.items.get(1).url);
+        assertEquals(9, page.items.get(1).commentId);
+        assertEquals("", page.items.get(2).url);
+    }
+
+    @Test public void photoParentIsNotReplacedByEmbeddedWallPost() throws Exception {
+        EventPage page = NotificationsParser.parse(new JSONObject("{\"response\":{\"items\":["
+                + "{\"type\":\"comment_photo\",\"parent\":{\"owner_id\":-7,\"id\":8,"
+                + "\"post\":{\"owner_id\":-9,\"id\":42}}}]}}"));
+        assertEquals("https://vk.com/photo-7_8", page.items.get(0).url);
+    }
+
 }

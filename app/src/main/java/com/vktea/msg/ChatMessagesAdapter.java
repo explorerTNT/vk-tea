@@ -487,11 +487,12 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
     private void addAttachment(LinearLayout container, TextView textRef, ChatAttachment attachment) {
         boolean hasPreview = !attachment.previewUrl.isEmpty();
         boolean voice = "audio_message".equals(attachment.type);
-        int layout = voice ? R.layout.item_msg_attachment_voice : hasPreview
+        boolean audio = "audio".equals(attachment.type);
+        int layout = voice ? R.layout.item_msg_attachment_voice : audio ? R.layout.item_msg_attachment_audio : hasPreview
                 ? R.layout.item_msg_attachment_media : R.layout.item_msg_attachment_label;
         View child = LayoutInflater.from(container.getContext()).inflate(layout, container, false);
         child.setTag(attachment);
-        if (hasPreview && !voice) {
+        if (hasPreview && !voice && !audio) {
             ChatMediaPreview preview = child.findViewById(R.id.chat_attachment_media);
             preview.setSourceDimensions(attachment.width, attachment.height);
             ImageView image = child.findViewById(R.id.chat_attachment_image);
@@ -510,14 +511,14 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
                         if (child.getTag() == attachment) preview.setSourceDimensions(width, height);
                     });
         } else {
-            ((TextView) child.findViewById(R.id.chat_attachment_title)).setText(attachmentTitle(child, attachment));
+            ((TextView) child.findViewById(R.id.chat_attachment_title)).setText(audio ? attachment.title : attachmentTitle(child, attachment));
             TextView subtitle = child.findViewById(R.id.chat_attachment_subtitle);
             String detail = attachment.subtitle;
             if (detail.isEmpty() && attachment.duration > 0) detail = formatDuration(attachment.duration);
             subtitle.setText(detail);
             subtitle.setVisibility(detail.isEmpty() ? View.GONE : View.VISIBLE);
         }
-        boolean canOpen = voice ? voiceCanOpen(attachment) : ChatAttachmentActions.canOpen(attachment)
+        boolean canOpen = voice ? voiceCanOpen(attachment) : audio ? ChatAudioPlayer.canPlay(attachment) : ChatAttachmentActions.canOpen(attachment)
                 || hasPreview || (attachment.id != 0
                 && (attachment.type.equals("video") || attachment.type.equals("clip")
                 || ((attachment.type.equals("wall") || attachment.type.equals("wall_reply"))
@@ -526,11 +527,17 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
         if (callback != null && canOpen) {
             child.setOnClickListener(v -> callback.onAttachmentClicked(attachment));
         }
+        if (audio) {
+            child.findViewById(R.id.chat_audio_play_icon).setAlpha(canOpen ? 1f : .5f);
+            String description = attachment.title + (attachment.subtitle.isEmpty() ? "" : ", " + attachment.subtitle);
+            child.setContentDescription(child.getContext().getString(canOpen
+                    ? R.string.chat_audio_play : R.string.chat_audio_unavailable, description));
+        }
         if (callback != null && ("doc".equals(attachment.type) || "link".equals(attachment.type)
                 || "article".equals(attachment.type)
                 || ((attachment.type.equals("wall") || attachment.type.equals("wall_reply"))
                 && attachment.ownerId != 0 && attachment.id != 0)
-                || !attachment.url.isEmpty())) {
+                || (!audio && !attachment.url.isEmpty()))) {
             child.setOnLongClickListener(v -> {
                 callback.onAttachmentLongClicked(attachment);
                 return true;

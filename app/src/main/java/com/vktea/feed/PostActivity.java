@@ -46,10 +46,15 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
     }
 
     public static void startById(android.content.Context ctx, long ownerId, long postId) {
+        startById(ctx, ownerId, postId, 0);
+    }
+
+    public static void startById(android.content.Context ctx, long ownerId, long postId, long commentId) {
         currentPost = null;
         Intent intent = new Intent(ctx, PostActivity.class);
         intent.putExtra("owner_id", ownerId);
         intent.putExtra("post_id", postId);
+        if (commentId > 0) intent.putExtra("target_comment_id", commentId);
         ctx.startActivity(intent);
     }
 
@@ -260,14 +265,20 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
 
             @Override
             public void error(Exception e) {
+                if (getIntent().getLongExtra("target_comment_id", 0) > 0) {
+                    runOnUiThread(() -> android.widget.Toast.makeText(PostActivity.this,
+                            R.string.post_target_comment_unavailable, android.widget.Toast.LENGTH_LONG).show());
+                }
             }
         });
     }
 
     protected void requestComments(VKApi.Callback callback) {
+        long target = getIntent().getLongExtra("target_comment_id", 0);
         VKApi.get(this, listMethod(),
                 "owner_id=" + post.likeOwnerId + "&" + idParam() + "=" + post.likeItemId
-                        + "&need_likes=1&count=50&extended=1&sort=asc",
+                        + "&need_likes=1&count=50&extended=1&sort=asc"
+                        + (target > 0 && post.likeType != Post.TYPE_PHOTO ? "&start_comment_id=" + target : ""),
                 callback);
     }
 
@@ -309,11 +320,25 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
             }
             runOnUiThread(() -> {
                 adapter.setComments(comments);
-                if (!comments.isEmpty()) {
-                    list.scrollToPosition(comments.size());
+                long target = getIntent().getLongExtra("target_comment_id", 0);
+                int position = -1;
+                if (target > 0) {
+                    for (int i = 0; i < comments.size(); i++) {
+                        if (comments.get(i).id == target) { position = i + 1; break; }
+                    }
+                }
+                if (position >= 0) list.scrollToPosition(position);
+                else {
+                    if (target > 0) android.widget.Toast.makeText(this, R.string.post_target_comment_unavailable,
+                            android.widget.Toast.LENGTH_LONG).show();
+                    if (!comments.isEmpty()) list.scrollToPosition(comments.size());
                 }
             });
         } catch (Exception ignored) {
+            if (getIntent().getLongExtra("target_comment_id", 0) > 0) {
+                runOnUiThread(() -> android.widget.Toast.makeText(PostActivity.this,
+                        R.string.post_target_comment_unavailable, android.widget.Toast.LENGTH_LONG).show());
+            }
         }
     }
 

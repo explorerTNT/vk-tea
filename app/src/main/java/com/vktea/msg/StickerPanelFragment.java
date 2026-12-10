@@ -101,7 +101,15 @@ public class StickerPanelFragment extends DialogFragment {
         if (state.loading) status.setText(R.string.stickers_loading);
         else if (state.sending) status.setText(R.string.stickers_sending);
         else if (state.error == StickerError.AUTH && state.sessionUncertain) status.setText(R.string.stickers_error_auth_uncertain);
-        else if (state.error != null) status.setText(errorText(state.error));
+        else if (state.error != null) {
+            String message = getString(errorText(state.error));
+            StickerDiagnostic details = state.diagnostic;
+            if (details != null) {
+                String code = details.code == 0 ? "" : " " + details.code;
+                message += "\n" + getString(R.string.stickers_diagnostic, details.endpoint.name(), details.stage.name(), code);
+            }
+            status.setText(message);
+        }
         else if (state.sent) status.setText(R.string.stickers_sent);
         else if (state.packs.isEmpty()) status.setText(R.string.stickers_empty);
         else status.setText(R.string.stickers_choose);

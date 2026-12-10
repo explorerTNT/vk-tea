@@ -89,10 +89,11 @@ final class VkStickerRepository implements StickerRepository {
             if (!fallbackUsed && value != null && value.isEmpty()) { fallback(); return; }
             callback.success(value);
         }
-        @Override public void error(StickerError error) {
+        @Override public void error(StickerError error) { error(error, null); }
+        @Override public void error(StickerError error, StickerDiagnostic diagnostic) {
             if (canceled || closed) return;
             if (error != StickerError.METHOD_UNAVAILABLE || fallbackUsed) {
-                callback.error(error == StickerError.METHOD_UNAVAILABLE ? StickerError.UNAVAILABLE : error); return;
+                callback.error(error == StickerError.METHOD_UNAVAILABLE ? StickerError.UNAVAILABLE : error, diagnostic); return;
             }
             fallback();
         }
@@ -144,6 +145,8 @@ final class VkStickerRepository implements StickerRepository {
         for (Map.Entry<String, String> entry : fields.entrySet()) {
             if (post) form.add(entry.getKey(), entry.getValue()); else url.addQueryParameter(entry.getKey(), entry.getValue());
         }
+        final StickerDiagnostic.Endpoint diagnosticEndpoint = !installing ? null
+                : method.equals("execute.getStickerProducts") ? StickerDiagnostic.Endpoint.EXECUTE : StickerDiagnostic.Endpoint.PRODUCTS;
         okhttp3.Request.Builder request = new okhttp3.Request.Builder().url(url.build()).header("User-Agent", VKApi.userAgent());
         if (post) request.post(form.build());
         operation.call = client.newCall(request.build());
@@ -152,23 +155,31 @@ final class VkStickerRepository implements StickerRepository {
             if (!snapshot.matches(sessions.get())) { operation.deliver(null, StickerError.AUTH); return operation; }
             operation.call.enqueue(new okhttp3.Callback() {
             @Override public void onFailure(Call call, java.io.IOException ignored) {
-                operation.deliver(null, post ? StickerError.UNCONFIRMED : StickerError.NETWORK);
+                operation.deliver(null, post ? StickerError.UNCONFIRMED : StickerError.NETWORK,
+                        diagnostic(diagnosticEndpoint, StickerDiagnostic.Stage.NETWORK, 0));
             }
             @Override public void onResponse(Call call, Response response) {
                 try (Response received = response) {
                     if (!received.isSuccessful()) {
                         operation.deliver(null, received.code() == 429 ? StickerError.RATE_LIMITED
-                                : post ? StickerError.UNCONFIRMED : StickerError.UNAVAILABLE);
-                    } else if (received.body() == null || received.body().source().request(4 * 1024 * 1024 + 1L)
+                                : post ? StickerError.UNCONFIRMED : StickerError.UNAVAILABLE,
+                                diagnostic(diagnosticEndpoint, StickerDiagnostic.Stage.HTTP, received.code()));
+                    } else if (received.body() == null) {
+                        operation.deliver(null, post ? StickerError.UNCONFIRMED : StickerError.UNAVAILABLE,
+                                diagnostic(diagnosticEndpoint, StickerDiagnostic.Stage.EMPTY_BODY, 0));
+                    } else if (received.body().source().request(4 * 1024 * 1024 + 1L)
                             && received.body().source().buffer().size() > 4 * 1024 * 1024) {
-                        operation.deliver(null, post ? StickerError.UNCONFIRMED : StickerError.UNAVAILABLE);
+                        operation.deliver(null, post ? StickerError.UNCONFIRMED : StickerError.UNAVAILABLE,
+                                diagnostic(diagnosticEndpoint, StickerDiagnostic.Stage.BODY_LIMIT, 0));
                     } else {
                         JSONObject root = new JSONObject(received.body().string());
                         JSONObject error = root.optJSONObject("error");
                         if (error == null) {
                             StickerError executeError = method.equals("execute.getStickerProducts")
                                     ? executeErrors(root.optJSONArray("execute_errors")) : null;
-                            if (executeError != null) operation.deliver(null, executeError);
+                            if (executeError != null) operation.deliver(null, executeError,
+                                    diagnostic(diagnosticEndpoint, StickerDiagnostic.Stage.EXECUTE_API,
+                                            executeErrorCode(root.optJSONArray("execute_errors"))));
                             else operation.deliver(parser.parse(root), null);
                         }
                         else {
@@ -176,12 +187,18 @@ final class VkStickerRepository implements StickerRepository {
                             operation.deliver(null, method.equals("execute.getStickerProducts") && canFallback(code) ? StickerError.METHOD_UNAVAILABLE
                                     : code == 5 || code == 17 || code == 25 ? StickerError.AUTH
                                     : code == 6 || code == 9 || code == 29 ? StickerError.RATE_LIMITED
-                                    : code == 7 || code == 15 || code == 901 || code == 902 ? StickerError.ACCESS : StickerError.UNAVAILABLE);
+                                    : code == 7 || code == 15 || code == 901 || code == 902 ? StickerError.ACCESS : StickerError.UNAVAILABLE,
+                                    diagnostic(diagnosticEndpoint, StickerDiagnostic.Stage.API, code));
                         }
                     }
                 } catch (UnsupportedExecuteCatalog ignored) {
-                    operation.deliver(null, StickerError.METHOD_UNAVAILABLE);
-                } catch (Exception ignored) { operation.deliver(null, post ? StickerError.UNCONFIRMED : StickerError.UNAVAILABLE); }
+                    operation.deliver(null, StickerError.METHOD_UNAVAILABLE,
+                            diagnostic(diagnosticEndpoint, StickerDiagnostic.Stage.RESPONSE_FORMAT, 0));
+                } catch (java.io.IOException ignored) {
+                    operation.deliver(null, post ? StickerError.UNCONFIRMED : StickerError.NETWORK,
+                            diagnostic(diagnosticEndpoint, StickerDiagnostic.Stage.NETWORK, 0));
+                } catch (Exception ignored) { operation.deliver(null, post ? StickerError.UNCONFIRMED : StickerError.UNAVAILABLE,
+                        diagnostic(diagnosticEndpoint, StickerDiagnostic.Stage.RESPONSE_FORMAT, 0)); }
             }
             });
         }
@@ -205,17 +222,31 @@ final class VkStickerRepository implements StickerRepository {
         }
         return eligible ? StickerError.METHOD_UNAVAILABLE : StickerError.UNAVAILABLE;
     }
+    private static StickerDiagnostic diagnostic(StickerDiagnostic.Endpoint endpoint, StickerDiagnostic.Stage stage, int code) {
+        return endpoint == null ? null : new StickerDiagnostic(endpoint, stage, code);
+    }
+    private static int executeErrorCode(JSONArray errors) {
+        int first = 0;
+        for (int i = 0; errors != null && i < errors.length(); i++) {
+            JSONObject item = errors.optJSONObject(i);
+            int code = item == null ? 0 : item.optInt("error_code", 0);
+            if (first == 0) first = code;
+            if (code == 5 || code == 17 || code == 25 || code == 6 || code == 9 || code == 29) return code;
+        }
+        return first;
+    }
     private final class Operation<T> implements Request {
         final Callback<T> callback; final Credentials snapshot; final boolean installing;
         volatile Call call; volatile boolean canceled;
         Operation(Callback<T> callback, Credentials snapshot, boolean installing) { this.callback = callback; this.snapshot = snapshot; this.installing = installing; }
         @Override public void cancel() { canceled = true; if (call != null) call.cancel(); operations.remove(this); }
-        void deliver(T value, StickerError error) {
+        void deliver(T value, StickerError error) { deliver(value, error, null); }
+        void deliver(T value, StickerError error, StickerDiagnostic diagnostic) {
             main.post(() -> {
                 operations.remove(this); if (closed || canceled) return;
                 synchronized (Session.class) {
                     if (snapshot == null || !snapshot.matches(sessions.get())) { callback.error(StickerError.AUTH); return; }
-                    if (error != null) { callback.error(error); return; }
+                    if (error != null) { callback.error(error, diagnostic); return; }
                     if (installing) {
                         @SuppressWarnings("unchecked") List<StickerPack> packs = (List<StickerPack>) value;
                         Set<Long> ids = new HashSet<>(); for (StickerPack pack : packs) for (StickerItem sticker : pack.stickers) ids.add(sticker.id);

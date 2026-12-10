@@ -58,10 +58,9 @@ final class NotificationsAdapter extends RecyclerView.Adapter<NotificationsAdapt
         holder.parent.setVisibility(event.parentText == null || event.parentText.isEmpty() ? View.GONE : View.VISIBLE);
         holder.date.setText(event.date > 0 ? RuDate.format(event.date) : "");
         MessageAvatars.bind(holder.avatar, event.actorPhoto, false);
-        boolean canOpen = event.url != null && !event.url.isEmpty();
-        holder.itemView.setClickable(canOpen);
-        holder.itemView.setFocusable(canOpen);
-        holder.itemView.setOnClickListener(canOpen ? v -> listener.open(event) : null);
+        holder.itemView.setClickable(true);
+        holder.itemView.setFocusable(true);
+        holder.itemView.setOnClickListener(v -> listener.open(event));
     }
     @Override public void onViewRecycled(@NonNull Holder holder) {
         MessageAvatars.clear(holder.avatar); holder.itemView.setOnClickListener(null); super.onViewRecycled(holder);

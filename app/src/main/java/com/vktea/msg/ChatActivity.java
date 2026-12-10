@@ -86,6 +86,7 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
     private final Set<Long> selectedIds = new HashSet<>();
     private androidx.appcompat.view.ActionMode selectionMode;
     private VoiceMessagePlayer voicePlayer;
+    private ChatAudioPlayer chatAudioPlayer;
     private VoiceMessageRecorder voiceRecorder;
     private ChatFileSender fileSender;
     private boolean loading;
@@ -732,6 +733,7 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
         unsubscribeLiveUpdates();
         clearTyping();
         if (voicePlayer != null) voicePlayer.close();
+        if (chatAudioPlayer != null) chatAudioPlayer.close();
         if (voiceRecorder != null) voiceRecorder.close();
         super.onStop();
     }
@@ -1155,6 +1157,11 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
         if (!synchronizeSession()) return;
         if ("audio_message".equals(attachment.type)) {
             voicePlayer.toggle(attachment);
+            return;
+        }
+        if ("audio".equals(attachment.type)) {
+            if (chatAudioPlayer == null) chatAudioPlayer = new ChatAudioPlayer(this);
+            chatAudioPlayer.play(attachment);
             return;
         }
         if (("video".equals(attachment.type) || "clip".equals(attachment.type)) && attachment.id != 0) {
