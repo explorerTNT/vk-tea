@@ -568,6 +568,7 @@ public class ChatActivityTest {
     }
 
     public static class OfflineChat extends ChatActivity {
+        @Override protected void prefetchStickers() { }
         int stickerPanelCalls;
         int stickerPackCalls;
         long openedStickerPackId, openedStickerId;

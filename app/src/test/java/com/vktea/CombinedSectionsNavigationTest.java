@@ -51,7 +51,7 @@ import org.robolectric.annotation.LooperMode;
 @LooperMode(LooperMode.Mode.PAUSED)
 public class CombinedSectionsNavigationTest {
     private ActivityController<MainActivity> host;
-    private ActivityController<ChatActivity> chat;
+    private ActivityController<OfflineChat> chat;
     private Context app;
 
     @Before public void setup() {
@@ -102,7 +102,7 @@ public class CombinedSectionsNavigationTest {
         assertEquals(ChatActivity.class.getName(), intent.getComponent().getClassName());
         assertEquals(42, intent.getLongExtra(ChatActivity.EXTRA_PEER_ID, 0));
 
-        chat = Robolectric.buildActivity(ChatActivity.class, intent).setup().visible();
+        chat = Robolectric.buildActivity(OfflineChat.class, intent).setup().visible();
         idle();
         RecyclerView messages = chat.get().findViewById(R.id.chat_list);
         RecyclerView.Adapter adapter = messages.getAdapter();
@@ -111,6 +111,10 @@ public class CombinedSectionsNavigationTest {
         adapter.onBindViewHolder(message, 0);
         assertNotNull(message.itemView.findViewById(R.id.chat_voice_play_icon));
         assertNotNull(message.itemView.findViewById(R.id.chat_voice_progress));
+    }
+
+    public static class OfflineChat extends ChatActivity {
+        @Override protected void prefetchStickers() { }
     }
 
     private void open(int id, int icon, int title) {

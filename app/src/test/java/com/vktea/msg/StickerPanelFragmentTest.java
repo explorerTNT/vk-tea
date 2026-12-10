@@ -10,6 +10,7 @@ import androidx.annotation.NonNull;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.lifecycle.ViewModel;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.recyclerview.widget.RecyclerView;
 
 import com.vktea.auth.Session;
 
@@ -26,6 +27,7 @@ import org.robolectric.annotation.LooperMode;
 import org.robolectric.util.ReflectionHelpers;
 
 import java.util.Arrays;
+import java.util.ArrayList;
 import java.util.List;
 
 @RunWith(RobolectricTestRunner.class)
@@ -96,6 +98,37 @@ public class StickerPanelFragmentTest {
         android.widget.TextView status = ReflectionHelpers.getField(panel, "status");
         assertEquals(activity.get().getString(com.vktea.R.string.stickers_pack_unavailable), status.getText().toString());
         assertEquals(0, repo.sends);
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    @Test public void largeCatalogueUsesRecycledPackStripAndRetainsTargetAndSendState() {
+        TestPanel panel = new TestPanel();
+        Bundle args = new Bundle(); args.putLong("peer", 42); args.putLong("target_pack", 500);
+        panel.setArguments(args); panel.showNow(activity.get().getSupportFragmentManager(), "large-panel");
+        List<StickerPack> catalogue = new ArrayList<>();
+        for (int i = 1; i <= 500; i++) catalogue.add(new StickerPack(i, "Pack " + i, Arrays.asList(ITEM)));
+        repo.loadCallback.success(catalogue);
+
+        RecyclerView strip = ReflectionHelpers.getField(panel, "packs");
+        RecyclerView.Adapter adapter = strip.getAdapter();
+        assertNotNull(adapter);
+        assertEquals(500, adapter.getItemCount());
+        assertEquals(499, (int) ReflectionHelpers.getField(panel, "selected"));
+        RecyclerView.ViewHolder holder = adapter.onCreateViewHolder(strip, 0);
+        adapter.onBindViewHolder(holder, 499);
+        android.widget.Button last = (android.widget.Button) holder.itemView;
+        assertEquals("Pack 500", last.getText().toString());
+        assertEquals(1f, last.getAlpha(), .001f);
+        assertTrue(last.isEnabled());
+        assertEquals(0, repo.sends);
+
+        StickerPanelViewModel model = new ViewModelProvider(panel, panel.stickerModelFactory()).get(StickerPanelViewModel.class);
+        model.send(ITEM);
+        assertEquals(1, repo.sends);
+        assertSame(adapter, strip.getAdapter());
+        adapter.onBindViewHolder(holder, 499);
+        assertFalse(last.isEnabled());
+        assertEquals(499, (int) ReflectionHelpers.getField(panel, "selected"));
     }
 
     public static class TestPanel extends StickerPanelFragment {

@@ -320,6 +320,7 @@ public class ChatPrivacyTest {
     }
 
     public static class FakeChat extends ChatActivity {
+        @Override protected void prefetchStickers() { }
         VKApi.Callback history;
         boolean focused = true;
         @Override public boolean hasWindowFocus() { return focused; }

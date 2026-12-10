@@ -501,6 +501,120 @@ public class VkStickerRepositoryTest {
         return StickerProductsReader.read(new java.io.ByteArrayInputStream(body.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
     }
 
+    @Test public void prefetchAndPanelShareOneRequestAndCanSendAfterIt() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {
+            calls.incrementAndGet();
+            if (chain.request().url().encodedPath().endsWith("messages.send")) return response(chain, "{\"response\":101}");
+            entered.countDown();
+            try { if (!release.await(5, TimeUnit.SECONDS)) throw new IOException(); }
+            catch (InterruptedException error) { throw new IOException(); }
+            return response(chain, CATALOG);
+        }).build();
+        VkStickerRepository.CatalogCache cache = new VkStickerRepository.CatalogCache();
+        VkStickerRepository.WarmupHub hub = new VkStickerRepository.WarmupHub();
+        HttpUrl endpoint = HttpUrl.get("https://synthetic.invalid/");
+        VkStickerRepository prefetch = new VkStickerRepository(client, endpoint, session::get, cache, () -> 100, hub);
+        repository = new VkStickerRepository(client, endpoint, session::get, cache, () -> 100, hub);
+        try {
+            assertTrue(hub.start(prefetch)); assertTrue(entered.await(5, TimeUnit.SECONDS));
+            // A delayed change notification for an earlier session must not cancel
+            // the already-started warm-up belonging to the current generation.
+            hub.resetIfDifferent(10);
+            Result<List<StickerPack>> result = new Result<>(); repository.load(result);
+            assertEquals(1, calls.get()); release.countDown(); await(result);
+            assertNull(result.error); assertEquals(42, result.value.get(0).stickers.get(0).id);
+            cache.clearIfDifferent(10);
+            assertNotNull(cache.get(session.get(), java.util.Locale.getDefault().getLanguage(), 100));
+            assertEquals(1, calls.get());
+            Result<Long> sent = new Result<>(); repository.send(7, 42, 777, sent); await(sent);
+            assertEquals(Long.valueOf(101), sent.value); assertEquals(2, calls.get());
+            VkStickerRepository next = new VkStickerRepository(client, endpoint, session::get, cache, () -> 100, hub);
+            try { assertFalse(hub.start(next)); } finally { next.close(); }
+        } finally { release.countDown(); hub.reset(); prefetch.close(); }
+    }
+
+    @Test public void prefetchFloodIsShownWithoutRetryUntilExplicitRequest() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {
+            int call = calls.incrementAndGet();
+            if (call == 1) {
+                entered.countDown();
+                try { if (!release.await(5, TimeUnit.SECONDS)) throw new IOException(); }
+                catch (InterruptedException error) { throw new IOException(); }
+                return response(chain, "{\"error\":{\"error_code\":6}}");
+            }
+            return response(chain, CATALOG);
+        }).build();
+        VkStickerRepository.CatalogCache cache = new VkStickerRepository.CatalogCache();
+        VkStickerRepository.WarmupHub hub = new VkStickerRepository.WarmupHub();
+        HttpUrl endpoint = HttpUrl.get("https://synthetic.invalid/");
+        VkStickerRepository prefetch = new VkStickerRepository(client, endpoint, session::get, cache, () -> 100, hub);
+        repository = new VkStickerRepository(client, endpoint, session::get, cache, () -> 100, hub);
+        try {
+            assertTrue(hub.start(prefetch)); assertTrue(entered.await(5, TimeUnit.SECONDS));
+            Result<List<StickerPack>> first = new Result<>(); repository.load(first);
+            release.countDown(); await(first); assertEquals(StickerError.RATE_LIMITED, first.error);
+            Result<List<StickerPack>> again = new Result<>(); repository.load(again); await(again);
+            assertEquals(StickerError.RATE_LIMITED, again.error); assertEquals(1, calls.get());
+            Result<List<StickerPack>> retry = new Result<>(); repository.retry(retry); await(retry);
+            assertNull(retry.error); assertEquals(2, calls.get());
+        } finally { release.countDown(); hub.reset(); prefetch.close(); }
+    }
+
+    @Test public void prefetchDoesNotDeliverOldSessionOrCancelledWaiter() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {
+            calls.incrementAndGet(); entered.countDown();
+            try { if (!release.await(5, TimeUnit.SECONDS)) throw new IOException(); }
+            catch (InterruptedException error) { throw new IOException(); }
+            return response(chain, CATALOG);
+        }).build();
+        VkStickerRepository.CatalogCache cache = new VkStickerRepository.CatalogCache();
+        VkStickerRepository.WarmupHub hub = new VkStickerRepository.WarmupHub();
+        HttpUrl endpoint = HttpUrl.get("https://synthetic.invalid/");
+        VkStickerRepository prefetch = new VkStickerRepository(client, endpoint, session::get, cache, () -> 100, hub);
+        repository = new VkStickerRepository(client, endpoint, session::get, cache, () -> 100, hub);
+        try {
+            assertTrue(hub.start(prefetch)); assertTrue(entered.await(5, TimeUnit.SECONDS));
+            Result<List<StickerPack>> canceled = new Result<>(); repository.load(canceled).cancel();
+            Result<List<StickerPack>> old = new Result<>(); repository.load(old);
+            session.set(new VkStickerRepository.Credentials("new-token", "new-secret", "2", 11));
+            release.countDown(); await(old); assertEquals(StickerError.AUTH, old.error);
+            shadowOf(Looper.getMainLooper()).idle(); assertFalse(canceled.done); assertEquals(1, calls.get());
+        } finally { release.countDown(); hub.reset(); prefetch.close(); }
+    }
+
+    @Test public void stalePanelSnapshotCannotCancelNewSessionPrefetch() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {
+            calls.incrementAndGet(); entered.countDown();
+            try { if (!release.await(5, TimeUnit.SECONDS)) throw new IOException(); }
+            catch (InterruptedException error) { throw new IOException(); }
+            return response(chain, CATALOG);
+        }).build();
+        VkStickerRepository.Credentials old = session.get();
+        session.set(new VkStickerRepository.Credentials("new-token", "new-secret", "2", 11));
+        VkStickerRepository.CatalogCache cache = new VkStickerRepository.CatalogCache();
+        VkStickerRepository.WarmupHub hub = new VkStickerRepository.WarmupHub();
+        HttpUrl endpoint = HttpUrl.get("https://synthetic.invalid/");
+        VkStickerRepository prefetch = new VkStickerRepository(client, endpoint, session::get, cache, () -> 100, hub);
+        repository = new VkStickerRepository(client, endpoint, session::get, cache, () -> 100, hub);
+        try {
+            assertTrue(hub.start(prefetch)); assertTrue(entered.await(5, TimeUnit.SECONDS));
+            Result<List<StickerPack>> stale = new Result<>();
+            assertNull(hub.join(repository, stale, old, java.util.Locale.getDefault().getLanguage(), false));
+            Result<List<StickerPack>> current = new Result<>(); repository.load(current);
+            release.countDown(); await(current);
+            assertNull(current.error); assertEquals(42, current.value.get(0).stickers.get(0).id);
+            assertFalse(stale.done); assertEquals(1, calls.get());
+        } finally { release.countDown(); hub.reset(); prefetch.close(); }
+    }
+
     private static Response streamedResponse(okhttp3.Interceptor.Chain chain, long padding) {
         byte[] prefix = "{\"response\":{\"ignored\":[".getBytes(java.nio.charset.StandardCharsets.UTF_8);
         byte[] suffix = "\"\"],\"items\":[{\"id\":7,\"stickers\":[{\"sticker_id\":42}]}]}}".getBytes(java.nio.charset.StandardCharsets.UTF_8);

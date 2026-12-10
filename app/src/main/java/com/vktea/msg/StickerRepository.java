@@ -14,6 +14,8 @@ interface StickerRepository extends AutoCloseable {
     }
     interface Request { void cancel(); }
     Request load(Callback<List<StickerPack>> callback);
+    /** A user explicitly requested another attempt after an earlier error. */
+    default Request retry(Callback<List<StickerPack>> callback) { return load(callback); }
     Request send(long peerId, long stickerId, int randomId, Callback<Long> callback);
     @Override void close();
     static StickerRepository create(Context context) { return new VkStickerRepository(context.getApplicationContext()); }

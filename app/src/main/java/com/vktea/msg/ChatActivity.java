@@ -431,6 +431,7 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
 
     // Factories let the isolated QA build use synthetic transports without altering user sessions.
     protected VoiceMessagePlayer createVoicePlayer() { return new VoiceMessagePlayer(this); }
+    protected void prefetchStickers() { VkStickerRepository.preload(getApplicationContext()); }
     protected void openStickerPanel() { StickerPanelFragment.show(getSupportFragmentManager(), peerId); }
     protected void openStickerPack(long packId, long stickerId) {
         StickerPanelFragment.show(getSupportFragmentManager(), peerId, packId, stickerId);
@@ -705,6 +706,7 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
         super.onStart();
         if (!synchronizeSession()) return;
         if (peerId != 0) {
+            prefetchStickers();
             liveStarted = true;
             subscribeLiveUpdates();
             if (startedOnce) liveUpdates.onMessagesChanged();

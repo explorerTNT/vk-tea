@@ -60,12 +60,13 @@ public final class StickerPanelViewModel extends AndroidViewModel {
         peerId = peer;
         session = Session.snapshot(getApplication());
         if (peer == 0 || !valid(session)) { invalidate(); return; }
-        load();
+        load(false);
     }
-    void load() {
+    void load() { load(true); }
+    private void load(boolean retry) {
         if (!checkSession() || loading || sending) return;
         loading = true; error = null; diagnostic = null; sent = false; publish();
-        loadRequest = repository.load(new StickerRepository.Callback<List<StickerPack>>() {
+        StickerRepository.Callback<List<StickerPack>> callback = new StickerRepository.Callback<List<StickerPack>>() {
             @Override public void success(List<StickerPack> value) {
                 if (!checkSession()) return;
                 loading = false; packs.clear();
@@ -77,7 +78,8 @@ public final class StickerPanelViewModel extends AndroidViewModel {
                 if (!checkSession()) return;
                 loading = false; error = failure; diagnostic = details; publish();
             }
-        });
+        };
+        loadRequest = retry ? repository.retry(callback) : repository.load(callback);
     }
     void send(StickerItem sticker) {
         if (!checkSession() || loading || sending || sticker == null || !contains(sticker.id)) return;

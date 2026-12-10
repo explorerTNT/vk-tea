@@ -56,9 +56,104 @@ final class VkStickerRepository implements StickerRepository {
         }
 
         synchronized void clear() { packs = null; user = ""; language = ""; generation = 0; loadedAt = 0; }
+        synchronized void clearIfDifferent(long currentGeneration) {
+            if (packs != null && generation != currentGeneration) clear();
+        }
     }
     private static final CatalogCache SHARED_CATALOG = new CatalogCache();
-    static { Session.addChangeListener(SHARED_CATALOG::clear); }
+    private static final WarmupHub SHARED_WARMUP = new WarmupHub();
+    static { Session.addChangeListener(() -> {
+        synchronized (Session.class) {
+            long current = Session.generation();
+            SHARED_CATALOG.clearIfDifferent(current);
+            SHARED_WARMUP.resetIfDifferent(current);
+        }
+    }); }
+
+    /** Start at most one read-only warm-up for this session; no Activity is retained. */
+    static void preload(Context context) {
+        VkStickerRepository repository = new VkStickerRepository(context.getApplicationContext());
+        if (!SHARED_WARMUP.start(repository)) repository.close();
+    }
+
+    /** Shares one warm-up with any panel opened before it finishes. */
+    static final class WarmupHub {
+        private long generation = Long.MIN_VALUE;
+        private String user = "", language = "";
+        private boolean attempted, active;
+        private StickerError failure;
+        private StickerDiagnostic diagnostic;
+        private VkStickerRepository owner;
+        private Request request;
+        private final List<Operation<List<StickerPack>>> waiters = new ArrayList<>();
+
+        boolean start(VkStickerRepository repository) {
+            synchronized (Session.class) {
+                Credentials current = repository.sessions.get();
+                if (repository.closed || current == null || current.token.isEmpty() || current.user.isEmpty()) return false;
+                if (attempted && generation == current.generation && user.equals(current.user)) return false;
+                resetLocked();
+                String locale = Locale.getDefault().getLanguage();
+                if (repository.cache != null && repository.cache.get(current, locale, repository.clock.now()) != null) return false;
+                generation = current.generation; user = current.user; language = locale;
+                attempted = true; active = true; owner = repository;
+                request = repository.loadNetwork(new Callback<List<StickerPack>>() {
+                    @Override public void success(List<StickerPack> packs) { finish(repository, packs, null, null); }
+                    @Override public void error(StickerError error) { error(error, null); }
+                    @Override public void error(StickerError error, StickerDiagnostic details) { finish(repository, null, error, details); }
+                }, current, locale);
+                return true;
+            }
+        }
+
+        Request join(VkStickerRepository repository, Callback<List<StickerPack>> callback,
+                     Credentials current, String locale, boolean retry) {
+            synchronized (Session.class) {
+                // A caller can have captured credentials before a concurrent account change.
+                // Such a caller must never cancel a newer session's in-flight warm-up.
+                if (!attempted || current == null || !current.matches(repository.sessions.get())
+                        || !locale.equals(Locale.getDefault().getLanguage())) return null;
+                if (generation != current.generation || !user.equals(current.user) || !language.equals(locale)) {
+                    resetLocked();
+                    // This panel is about to perform the foreground load; do not launch a second
+                    // background load if another chat becomes visible in the meantime.
+                    generation = current.generation; user = current.user; language = locale; attempted = true;
+                    return null;
+                }
+                if (!active && failure != null && retry) { failure = null; diagnostic = null; return null; }
+                if (!active && failure == null) return null;
+                Operation<List<StickerPack>> waiter = repository.new Operation<>(callback, current, true);
+                repository.operations.add(waiter);
+                if (active) {
+                    waiters.add(waiter);
+                    waiter.onCancel = () -> { synchronized (Session.class) { waiters.remove(waiter); } };
+                }
+                else waiter.deliver(null, failure, diagnostic);
+                return waiter;
+            }
+        }
+
+        private void finish(VkStickerRepository source, List<StickerPack> value, StickerError error, StickerDiagnostic details) {
+            synchronized (Session.class) {
+                if (!active || owner != source) return;
+                active = false; failure = error; diagnostic = details; request = null; owner = null;
+                for (Operation<List<StickerPack>> waiter : waiters) waiter.deliver(value, error, details);
+                waiters.clear();
+                source.close();
+            }
+        }
+        void reset() { synchronized (Session.class) { resetLocked(); } }
+        void resetIfDifferent(long currentGeneration) {
+            synchronized (Session.class) { if (attempted && generation != currentGeneration) resetLocked(); }
+        }
+        private void resetLocked() {
+            if (request != null) request.cancel();
+            if (owner != null) owner.close();
+            for (Operation<List<StickerPack>> waiter : waiters) waiter.deliver(null, StickerError.AUTH);
+            waiters.clear(); request = null; owner = null; active = false; attempted = false;
+            failure = null; diagnostic = null; generation = Long.MIN_VALUE; user = ""; language = "";
+        }
+    }
     static final class Credentials {
         final String token, secret, user;
         final long generation;
@@ -75,6 +170,7 @@ final class VkStickerRepository implements StickerRepository {
     private final HttpUrl endpoint;
     private final Sessions sessions;
     private final CatalogCache cache;
+    private final WarmupHub warmup;
     private final Clock clock;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Set<Operation<?>> operations = ConcurrentHashMap.newKeySet();
@@ -86,14 +182,17 @@ final class VkStickerRepository implements StickerRepository {
         this(new OkHttpClient(), HttpUrl.get("https://api.vk.com/"), () -> {
             Session.Snapshot s = Session.snapshot(context);
             return new Credentials(s.token, s.secret, s.userId, s.generation);
-        }, SHARED_CATALOG, android.os.SystemClock::elapsedRealtime);
+        }, SHARED_CATALOG, android.os.SystemClock::elapsedRealtime, SHARED_WARMUP);
     }
     VkStickerRepository(OkHttpClient original, HttpUrl endpoint, Sessions sessions) {
-        this(original, endpoint, sessions, null, android.os.SystemClock::elapsedRealtime);
+        this(original, endpoint, sessions, null, android.os.SystemClock::elapsedRealtime, null);
     }
     VkStickerRepository(OkHttpClient original, HttpUrl endpoint, Sessions sessions, CatalogCache cache, Clock clock) {
+        this(original, endpoint, sessions, cache, clock, null);
+    }
+    VkStickerRepository(OkHttpClient original, HttpUrl endpoint, Sessions sessions, CatalogCache cache, Clock clock, WarmupHub warmup) {
         this.endpoint = endpoint; this.sessions = sessions;
-        this.cache = cache; this.clock = clock;
+        this.cache = cache; this.clock = clock; this.warmup = warmup;
         client = original.newBuilder().protocols(Collections.singletonList(Protocol.HTTP_1_1))
                 .retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false)
                 .connectTimeout(15, TimeUnit.SECONDS).readTimeout(20, TimeUnit.SECONDS).callTimeout(30, TimeUnit.SECONDS)
@@ -104,6 +203,12 @@ final class VkStickerRepository implements StickerRepository {
     }
 
     @Override public Request load(Callback<List<StickerPack>> callback) {
+        return load(callback, false);
+    }
+    @Override public Request retry(Callback<List<StickerPack>> callback) {
+        return load(callback, true);
+    }
+    private Request load(Callback<List<StickerPack>> callback, boolean retry) {
         Credentials credentials = sessions.get();
         String language = Locale.getDefault().getLanguage();
         List<StickerPack> cached = cache == null || closed ? null
@@ -114,6 +219,13 @@ final class VkStickerRepository implements StickerRepository {
             operation.deliver(cached, null);
             return operation;
         }
+        if (warmup != null && !closed) {
+            Request joined = warmup.join(this, callback, credentials, language, retry);
+            if (joined != null) return joined;
+        }
+        return loadNetwork(callback, credentials, language);
+    }
+    private Request loadNetwork(Callback<List<StickerPack>> callback, Credentials credentials, String language) {
         CatalogRequest request = new CatalogRequest(callback, credentials, language);
         LinkedHashMap<String, String> args = new LinkedHashMap<>();
         args.put("type", "stickers"); args.put("merchant", "google");
@@ -170,7 +282,9 @@ final class VkStickerRepository implements StickerRepository {
         args.put("random_id", Integer.toString(randomId));
         return execute("messages.send", args, true, callback, root -> {
             Object value = root.opt("response");
-            if (!(value instanceof Number) || ((Number) value).longValue() <= 0) throw new IllegalArgumentException();
+            if (!(value instanceof Number) || ((Number) value).longValue() <= 0) {
+                throw new IllegalArgumentException();
+            }
             return ((Number) value).longValue();
         }, false, session);
     }
@@ -315,9 +429,12 @@ final class VkStickerRepository implements StickerRepository {
     }
     private final class Operation<T> implements Request {
         final Callback<T> callback; final Credentials snapshot; final boolean installing;
-        volatile Call call; volatile boolean canceled;
+        volatile Call call; volatile boolean canceled; volatile Runnable onCancel;
         Operation(Callback<T> callback, Credentials snapshot, boolean installing) { this.callback = callback; this.snapshot = snapshot; this.installing = installing; }
-        @Override public void cancel() { canceled = true; if (call != null) call.cancel(); operations.remove(this); }
+        @Override public void cancel() {
+            canceled = true; if (call != null) call.cancel(); operations.remove(this);
+            Runnable handler = onCancel; if (handler != null) handler.run();
+        }
         void deliver(T value, StickerError error) { deliver(value, error, null); }
         void deliver(T value, StickerError error, StickerDiagnostic diagnostic) {
             main.post(() -> {

@@ -7,7 +7,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
-import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
@@ -20,6 +19,7 @@ import androidx.fragment.app.DialogFragment;
 import androidx.fragment.app.FragmentManager;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
@@ -35,13 +35,14 @@ public class StickerPanelFragment extends DialogFragment {
     private static final String TARGET_PACK = "target_pack", TARGET_STICKER = "target_sticker";
     private static final String TARGET_RESOLVED = "target_resolved", TARGET_UNAVAILABLE = "target_unavailable", SAW_LOAD = "saw_load";
     private StickerPanelViewModel model;
-    private LinearLayout packs;
+    private RecyclerView packs;
+    private PackAdapter packAdapter;
     private TextView status;
     private Button retry;
     private ProgressBar progress;
     private StickerAdapter adapter;
     private int selected;
-    private boolean targetResolved, targetUnavailable, sawLoad;
+    private boolean targetResolved, targetUnavailable, sawLoad, packStripPopulated;
 
     public static void show(FragmentManager manager, long peerId) {
         show(manager, peerId, 0, 0);
@@ -75,10 +76,11 @@ public class StickerPanelFragment extends DialogFragment {
         spinner.gravity = Gravity.CENTER_HORIZONTAL; root.addView(progress, spinner);
         retry = new Button(requireContext()); retry.setText(R.string.stickers_retry);
         retry.setOnClickListener(v -> model.load()); root.addView(retry);
-        HorizontalScrollView scroll = new HorizontalScrollView(requireContext());
-        scroll.setHorizontalScrollBarEnabled(false);
-        packs = new LinearLayout(requireContext()); packs.setOrientation(LinearLayout.HORIZONTAL);
-        scroll.addView(packs); root.addView(scroll, new LinearLayout.LayoutParams(-1, -2));
+        packs = new RecyclerView(requireContext());
+        packs.setLayoutManager(new LinearLayoutManager(requireContext(), RecyclerView.HORIZONTAL, false));
+        packs.setHorizontalScrollBarEnabled(false);
+        packAdapter = new PackAdapter(); packs.setAdapter(packAdapter);
+        root.addView(packs, new LinearLayout.LayoutParams(-1, -2));
         RecyclerView grid = new RecyclerView(requireContext());
         grid.setLayoutManager(new GridLayoutManager(requireContext(), 4));
         adapter = new StickerAdapter(); grid.setAdapter(adapter);
@@ -108,6 +110,7 @@ public class StickerPanelFragment extends DialogFragment {
     }
     private void render(StickerPanelViewModel.State state) {
         if (status == null) return;
+        boolean scrollToTarget = false;
         if (state.loading) sawLoad = true;
         long packTarget = requireArguments().getLong(TARGET_PACK, 0);
         long stickerTarget = requireArguments().getLong(TARGET_STICKER, 0);
@@ -116,6 +119,7 @@ public class StickerPanelFragment extends DialogFragment {
             selected = matchingPack(state.packs, packTarget, stickerTarget);
             targetUnavailable = selected < 0;
             targetResolved = true;
+            scrollToTarget = selected >= 0;
         }
         setCancelable(!state.sending);
         Dialog dialog = getDialog();
@@ -142,19 +146,12 @@ public class StickerPanelFragment extends DialogFragment {
         else status.setText(R.string.stickers_choose);
         retry.setVisibility(!state.loading && !state.sending && state.error != null && state.packs.isEmpty()
                 && state.error != StickerError.AUTH ? View.VISIBLE : View.GONE);
-        packs.removeAllViews();
         if (selected >= state.packs.size()) selected = state.packs.isEmpty() ? -1 : 0;
         if (selected < 0 && !targetUnavailable && !state.packs.isEmpty()) selected = 0;
-        for (int i = 0; i < state.packs.size(); i++) {
-            final int index = i;
-            Button button = new Button(requireContext());
-            StickerPack pack = state.packs.get(i);
-            button.setText(pack.title.isEmpty() ? getString(R.string.stickers_pack_fallback, i + 1) : pack.title);
-            button.setAllCaps(false); button.setEnabled(!state.sending);
-            button.setAlpha(i == selected ? 1f : .65f);
-            button.setOnClickListener(v -> { selected = index; targetUnavailable = false; render(state); });
-            packs.addView(button, new LinearLayout.LayoutParams(-2, -2));
-        }
+        packAdapter.set(state.packs, selected, !state.sending);
+        if (!state.packs.isEmpty() && selected >= 0 && (!packStripPopulated || scrollToTarget))
+            packs.scrollToPosition(selected);
+        packStripPopulated = !state.packs.isEmpty();
         adapter.set(selected < 0 || state.packs.isEmpty() ? null : state.packs.get(selected).stickers, !state.sending && !state.loading);
         if (getActivity() instanceof Listener && model.consumeSent()) ((Listener) getActivity()).onStickerSent();
     }
@@ -178,6 +175,42 @@ public class StickerPanelFragment extends DialogFragment {
         }
     }
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
+
+    /** A catalogue may contain hundreds of packs; create buttons only for visible items. */
+    private final class PackAdapter extends RecyclerView.Adapter<PackAdapter.Holder> {
+        private final List<StickerPack> items = new ArrayList<>();
+        private int current = -1;
+        private boolean enabled;
+
+        void set(List<StickerPack> values, int selection, boolean available) {
+            items.clear(); items.addAll(values); current = selection; enabled = available;
+            notifyDataSetChanged();
+        }
+        @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int type) {
+            Button button = new Button(parent.getContext());
+            button.setLayoutParams(new RecyclerView.LayoutParams(-2, -2));
+            button.setAllCaps(false);
+            return new Holder(button);
+        }
+        @Override public void onBindViewHolder(@NonNull Holder holder, int position) {
+            StickerPack pack = items.get(position);
+            holder.button.setText(pack.title.isEmpty() ? getString(R.string.stickers_pack_fallback, position + 1) : pack.title);
+            holder.button.setEnabled(enabled);
+            holder.button.setAlpha(position == current ? 1f : .65f);
+            holder.button.setOnClickListener(v -> {
+                int index = holder.getBindingAdapterPosition();
+                if (!enabled || index == RecyclerView.NO_POSITION) return;
+                StickerPanelViewModel.State state = model.state().getValue();
+                if (state == null || state.sending || index >= state.packs.size()) return;
+                selected = index; targetUnavailable = false; render(state);
+            });
+        }
+        @Override public int getItemCount() { return items.size(); }
+        final class Holder extends RecyclerView.ViewHolder {
+            final Button button;
+            Holder(Button button) { super(button); this.button = button; }
+        }
+    }
 
     private final class StickerAdapter extends RecyclerView.Adapter<StickerAdapter.Holder> {
         private final List<StickerItem> stickers = new ArrayList<>();
