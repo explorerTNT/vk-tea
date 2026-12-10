@@ -107,13 +107,15 @@ final class AudioQueueAdapter extends RecyclerView.Adapter<AudioQueueAdapter.Hol
     @Override
     public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         return new Holder(LayoutInflater.from(parent.getContext())
-                .inflate(R.layout.item_audio_track, parent, false));
+                .inflate(AppearanceSettings.isStyleB(context)
+                        ? R.layout.item_audio_track_style_b : R.layout.item_audio_track, parent, false));
     }
 
     @Override
     public void onBindViewHolder(@NonNull Holder holder, int position) {
         Track track = visible.get(position);
         MediaItem item = track.item;
+        if (holder.artwork != null) AudioStyleBArtwork.bind(holder.artwork, item);
         holder.title.setText(AudioUi.title(context, item));
         holder.artist.setText(AudioUi.artist(context, item));
         holder.artist.setVisibility(holder.artist.length() == 0 ? View.GONE : View.VISIBLE);
@@ -136,6 +138,7 @@ final class AudioQueueAdapter extends RecyclerView.Adapter<AudioQueueAdapter.Hol
         final TextView duration;
         final ImageView current;
         final ImageView local;
+        final ImageView artwork;
 
         Holder(View itemView) {
             super(itemView);
@@ -144,6 +147,14 @@ final class AudioQueueAdapter extends RecyclerView.Adapter<AudioQueueAdapter.Hol
             duration = itemView.findViewById(R.id.audio_list_duration);
             current = itemView.findViewById(R.id.audio_list_current);
             local = itemView.findViewById(R.id.audio_list_local);
+            artwork = itemView.findViewById(R.id.audio_style_b_artwork);
+            View thumb = itemView.findViewById(R.id.audio_style_b_thumb);
+            if (thumb != null) thumb.setClipToOutline(true);
+            View actions = itemView.findViewById(R.id.audio_style_b_actions);
+            if (actions != null) actions.setOnClickListener(view -> {
+                int position = getBindingAdapterPosition();
+                if (position != RecyclerView.NO_POSITION) callback.onTrackLongClick(view, libraryIndexAt(position));
+            });
             itemView.setOnClickListener(view -> {
                 int position = getBindingAdapterPosition();
                 if (position != RecyclerView.NO_POSITION) {

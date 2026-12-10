@@ -97,6 +97,15 @@ public class MainActivity extends com.vktea.ui.TeaActivity implements MenuEntry.
         toolbarTitle = findViewById(R.id.toolbar_title);
         toolbarBadge = findViewById(R.id.toolbar_badge);
         miniPlayer = findViewById(R.id.audio_mini_player);
+        if (com.vktea.ui.AppearanceSettings.isStyleB(this)) {
+            // In B the compact player belongs under the current section, while
+            // the classic layout keeps it inside the drawer as before.
+            LinearLayout menuDrawer = findViewById(R.id.left_menu_drawer);
+            LinearLayout mainContent = (LinearLayout) findViewById(R.id.content).getParent();
+            menuDrawer.removeView(miniPlayer);
+            mainContent.addView(miniPlayer, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
 
         burger.setOnClickListener(v -> drawer.openDrawer(findViewById(R.id.left_menu_drawer)));
 

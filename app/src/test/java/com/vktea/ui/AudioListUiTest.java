@@ -204,6 +204,50 @@ public class AudioListUiTest {
         assertEquals(View.GONE, holder.current.getVisibility());
     }
 
+    @Test
+    public void styleBMusicRowsKeepSelectionAndActionsAndMiniPlayerShowsCurrentTrack() {
+        Context context = RuntimeEnvironment.getApplication();
+        android.content.SharedPreferences appearance = context.getSharedPreferences("appearance", Context.MODE_PRIVATE);
+        boolean oldStyle = appearance.getBoolean("style_b", false);
+        appearance.edit().putBoolean("style_b", true).commit();
+        try {
+            AtomicInteger clicked = new AtomicInteger(-1);
+            AtomicInteger held = new AtomicInteger(-1);
+            AudioQueueAdapter adapter = adapter(clicked, held);
+            MediaItem item = track(1, "Synthetic track", "Synthetic artist").toMediaItem();
+            adapter.submit(Collections.singletonList(item), item.mediaId);
+            RecyclerView list = new RecyclerView(activity);
+            list.setLayoutManager(new LinearLayoutManager(activity));
+            list.setItemAnimator(null);
+            list.setAdapter(adapter);
+            activity.addContentView(list, new ViewGroup.LayoutParams(400, 600));
+            layout(list);
+
+            AudioQueueAdapter.Holder row = (AudioQueueAdapter.Holder) list.findViewHolderForAdapterPosition(0);
+            assertNotNull(row);
+            assertNotNull(row.artwork);
+            assertEquals(View.VISIBLE, row.current.getVisibility());
+            assertEquals("2:18", row.duration.getText().toString());
+            row.itemView.performClick();
+            row.itemView.findViewById(R.id.audio_style_b_actions).performClick();
+            assertEquals(0, clicked.get());
+            assertEquals(0, held.get());
+
+            AudioMiniPlayerView mini = new AudioMiniPlayerView(activity, null);
+            mini.render(playback.player);
+            assertEquals(View.VISIBLE, mini.getVisibility());
+            assertEquals("Other queue item", ((TextView) mini.findViewById(R.id.audio_mini_title)).getText().toString());
+            assertEquals(activity.getString(R.string.audio_style_b_open, "Other queue item", "Other artist"),
+                    mini.findViewById(R.id.audio_mini_open).getContentDescription().toString());
+            assertNotNull(mini.findViewById(R.id.audio_style_b_next));
+            assertNotNull(mini.findViewById(R.id.audio_style_b_progress));
+            mini.render(null);
+            assertEquals(View.GONE, mini.getVisibility());
+        } finally {
+            appearance.edit().putBoolean("style_b", oldStyle).commit();
+        }
+    }
+
     @Test public void personalRecommendationsOpenWithoutChangingPlaybackQueueAndRejectStaleMenu() {
         int originalCalls = repository.calls.size();
         long session = Session.generation();

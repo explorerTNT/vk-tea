@@ -22,6 +22,7 @@ public final class AppearanceSettings {
     public static final String DARK = "dark";
     private static final String PREFS = "appearance";
     private static final String KEY_MODE = "theme_mode";
+    private static final String KEY_STYLE_B = "style_b";
     private static final String PALETTE_ID = "palette_id";
     private static final String PALETTE_NAME = "palette_name";
     private static final String REVISION = "palette_revision";
@@ -29,6 +30,18 @@ public final class AppearanceSettings {
 
     private AppearanceSettings() { }
     private static SharedPreferences prefs(Context context) { return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
+
+    /** Style B is opt-in and does not replace the user’s saved theme or palette. */
+    public static boolean isStyleB(Context context) { return prefs(context).getBoolean(KEY_STYLE_B, false); }
+
+    public static void setStyleB(Activity activity, boolean enabled) {
+        SharedPreferences p = prefs(activity);
+        if (p.getBoolean(KEY_STYLE_B, false) == enabled) return;
+        p.edit().putBoolean(KEY_STYLE_B, enabled)
+                .putLong(REVISION, p.getLong(REVISION, 0) + 1).apply();
+        apply(activity);
+        refresh(activity);
+    }
 
     public static String getMode(Context context) {
         SharedPreferences appearance = prefs(context);
@@ -52,7 +65,7 @@ public final class AppearanceSettings {
 
     public static void apply(Context context) {
         String mode = getMode(context);
-        AppCompatDelegate.setDefaultNightMode(DARK.equals(mode) ? AppCompatDelegate.MODE_NIGHT_YES
+        AppCompatDelegate.setDefaultNightMode(isStyleB(context) || DARK.equals(mode) ? AppCompatDelegate.MODE_NIGHT_YES
                 : LIGHT.equals(mode) ? AppCompatDelegate.MODE_NIGHT_NO : AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
     }
 
@@ -128,6 +141,7 @@ public final class AppearanceSettings {
 
     /** Give each activity isolated resources so clearing a palette cannot retain old loaders. */
     static Context wrapBaseContext(Context base) {
+        if (isStyleB(base)) return base;
         CoffeePalette palette = getPalette(base);
         if (palette == null || isBuiltIn(palette.id) || !supportsCustomPalettes()) return base;
         ColorResourcesOverride override = ColorResourcesOverride.getInstance();
@@ -155,7 +169,7 @@ public final class AppearanceSettings {
         // its background, including the fallback path, before exposing PIN controls.
         activity.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
                 TeaColors.get(activity, R.color.page_background)));
-        CoffeePalette palette = applied ? getPalette(activity) : null;
+        CoffeePalette palette = applied && !isStyleB(activity) ? getPalette(activity) : null;
         activity.getWindow().setStatusBarColor(palette == null
                 ? TeaColors.get(activity, R.color.brand_bar) : palette.colors.get("statusbar"));
     }
@@ -166,6 +180,18 @@ public final class AppearanceSettings {
     }
 
     private static boolean applyPalette(Activity activity, boolean commitCustomPalette) {
+        if (isStyleB(activity)) {
+            activity.getTheme().applyStyle(R.style.TeaPaletteDefault, true);
+            activity.getTheme().applyStyle(R.style.TeaPaletteStyleB, true);
+            android.util.TypedValue translucent = new android.util.TypedValue();
+            boolean isTranslucent = activity.getTheme().resolveAttribute(
+                    android.R.attr.windowIsTranslucent, translucent, true) && translucent.data != 0;
+            if (!isTranslucent) {
+                activity.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                        TeaColors.get(activity, R.color.page_background)));
+            }
+            return true;
+        }
         CoffeePalette palette = getPalette(activity);
         if (palette != null && !isBuiltIn(palette.id)) {
             ColorResourcesOverride override = supportsCustomPalettes() ? ColorResourcesOverride.getInstance() : null;

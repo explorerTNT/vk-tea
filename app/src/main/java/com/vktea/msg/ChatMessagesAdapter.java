@@ -297,11 +297,15 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
         }
         int group = groupAt(position);
         boolean stickerOnly = isStickerOnly(message);
+        boolean styleB = com.vktea.ui.AppearanceSettings.isStyleB(holder.itemView.getContext());
         if (stickerOnly) holder.bubble.setBackground(null);
+        else if (styleB) holder.bubble.setBackgroundResource(R.drawable.style_b_chat_bubble);
         else holder.bubble.setBackgroundResource((message.out ? OUT_BACKGROUNDS : IN_BACKGROUNDS)[group]);
         applySelection(holder, message, night);
         if (stickerOnly) holder.bubble.setPaddingRelative(dp(holder.bubble, 4), dp(holder.bubble, 2),
                 dp(holder.bubble, 4), dp(holder.bubble, 2));
+        else if (styleB) holder.bubble.setPaddingRelative(dp(holder.bubble, 14), dp(holder.bubble, 9),
+                dp(holder.bubble, 14), dp(holder.bubble, 8));
         else holder.bubble.setPaddingRelative(dp(holder.bubble, message.out ? 12 : 22), dp(holder.bubble, 7),
                 dp(holder.bubble, message.out ? 22 : 12), dp(holder.bubble, 6));
         holder.row.setPaddingRelative(holder.row.getPaddingStart(),

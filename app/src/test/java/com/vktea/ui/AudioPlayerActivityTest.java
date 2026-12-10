@@ -18,7 +18,6 @@ import android.os.SystemClock;
 import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
-import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.SeekBar;
 import android.widget.TextView;
@@ -98,6 +97,84 @@ public class AudioPlayerActivityTest {
         shadowOf(Looper.getMainLooper()).idle();
         TestAudioPlayerActivity.connectionFactory = null;
         clearPreferences();
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-mdpi")
+    public void styleBPlayerRetainsPlaybackSeekingAndSwipeToClose() throws Exception {
+        context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit()
+                .putBoolean("style_b", true).commit();
+        View root = launchGesturePlayer();
+        assertNotNull(activity().findViewById(R.id.audio_player_b_art_frame));
+        assertEquals("Synthetic title", text(R.id.audio_player_title));
+
+        click(R.id.audio_player_play);
+        await(player::getPlayWhenReady);
+        click(R.id.audio_player_shuffle);
+        await(player::getShuffleModeEnabled);
+        click(R.id.audio_player_repeat);
+        await(() -> player.getRepeatMode() == Player.REPEAT_MODE_ALL);
+
+        SeekBar seek = activity().findViewById(R.id.audio_player_seek);
+        PointF start = thumbCentre(root, seek);
+        PointF target = seekPoint(root, seek, .75f, start.y);
+        stroke(root, start.x, start.y, target.x - start.x, 0, false);
+        await(() -> Math.abs(player.getCurrentPosition() - 135_000) <= 400);
+        assertFalse(activity().isFinishing());
+
+        View cover = activity().findViewById(R.id.audio_player_cover);
+        PointF middle = pointInRoot(root, cover, cover.getWidth() / 2f, cover.getHeight() / 2f);
+        stroke(root, middle.x, middle.y, 0, dp(260), false);
+        assertTrue(activity().isFinishing());
+    }
+
+    @Test
+    @Config(qualifiers = "w400dp-h240dp-land-mdpi")
+    public void styleBQueueFitsNarrowPanelReflectsAvailabilityAndOpens() throws Exception {
+        context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit()
+                .putBoolean("style_b", true).commit();
+        launch();
+        await(() -> !connections.isEmpty() && connections.get(0).isDone());
+        activityController.visible();
+        View decor = activity().getWindow().getDecorView();
+        layout(decor, dp(400), dp(240));
+        View root = activity().findViewById(R.id.audio_player_root);
+        assertTrue("The player is laid out in landscape", root.getWidth() > root.getHeight());
+        View queue = activity().findViewById(R.id.audio_player_queue);
+        View pill = activity().findViewById(R.id.audio_player_b_queue_container);
+        assertFalse(queue.isEnabled());
+        assertEquals(0.3f, pill.getAlpha(), 0.001f);
+
+        // The large text stands in for Android's larger system font setting.
+        TextView label = (TextView) queue;
+        label.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, 28);
+        layout(decor, dp(400), dp(240));
+        View row = (View) pill.getParent();
+        assertTrue("Queue fits in the narrow landscape panel", pill.getRight() <= row.getWidth());
+        assertTrue("Queue has a usable touch target", queue.getHeight() >= dp(48));
+        assertEquals("The visible button fills the pill", pill.getWidth(), queue.getWidth());
+        assertTrue("Large label fits vertically", label.getHeight() <= pill.getHeight());
+
+        player.setMediaItems(Arrays.asList(track("first", "Synthetic title")));
+        await(queue::isEnabled);
+        assertEquals(1f, pill.getAlpha(), 0.001f);
+        androidx.core.widget.NestedScrollView scroll = activity().findViewById(R.id.audio_player_body_scroll);
+        scroll.scrollTo(0, scroll.getChildAt(0).getHeight());
+        shadowOf(Looper.getMainLooper()).idle();
+        Rect visible = new Rect();
+        assertTrue("Queue must be visible after scrolling", queue.getGlobalVisibleRect(visible));
+        int[] rootOrigin = new int[2];
+        root.getLocationOnScreen(rootOrigin);
+        float x = visible.exactCenterX() - rootOrigin[0];
+        float y = visible.exactCenterY() - rootOrigin[1];
+        long down = SystemClock.uptimeMillis();
+        dispatch(root, down, 0, MotionEvent.ACTION_DOWN, x, y);
+        dispatch(root, down, 30, MotionEvent.ACTION_UP, x, y);
+        shadowOf(Looper.getMainLooper()).idle();
+        android.app.Dialog dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestDialog();
+        assertNotNull(dialog);
+        assertTrue(dialog.isShowing());
+        dialog.dismiss();
     }
 
     @Test
@@ -484,7 +561,7 @@ public class AudioPlayerActivityTest {
 
     private void click(int id) {
         assertTrue("Expected enabled player button " + id, activity().findViewById(id).isEnabled());
-        ((ImageButton) activity().findViewById(id)).performClick();
+        activity().findViewById(id).performClick();
         shadowOf(Looper.getMainLooper()).idle();
     }
 
@@ -502,6 +579,7 @@ public class AudioPlayerActivityTest {
     private void clearPreferences() {
         context.getSharedPreferences("session", Context.MODE_PRIVATE).edit().clear().commit();
         context.getSharedPreferences("audio_marks", Context.MODE_PRIVATE).edit().clear().commit();
+        context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().remove("style_b").commit();
     }
 
     private int dp(int value) {

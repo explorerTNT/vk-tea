@@ -1,6 +1,8 @@
 package com.vktea.msg;
 
 import android.content.Intent;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
 import android.text.format.DateUtils;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -13,6 +15,8 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.vktea.R;
 import com.vktea.auth.Session;
+import com.vktea.ui.AppearanceSettings;
+import com.vktea.ui.TeaColors;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -65,8 +69,23 @@ public class DialogsAdapter extends RecyclerView.Adapter<DialogsAdapter.DialogVi
     @NonNull
     @Override
     public DialogViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        return new DialogViewHolder(LayoutInflater.from(parent.getContext())
-                .inflate(R.layout.item_dialog, parent, false));
+        View item = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_dialog, parent, false);
+        if (AppearanceSettings.isStyleB(parent.getContext())) {
+            float density = parent.getResources().getDisplayMetrics().density;
+            Drawable ripple = item.getBackground();
+            GradientDrawable card = new GradientDrawable();
+            card.setColor(TeaColors.get(parent.getContext(), R.color.bg_card));
+            card.setCornerRadius(18 * density);
+            item.setBackground(card);
+            item.setForeground(ripple);
+            item.setClipToOutline(true);
+            ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) item.getLayoutParams();
+            params.setMarginStart(Math.round(12 * density));
+            params.setMarginEnd(Math.round(12 * density));
+            params.bottomMargin = Math.round(4 * density);
+            item.setLayoutParams(params);
+        }
+        return new DialogViewHolder(item);
     }
 
     @Override

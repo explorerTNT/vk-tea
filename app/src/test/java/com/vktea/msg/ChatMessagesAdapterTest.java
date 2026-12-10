@@ -45,6 +45,26 @@ public class ChatMessagesAdapterTest {
         @Override public void onAuthorClicked(long fromId) { authorClicks.add(fromId); }
     }, images);
 
+    @Test public void styleBLeavesStandaloneStickersTransparentWhenRowsAreReused() {
+        Context context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VKTea);
+        android.content.SharedPreferences prefs = context.getSharedPreferences("appearance", Context.MODE_PRIVATE);
+        prefs.edit().putBoolean("style_b", true).commit();
+        try {
+            ChatAttachment sticker = attachment("sticker", "Стикер", "https://example.invalid/sticker.png", 128, 128, 0);
+            ChatMessagesAdapter.Holder holder = adapter.onCreateViewHolder(new FrameLayout(context), 1);
+            adapter.replaceAll(Collections.singletonList(message(true, 1, "Текст")));
+            adapter.onBindViewHolder(holder, 0);
+            assertNotNull(holder.bubble.getBackground());
+            adapter.replaceAll(Collections.singletonList(message(true, 2, "", sticker)));
+            adapter.onBindViewHolder(holder, 0);
+            assertNull(holder.bubble.getBackground());
+            assertTrue(holder.attachments.getChildAt(0).performClick());
+            assertSame(sticker, clicked.get(clicked.size() - 1));
+        } finally {
+            prefs.edit().remove("style_b").commit();
+        }
+    }
+
     @Test public void standaloneStickersAreTransparentAndRecyclingRestoresPhotoBubbles() {
         Context context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VKTea);
         ChatAttachment sticker = attachment("sticker", "Стикер", "https://example.invalid/sticker.png", 128, 128, 0);

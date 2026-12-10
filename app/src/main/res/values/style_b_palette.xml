@@ -1,0 +1,49 @@
+<resources>
+    <!-- Style B is a separate, opt-in design; these semantic colors work on Android 7+. -->
+    <style name="TeaPaletteStyleB">
+        <item name="teaVkBlue">#C69AFF</item>
+        <item name="teaBrandBar">#17131D</item>
+        <item name="teaSurface">#241F2A</item>
+        <item name="teaSurfaceSecondary">#302A37</item>
+        <item name="teaPageBackground">#141119</item>
+        <item name="teaChatBackground">#141119</item>
+        <item name="teaSurfaceDivider">#3E3746</item>
+        <item name="teaAlmostBlack">#F5F1F8</item>
+        <item name="teaSectionHeader">#BFB6C8</item>
+        <item name="teaCounterText">#C69AFF</item>
+        <item name="teaMenuBg">#1D1922</item>
+        <item name="teaMenuIconNormal">#C7BFCE</item>
+        <item name="teaMenuSelectedBg">#3B2A4D</item>
+        <item name="teaMenuHeaderBg">#241F2A</item>
+        <item name="teaAvatarPlaceholder">#51405D</item>
+        <item name="teaToolbarBg">#17131D</item>
+        <item name="teaPostName">#F5F1F8</item>
+        <item name="teaPostTime">#BFB6C8</item>
+        <item name="teaPostIcons">#C7BFCE</item>
+        <item name="teaPostDivider">#3E3746</item>
+        <item name="teaMsgInBg">#302A37</item>
+        <item name="teaAudioSurface">#241F2A</item>
+        <item name="teaAudioText">#F5F1F8</item>
+        <item name="teaAudioSecondary">#BFB6C8</item>
+        <item name="teaAudioAccent">#C69AFF</item>
+        <item name="teaAudioArtwork">#302A37</item>
+        <item name="teaAudioDivider">#3E3746</item>
+        <item name="teaChatBubbleIn">#302A37</item>
+        <item name="teaChatBubbleOut">#633D91</item>
+        <item name="teaChatBubbleText">#F5F1F8</item>
+        <item name="teaButtonGrayPressed">#51405D</item>
+        <item name="teaButtonGrayBackground">#302A37</item>
+        <item name="teaButtonGrayText">#D5B3FF</item>
+        <item name="android:textColorPrimary">?attr/teaAlmostBlack</item>
+        <item name="android:textColorSecondary">?attr/teaSectionHeader</item>
+        <item name="colorOnSurface">?attr/teaAlmostBlack</item>
+        <item name="colorOnBackground">?attr/teaAlmostBlack</item>
+        <item name="colorPrimary">?attr/teaVkBlue</item>
+        <item name="colorSecondary">?attr/teaVkBlue</item>
+        <item name="android:colorAccent">?attr/teaVkBlue</item>
+        <item name="colorControlActivated">?attr/teaVkBlue</item>
+        <item name="colorControlNormal">?attr/teaSectionHeader</item>
+        <item name="colorOnPrimary">#1B1027</item>
+        <item name="colorOnSecondary">#1B1027</item>
+    </style>
+</resources>

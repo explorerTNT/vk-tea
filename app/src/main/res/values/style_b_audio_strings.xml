@@ -1,0 +1,4 @@
+<resources>
+    <string name="audio_style_b_actions">Действия с аудиозаписью</string>
+    <string name="audio_style_b_open">Открыть плеер. %1$s, %2$s</string>
+</resources>

@@ -95,6 +95,8 @@
     <string name="proxy_note">Прокси применяется к запросам входа и API. Используйте при блокировках провайдера.</string>
     <string name="sort_interesting">Сначала интересные</string>
     <string name="sort_recent">Сначала свежие</string>
+    <string name="settings_style_b">Стиль B</string>
+    <string name="settings_style_b_summary">Тёмное оформление с фиолетовыми акцентами</string>
     <string name="settings_dark_theme">Тёмная тема</string>
     <string name="settings_clear_cache">Очистить кеш изображений</string>
     <string name="settings_about">О приложении</string>

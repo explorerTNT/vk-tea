@@ -2,8 +2,14 @@
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <application android:allowBackup="false" android:label="VK Tea Synthetic QA" tools:replace="android:allowBackup,android:label">
         <activity android:name="com.vktea.MainActivity" tools:node="remove" />
+        <!-- Production launcher aliases target MainActivity, which the offline harness removes. -->
+        <activity-alias android:name="com.vktea.icon.LauncherDefault" tools:node="remove" />
+        <activity-alias android:name="com.vktea.icon.LauncherTea" tools:node="remove" />
+        <activity-alias android:name="com.vktea.icon.LauncherNight" tools:node="remove" />
+        <activity-alias android:name="com.vktea.icon.LauncherMint" tools:node="remove" />
         <activity android:name="com.vktea.auth.AuthWebViewActivity" tools:node="remove" />
         <activity android:name="com.vktea.msg.SyntheticDialogsActivity" android:exported="true" />
+        <activity android:name="com.vktea.msg.StyleBPreviewActivity" android:exported="true" />
         <activity android:name="com.vktea.audio.CacheDeviceQaActivity" android:exported="true" />
         <activity android:name="com.vktea.msg.SyntheticChatActivity" android:exported="true" android:windowSoftInputMode="adjustResize">
             <intent-filter>

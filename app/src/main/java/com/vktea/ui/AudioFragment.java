@@ -215,6 +215,13 @@ public class AudioFragment extends Fragment {
         loadMore = view.findViewById(R.id.audio_list_load_more);
         refresh = view.findViewById(R.id.audio_list_refresh);
         list = view.findViewById(R.id.audio_queue);
+        if (AppearanceSettings.isStyleB(requireContext())) {
+            shuffle.setBackgroundResource(R.drawable.style_b_audio_shuffle);
+            LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) shuffle.getLayoutParams();
+            int margin = Math.round(12 * getResources().getDisplayMetrics().density);
+            params.setMargins(margin, margin / 2, margin, margin / 2);
+            shuffle.setLayoutParams(params);
+        }
         LinearLayoutManager layout = new LinearLayoutManager(requireContext());
         list.setLayoutManager(layout);
         queueAdapter = new AudioQueueAdapter(requireContext(), new AudioQueueAdapter.Callback() {

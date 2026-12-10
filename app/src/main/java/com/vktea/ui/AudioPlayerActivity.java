@@ -103,6 +103,7 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
     private boolean draggingSeek;
     private float audibleVolume = 1f;
     private int topInset;
+    private boolean styleB;
 
     private AudioPlayerLayout root;
     private FrameLayout cover;
@@ -119,7 +120,7 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
     private ImageButton previous;
     private ImageButton play;
     private ImageButton next;
-    private ImageButton queue;
+    private View queue;
     private ImageButton mute;
     private ImageButton shuffle;
     private ImageButton repeat;
@@ -138,16 +139,22 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
         }
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
-        getWindow().setNavigationBarColor(com.vktea.ui.TeaColors.get(this, R.color.brand_bar));
+        styleB = AppearanceSettings.isStyleB(this);
+        if (styleB) {
+            getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.rgb(23, 19, 30)));
+        }
+        getWindow().setNavigationBarColor(styleB ? Color.rgb(23, 19, 30)
+                : com.vktea.ui.TeaColors.get(this, R.color.brand_bar));
         WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView())
                 .setAppearanceLightStatusBars(false);
         WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView())
                 .setAppearanceLightNavigationBars(false);
-        setContentView(R.layout.activity_audio_player);
+        setContentView(styleB ? R.layout.activity_audio_player_b : R.layout.activity_audio_player);
         if (savedInstanceState != null) {
             audibleVolume = savedInstanceState.getFloat(STATE_AUDIBLE_VOLUME, 1f);
         }
         bindViews();
+        if (styleB) findViewById(R.id.audio_player_b_art_frame).setClipToOutline(true);
         bindActions();
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> {
             Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()
@@ -157,6 +164,15 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
             FrameLayout.LayoutParams back = (FrameLayout.LayoutParams) collapse.getLayoutParams();
             back.topMargin = bars.top + dp(4);
             collapse.setLayoutParams(back);
+            if (styleB) {
+                FrameLayout.LayoutParams menuParams = (FrameLayout.LayoutParams) menu.getLayoutParams();
+                menuParams.topMargin = bars.top + dp(4);
+                menu.setLayoutParams(menuParams);
+                View artFrame = findViewById(R.id.audio_player_b_art_frame);
+                FrameLayout.LayoutParams artParams = (FrameLayout.LayoutParams) artFrame.getLayoutParams();
+                artParams.topMargin = bars.top + dp(60);
+                artFrame.setLayoutParams(artParams);
+            }
             adjustLayout();
             return insets;
         });
@@ -370,9 +386,16 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
         enable(previous, hasItem && hasCommand(Player.COMMAND_SEEK_TO_PREVIOUS));
         enable(next, hasItem && hasCommand(Player.COMMAND_SEEK_TO_NEXT));
         enable(queue, hasCommand(Player.COMMAND_GET_TIMELINE) && controller.getMediaItemCount() > 0);
+        if (styleB) {
+            // Fade the pill, label and icon together, including the disabled state.
+            findViewById(R.id.audio_player_b_queue_container).setAlpha(queue.isEnabled() ? 1f : 0.3f);
+            queue.setAlpha(1f);
+        }
         enable(save, AudioUi.canToggleSaved(item));
         boolean saved = hasItem && AudioUi.isSaved(this, item);
-        save.setImageResource(saved ? R.drawable.audio_player_saved : R.drawable.audio_player_add);
+        save.setImageResource(styleB
+                ? (saved ? R.drawable.audio_player_b_heart_filled : R.drawable.audio_player_b_heart)
+                : (saved ? R.drawable.audio_player_saved : R.drawable.audio_player_add));
         save.setContentDescription(getString(saved ? R.string.audio_player_unsave : R.string.audio_player_save));
         tint(save, saved);
         enable(menu, hasItem);
@@ -462,8 +485,9 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
     }
 
     private void tint(ImageView view, boolean selected) {
-        ImageViewCompat.setImageTintList(view, ColorStateList.valueOf(ContextCompat.getColor(this,
-                selected ? R.color.audio_accent : R.color.audio_text)));
+        int color = styleB ? Color.parseColor(selected ? "#B47DFF" : "#F9F7FC")
+                : ContextCompat.getColor(this, selected ? R.color.audio_accent : R.color.audio_text);
+        ImageViewCompat.setImageTintList(view, ColorStateList.valueOf(color));
     }
 
     private static void enable(View view, boolean enabled) {
@@ -482,8 +506,12 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
         LinearLayout.LayoutParams controls = (LinearLayout.LayoutParams) body.getLayoutParams();
         int coverWidth = landscape ? Math.min(height, Math.round(width * 0.43f))
                 : ViewGroup.LayoutParams.MATCH_PARENT;
-        int minimumControls = dp(166 + 116 * Math.max(1f, getResources().getConfiguration().fontScale));
+        int minimumControls = styleB
+                ? dp(230 + 80 * Math.max(1f, getResources().getConfiguration().fontScale))
+                : dp(166 + 116 * Math.max(1f, getResources().getConfiguration().fontScale));
         int coverHeight = landscape ? ViewGroup.LayoutParams.MATCH_PARENT
+                : styleB ? Math.min(width + topInset + dp(24),
+                        Math.max(Math.min(dp(160), height / 2), height - minimumControls))
                 : Math.min(width, Math.max(Math.min(dp(96), height / 2), height - minimumControls));
         if (art.width != coverWidth || art.height != coverHeight) {
             art.width = coverWidth;

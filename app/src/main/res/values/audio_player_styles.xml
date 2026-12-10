@@ -6,4 +6,11 @@
         <item name="tint">@color/audio_text</item>
         <item name="android:focusable">true</item>
     </style>
+    <style name="audio_player_b_icon" parent="audio_player_icon">
+        <item name="tint">#F9F7FC</item>
+    </style>
+    <style name="audio_player_b_play" parent="audio_player_b_icon">
+        <item name="android:background">@drawable/audio_player_b_circle_white</item>
+        <item name="tint">#17131E</item>
+    </style>
 </resources>

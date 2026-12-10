@@ -131,7 +131,18 @@ public class SettingsFragment extends Fragment {
                         .setNegativeButton(android.R.string.cancel, null)
                         .show());
 
+        boolean styleB = AppearanceSettings.isStyleB(requireContext());
+        SwitchCompat styleBSwitch = view.findViewById(R.id.settings_style_b_switch);
+        styleBSwitch.setChecked(styleB);
+        styleBSwitch.setOnCheckedChangeListener((button, checked) ->
+                AppearanceSettings.setStyleB(requireActivity(), checked));
+        // Style B owns its dark palette; retain the user's previous choice for switching back.
+        view.findViewById(R.id.settings_dark_theme_row).setAlpha(styleB ? 0.5f : 1f);
+        view.findViewById(R.id.settings_theme_catalog).setEnabled(!styleB);
+        view.findViewById(R.id.settings_theme_catalog).setAlpha(styleB ? 0.5f : 1f);
+
         darkSwitch = view.findViewById(R.id.settings_dark_theme_switch);
+        darkSwitch.setEnabled(!styleB);
         androidx.appcompat.widget.SwitchCompat hideRead = view.findViewById(R.id.settings_hide_read_receipts);
         hideRead.setChecked(com.vktea.msg.ChatPrivacyPreferences.hideReadReceipts(requireContext()));
         hideRead.setOnCheckedChangeListener((button, checked) ->

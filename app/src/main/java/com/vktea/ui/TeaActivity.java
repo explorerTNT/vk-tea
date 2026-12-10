@@ -35,7 +35,7 @@ public class TeaActivity extends AppCompatActivity {
             });
         }
         paletteRevision = AppearanceSettings.paletteRevision(this);
-        CoffeePalette palette = AppearanceSettings.getPalette(this);
+        CoffeePalette palette = AppearanceSettings.isStyleB(this) ? null : AppearanceSettings.getPalette(this);
         // A translucent sheet must preserve the window beneath it. For ordinary screens,
         // the window was created before the palette overlay was applied, so update it
         // explicitly even when only DayNight (rather than a custom palette) is selected.

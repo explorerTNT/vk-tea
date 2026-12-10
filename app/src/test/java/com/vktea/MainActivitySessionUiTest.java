@@ -85,6 +85,33 @@ public class MainActivitySessionUiTest {
         assertEquals(controller.get().getString(R.string.menu_user_name), text(header, R.id.menu_header_name));
         assertEquals(View.GONE, badge().getVisibility());
     }
+
+    @Test public void styleBPlacesMiniPlayerBelowContentWhileClassicKeepsItInDrawer() {
+        android.content.SharedPreferences appearance = context.getSharedPreferences("appearance", Context.MODE_PRIVATE);
+        boolean existed = appearance.contains("style_b");
+        boolean previous = appearance.getBoolean("style_b", false);
+        try {
+            appearance.edit().putBoolean("style_b", false).commit();
+            controller.recreate();
+            MainActivity classic = controller.get();
+            assertSame(classic.findViewById(R.id.left_menu_drawer),
+                    classic.findViewById(R.id.audio_mini_player).getParent());
+
+            appearance.edit().putBoolean("style_b", true).commit();
+            controller.recreate();
+            MainActivity styleB = controller.get();
+            View mini = styleB.findViewById(R.id.audio_mini_player);
+            android.view.ViewGroup main = (android.view.ViewGroup) styleB.findViewById(R.id.content).getParent();
+            assertSame(main, mini.getParent());
+            assertTrue(main.indexOfChild(mini) > main.indexOfChild(styleB.findViewById(R.id.content)));
+            assertEquals(android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                    mini.findViewById(R.id.audio_mini_open).getLayoutParams().height);
+        } finally {
+            android.content.SharedPreferences.Editor restore = appearance.edit();
+            if (existed) restore.putBoolean("style_b", previous); else restore.remove("style_b");
+            restore.commit();
+        }
+    }
     @Test public void logoutClearsHeaderAndBadgeWithoutStartingNewRequests() throws Exception {
         MainActivityCountersTest.Api.profiles.get(0).success(profile(101, "Account A", 3, 2));
         MainActivityCountersTest.Api.counters.get(0).success(counters(3, 2)); idle();
