@@ -244,6 +244,22 @@ public class ChatActivityTest {
         assertTrue(stickers.isEnabled());
     }
 
+    @Test public void messageStickerOpensItsPackInsteadOfImageOrSending() throws Exception {
+        open(42);
+        deliver("{\"response\":{\"items\":[{\"id\":999,\"from_id\":42,\"date\":1234,\"attachments\":["
+                + "{\"type\":\"sticker\",\"sticker\":{\"sticker_id\":17,\"product_id\":9,"
+                + "\"photo_128\":\"file:///synthetic-sticker.png\"}}]}]}}");
+        RecyclerView list = activity.findViewById(R.id.chat_list);
+        ChatMessagesAdapter adapter = (ChatMessagesAdapter) list.getAdapter();
+        ChatMessagesAdapter.Holder holder = adapter.onCreateViewHolder(list, adapter.getItemViewType(0));
+        adapter.onBindViewHolder(holder, 0);
+        assertTrue(holder.attachments.getChildAt(0).performClick());
+        assertEquals(1, activity.stickerPackCalls);
+        assertEquals(9, activity.openedStickerPackId); assertEquals(17, activity.openedStickerId);
+        assertEquals(0, activity.requestSendCalls);
+        assertNull(shadowOf(activity).getNextStartedActivity());
+    }
+
     @Test public void cancelledEditRestoresOriginalUnsentDraft() {
         open(42);
         EditText input = activity.findViewById(R.id.chat_input);
@@ -553,7 +569,12 @@ public class ChatActivityTest {
 
     public static class OfflineChat extends ChatActivity {
         int stickerPanelCalls;
+        int stickerPackCalls;
+        long openedStickerPackId, openedStickerId;
         @Override protected void openStickerPanel() { stickerPanelCalls++; }
+        @Override protected void openStickerPack(long packId, long stickerId) {
+            stickerPackCalls++; openedStickerPackId = packId; openedStickerId = stickerId;
+        }
         @Override protected void subscribeLiveUpdates() { }
         @Override protected void unsubscribeLiveUpdates() { }
         Runnable fileSent;

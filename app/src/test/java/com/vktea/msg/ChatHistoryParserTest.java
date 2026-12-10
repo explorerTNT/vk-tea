@@ -23,6 +23,15 @@ import java.util.List;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28)
 public class ChatHistoryParserTest {
+    @Test public void stickerIdentityAndPackAreKeptWithoutMixingOldAndNewIds() throws Exception {
+        List<ChatAttachment> parts = only(message(1, 100, 91).put("attachments", array(
+                attachment("sticker", object("id", 11, "sticker_id", 42, "product_id", 9)),
+                attachment("sticker", object("id", 13)),
+                attachment("sticker", object("sticker_id", 15, "product_id", 7, "is_deleted", true))))).attachments;
+        assertEquals(42, parts.get(0).id); assertEquals(9, parts.get(0).stickerPackId);
+        assertEquals(13, parts.get(1).id); assertEquals(0, parts.get(1).stickerPackId);
+        assertEquals(0, parts.get(2).id); assertEquals(0, parts.get(2).stickerPackId);
+    }
     @Test public void restrictedLegacyVoiceNeverRetainsAPlayableLinkOrIdentity() throws Exception {
         JSONArray attachments = new JSONArray();
         for (String key : new String[]{"is_deleted", "deleted", "content_restricted"}) {

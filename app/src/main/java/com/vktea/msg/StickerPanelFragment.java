@@ -32,6 +32,8 @@ import java.util.List;
 public class StickerPanelFragment extends DialogFragment {
     public interface Listener { void onStickerSent(); }
     private static final String TAG = "sticker_panel", PEER = "peer", SELECTED = "pack";
+    private static final String TARGET_PACK = "target_pack", TARGET_STICKER = "target_sticker";
+    private static final String TARGET_RESOLVED = "target_resolved", TARGET_UNAVAILABLE = "target_unavailable", SAW_LOAD = "saw_load";
     private StickerPanelViewModel model;
     private LinearLayout packs;
     private TextView status;
@@ -39,16 +41,28 @@ public class StickerPanelFragment extends DialogFragment {
     private ProgressBar progress;
     private StickerAdapter adapter;
     private int selected;
+    private boolean targetResolved, targetUnavailable, sawLoad;
 
     public static void show(FragmentManager manager, long peerId) {
+        show(manager, peerId, 0, 0);
+    }
+
+    public static void show(FragmentManager manager, long peerId, long packId, long stickerId) {
         if (peerId == 0 || manager.isStateSaved() || manager.findFragmentByTag(TAG) != null) return;
         StickerPanelFragment panel = new StickerPanelFragment();
-        Bundle args = new Bundle(); args.putLong(PEER, peerId); panel.setArguments(args);
+        Bundle args = new Bundle(); args.putLong(PEER, peerId);
+        args.putLong(TARGET_PACK, Math.max(0, packId)); args.putLong(TARGET_STICKER, Math.max(0, stickerId));
+        panel.setArguments(args);
         panel.showNow(manager, TAG);
     }
 
     @NonNull @Override public Dialog onCreateDialog(@Nullable Bundle saved) {
-        if (saved != null) selected = saved.getInt(SELECTED, 0);
+        if (saved != null) {
+            selected = saved.getInt(SELECTED, 0);
+            targetResolved = saved.getBoolean(TARGET_RESOLVED);
+            targetUnavailable = saved.getBoolean(TARGET_UNAVAILABLE);
+            sawLoad = saved.getBoolean(SAW_LOAD);
+        }
         model = new ViewModelProvider(this, stickerModelFactory()).get(StickerPanelViewModel.class);
         LinearLayout root = new LinearLayout(requireContext());
         root.setOrientation(LinearLayout.VERTICAL);
@@ -87,10 +101,22 @@ public class StickerPanelFragment extends DialogFragment {
     }
     @Override public void onSaveInstanceState(@NonNull Bundle out) {
         out.putInt(SELECTED, selected);
+        out.putBoolean(TARGET_RESOLVED, targetResolved);
+        out.putBoolean(TARGET_UNAVAILABLE, targetUnavailable);
+        out.putBoolean(SAW_LOAD, sawLoad);
         super.onSaveInstanceState(out);
     }
     private void render(StickerPanelViewModel.State state) {
         if (status == null) return;
+        if (state.loading) sawLoad = true;
+        long packTarget = requireArguments().getLong(TARGET_PACK, 0);
+        long stickerTarget = requireArguments().getLong(TARGET_STICKER, 0);
+        if (!targetResolved && sawLoad && !state.loading && state.error == null
+                && (packTarget > 0 || stickerTarget > 0)) {
+            selected = matchingPack(state.packs, packTarget, stickerTarget);
+            targetUnavailable = selected < 0;
+            targetResolved = true;
+        }
         setCancelable(!state.sending);
         Dialog dialog = getDialog();
         if (dialog instanceof AlertDialog) {
@@ -111,12 +137,14 @@ public class StickerPanelFragment extends DialogFragment {
             status.setText(message);
         }
         else if (state.sent) status.setText(R.string.stickers_sent);
+        else if (targetUnavailable) status.setText(R.string.stickers_pack_unavailable);
         else if (state.packs.isEmpty()) status.setText(R.string.stickers_empty);
         else status.setText(R.string.stickers_choose);
         retry.setVisibility(!state.loading && !state.sending && state.error != null && state.packs.isEmpty()
                 && state.error != StickerError.AUTH ? View.VISIBLE : View.GONE);
         packs.removeAllViews();
-        if (selected < 0 || selected >= state.packs.size()) selected = 0;
+        if (selected >= state.packs.size()) selected = state.packs.isEmpty() ? -1 : 0;
+        if (selected < 0 && !targetUnavailable && !state.packs.isEmpty()) selected = 0;
         for (int i = 0; i < state.packs.size(); i++) {
             final int index = i;
             Button button = new Button(requireContext());
@@ -124,11 +152,20 @@ public class StickerPanelFragment extends DialogFragment {
             button.setText(pack.title.isEmpty() ? getString(R.string.stickers_pack_fallback, i + 1) : pack.title);
             button.setAllCaps(false); button.setEnabled(!state.sending);
             button.setAlpha(i == selected ? 1f : .65f);
-            button.setOnClickListener(v -> { selected = index; render(state); });
+            button.setOnClickListener(v -> { selected = index; targetUnavailable = false; render(state); });
             packs.addView(button, new LinearLayout.LayoutParams(-2, -2));
         }
-        adapter.set(state.packs.isEmpty() ? null : state.packs.get(selected).stickers, !state.sending && !state.loading);
+        adapter.set(selected < 0 || state.packs.isEmpty() ? null : state.packs.get(selected).stickers, !state.sending && !state.loading);
         if (getActivity() instanceof Listener && model.consumeSent()) ((Listener) getActivity()).onStickerSent();
+    }
+    static int matchingPack(List<StickerPack> packs, long packId, long stickerId) {
+        for (int i = 0; i < packs.size(); i++) {
+            StickerPack pack = packs.get(i);
+            if (packId > 0 && pack.id == packId) return i;
+            if (packId <= 0 && stickerId > 0)
+                for (StickerItem sticker : pack.stickers) if (sticker.id == stickerId) return i;
+        }
+        return -1;
     }
     private int errorText(StickerError error) {
         switch (error) {

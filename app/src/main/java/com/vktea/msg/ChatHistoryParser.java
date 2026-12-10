@@ -119,6 +119,7 @@ public final class ChatHistoryParser {
         JSONObject value = row.optJSONObject(type);
         if (value == null) return unavailable(type);
         long id = value.optLong("id", value.optLong("video_id", value.optLong("sticker_id", value.optLong("pid", 0))));
+        if ("sticker".equals(type) && value.optLong("sticker_id", 0) > 0) id = value.optLong("sticker_id", 0);
         if ("audio".equals(type) && id <= 0) id = value.optLong("aid", 0);
         long owner = value.optLong("owner_id", value.optLong("from_id", value.optLong("to_id", 0)));
         String key = string(value, "access_key", "");
@@ -127,6 +128,7 @@ public final class ChatHistoryParser {
         String title = string(value, "title", "");
         String subtitle = "";
         String audioArtist = "";
+        long stickerPackId = "sticker".equals(type) ? Math.max(0, value.optLong("product_id", 0)) : 0;
         String url = string(value, "url", "");
         int[] waveform = null;
         boolean nestedVoiceRestricted = false;
@@ -258,13 +260,14 @@ public final class ChatHistoryParser {
             key = "";
             waveform = null;
             wallPhotos = Collections.emptyList();
+            stickerPackId = 0;
         }
         int width = image != null && image.width > 0 && image.height > 0 ? image.width : positiveInt(value, "width");
         int height = image != null && image.width > 0 && image.height > 0 ? image.height : positiveInt(value, "height");
         if (width == 0 || height == 0) { width = 0; height = 0; }
         return new ChatAttachment(type, title, subtitle, image == null ? "" : image.url,
                 url, width, height, duration, id, owner, key, restricted || "wall".equals(type) || "wall_reply".equals(type)
-                        ? null : viewerPhoto(type, value), waveform, audioArtist, wallPhotos);
+                        ? null : viewerPhoto(type, value), waveform, audioArtist, wallPhotos, stickerPackId);
     }
 
     /** VK supplies per-sample heights from 0 to 31. Preserve the recording's full time span. */

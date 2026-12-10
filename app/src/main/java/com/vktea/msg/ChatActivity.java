@@ -432,6 +432,9 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
     // Factories let the isolated QA build use synthetic transports without altering user sessions.
     protected VoiceMessagePlayer createVoicePlayer() { return new VoiceMessagePlayer(this); }
     protected void openStickerPanel() { StickerPanelFragment.show(getSupportFragmentManager(), peerId); }
+    protected void openStickerPack(long packId, long stickerId) {
+        StickerPanelFragment.show(getSupportFragmentManager(), peerId, packId, stickerId);
+    }
 
     private ChatMessagesAdapter.Callback chatCallback() {
         return new ChatMessagesAdapter.Callback() {
@@ -1166,6 +1169,16 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
 
     private void openAttachment(ChatAttachment attachment) {
         if (!synchronizeSession()) return;
+        if ("sticker".equals(attachment.type)) {
+            if (composerHasContext() || editInFlight) {
+                android.widget.Toast.makeText(this, R.string.stickers_clear_context, android.widget.Toast.LENGTH_SHORT).show();
+            } else if (attachment.stickerPackId <= 0 && attachment.id <= 0) {
+                android.widget.Toast.makeText(this, R.string.stickers_pack_unavailable, android.widget.Toast.LENGTH_SHORT).show();
+            } else {
+                openStickerPack(attachment.stickerPackId, attachment.id);
+            }
+            return;
+        }
         if ("audio_message".equals(attachment.type)) {
             voicePlayer.toggle(attachment);
             return;

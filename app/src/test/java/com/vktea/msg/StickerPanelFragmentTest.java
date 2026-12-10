@@ -23,6 +23,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.LooperMode;
+import org.robolectric.util.ReflectionHelpers;
 
 import java.util.Arrays;
 import java.util.List;
@@ -70,6 +71,31 @@ public class StickerPanelFragmentTest {
         StickerPanelFragment.show(activity.get().getSupportFragmentManager(), 42);
         StickerPanelFragment.show(activity.get().getSupportFragmentManager(), 42);
         assertEquals(1, activity.get().getSupportFragmentManager().getFragments().size());
+    }
+
+    @Test public void messageStickerOpensItsPackWithoutSendingAndCanFindPackByStickerId() {
+        TestPanel panel = new TestPanel();
+        Bundle args = new Bundle(); args.putLong("peer", 42); args.putLong("target_pack", 2); args.putLong("target_sticker", 17);
+        panel.setArguments(args); panel.showNow(activity.get().getSupportFragmentManager(), "target-panel");
+        StickerItem other = new StickerItem(99, "");
+        List<StickerPack> catalogue = Arrays.asList(new StickerPack(1, "First", Arrays.asList(other)),
+                new StickerPack(2, "Target", Arrays.asList(ITEM)));
+        repo.loadCallback.success(catalogue);
+        assertEquals(1, (int) ReflectionHelpers.getField(panel, "selected"));
+        assertEquals(0, repo.sends);
+        assertEquals(1, StickerPanelFragment.matchingPack(catalogue, 0, 17));
+        assertEquals(-1, StickerPanelFragment.matchingPack(catalogue, 123, 17));
+    }
+
+    @Test public void missingMessagePackDoesNotSelectAnUnrelatedPack() {
+        TestPanel panel = new TestPanel();
+        Bundle args = new Bundle(); args.putLong("peer", 42); args.putLong("target_pack", 123);
+        panel.setArguments(args); panel.showNow(activity.get().getSupportFragmentManager(), "missing-panel");
+        repo.loadCallback.success(Arrays.asList(new StickerPack(1, "Other", Arrays.asList(ITEM))));
+        assertEquals(-1, (int) ReflectionHelpers.getField(panel, "selected"));
+        android.widget.TextView status = ReflectionHelpers.getField(panel, "status");
+        assertEquals(activity.get().getString(com.vktea.R.string.stickers_pack_unavailable), status.getText().toString());
+        assertEquals(0, repo.sends);
     }
 
     public static class TestPanel extends StickerPanelFragment {

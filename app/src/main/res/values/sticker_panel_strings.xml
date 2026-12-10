@@ -17,4 +17,6 @@
     <string name="stickers_error_network">Не удалось загрузить стикеры. Проверьте соединение.</string>
     <string name="stickers_error_unavailable">Не удалось загрузить стикеры.</string>
     <string name="stickers_diagnostic">Диагностика: %1$s / %2$s%3$s</string>
+    <string name="stickers_pack_unavailable">Этот набор стикеров недоступен.</string>
+    <string name="stickers_clear_context">Сначала завершите ответ или редактирование сообщения.</string>
 </resources>

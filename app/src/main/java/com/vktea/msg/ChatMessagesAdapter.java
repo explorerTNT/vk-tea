@@ -155,7 +155,7 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
             if (!eq(x.type, y.type) || !eq(x.url, y.url) || !eq(x.previewUrl, y.previewUrl)
                     || !eq(x.title, y.title) || !eq(x.subtitle, y.subtitle)
                     || !eq(x.accessKey, y.accessKey) || x.id != y.id || x.ownerId != y.ownerId
-                    || x.width != y.width || x.height != y.height || x.duration != y.duration
+                    || x.width != y.width || x.height != y.height || x.duration != y.duration || x.stickerPackId != y.stickerPackId
                     || !sameAttachments(x.wallPhotos, y.wallPhotos)) return false;
         }
         return true;
@@ -527,7 +527,7 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
             subtitle.setVisibility(detail.isEmpty() ? View.GONE : View.VISIBLE);
         }
         boolean canOpen = voice ? voiceCanOpen(attachment) : audio ? ChatAudioPlayer.canPlay(attachment) : ChatAttachmentActions.canOpen(attachment)
-                || hasPreview || (attachment.id != 0
+                || hasPreview || "sticker".equals(attachment.type) || (attachment.id != 0
                 && (attachment.type.equals("video") || attachment.type.equals("clip")
                 || ((attachment.type.equals("wall") || attachment.type.equals("wall_reply"))
                 && attachment.ownerId != 0)))
@@ -548,7 +548,7 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
                 || "article".equals(attachment.type)
                 || ((attachment.type.equals("wall") || attachment.type.equals("wall_reply"))
                 && attachment.ownerId != 0 && attachment.id != 0)
-                || (!audio && !attachment.url.isEmpty()))) {
+                || (!audio && !"sticker".equals(attachment.type) && !attachment.url.isEmpty()))) {
             child.setOnLongClickListener(v -> {
                 callback.onAttachmentLongClicked(attachment);
                 return true;
