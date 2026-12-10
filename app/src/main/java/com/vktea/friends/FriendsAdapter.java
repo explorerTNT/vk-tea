@@ -11,6 +11,8 @@ import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.vktea.R;
+import com.vktea.ui.AppearanceSettings;
+import com.vktea.ui.StyleBCards;
 import com.vktea.msg.MessageAvatars;
 import com.vktea.util.RuDate;
 
@@ -74,7 +76,13 @@ public final class FriendsAdapter extends RecyclerView.Adapter<FriendsAdapter.Ho
     }
 
     @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int type) {
-        return new Holder(LayoutInflater.from(parent.getContext()).inflate(R.layout.item_friend, parent, false));
+        View item = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_friend, parent, false);
+        if (AppearanceSettings.isStyleB(parent.getContext())) {
+            StyleBCards.card(item, true, 12, 4);
+            // The individual card replaces the old full-width separator.
+            ((ViewGroup) item).getChildAt(1).setVisibility(View.GONE);
+        }
+        return new Holder(item);
     }
 
     @Override public void onBindViewHolder(@NonNull Holder holder, int position) {
@@ -82,8 +90,10 @@ public final class FriendsAdapter extends RecyclerView.Adapter<FriendsAdapter.Ho
         holder.name.setText(friend.name);
         MessageAvatars.bind(holder.avatar, friend.photo, false);
         holder.online.setVisibility(allowChat && !cached && friend.online ? View.VISIBLE : View.GONE);
-        holder.status.setTextColor(ContextCompat.getColor(holder.status.getContext(),
-                allowChat && !cached && friend.online ? R.color.vk_blue : R.color.post_time));
+        int statusColor = allowChat && !cached && friend.online ? R.color.vk_blue : R.color.post_time;
+        holder.status.setTextColor(AppearanceSettings.isStyleB(holder.status.getContext())
+                ? com.vktea.ui.TeaColors.get(holder.status.getContext(), statusColor)
+                : ContextCompat.getColor(holder.status.getContext(), statusColor));
         if (!allowChat) holder.status.setText(R.string.friends_request_incoming);
         else if (cached) holder.status.setText(R.string.friends_cache_presence_unknown);
         else if (friend.online) holder.status.setText(friend.onlineMobile ? R.string.friends_online_mobile : R.string.friends_online_status);

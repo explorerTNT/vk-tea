@@ -52,6 +52,10 @@ public class PhotoViewerActivity extends com.vktea.ui.TeaActivity {
     private PhotoSocialController socialController;
     private PhotoSocialViewModel.State socialState;
     private TextView counter;
+    private View detailsPanel;
+    private TextView detailsOwner, detailsDate, detailsText;
+    private ImageView detailsAvatar;
+    private String detailsAvatarUrl = "";
     private boolean chromeVisible = true, zoomed;
     private PhotoPagerAdapter.LoadState[] loads;
     private PopupMenu menu;
@@ -148,6 +152,27 @@ public class PhotoViewerActivity extends com.vktea.ui.TeaActivity {
         });
         top = findViewById(R.id.viewer_top);
         bottom = findViewById(R.id.viewer_bottom);
+        if (com.vktea.ui.AppearanceSettings.isStyleB(this)) {
+            top.setBackgroundColor(0xff17131d);
+            bottom.setBackgroundColor(0xff141119);
+            for (int id : new int[]{R.id.viewer_like, R.id.viewer_comments, R.id.viewer_repost}) {
+                View action = findViewById(id);
+                android.graphics.drawable.Drawable ripple = action.getBackground();
+                android.graphics.drawable.GradientDrawable pill = new android.graphics.drawable.GradientDrawable();
+                pill.setColor(0xff302a37);
+                pill.setCornerRadius(24 * getResources().getDisplayMetrics().density);
+                action.setBackground(pill);
+                if (ripple != null) action.setForeground(ripple);
+                action.setClipToOutline(true);
+                android.view.ViewGroup.MarginLayoutParams margins =
+                        (android.view.ViewGroup.MarginLayoutParams) action.getLayoutParams();
+                int inset = Math.round(4 * getResources().getDisplayMetrics().density);
+                margins.setMarginStart(inset); margins.setMarginEnd(inset);
+                margins.topMargin = inset; margins.bottomMargin = inset;
+                action.setLayoutParams(margins);
+            }
+        }
+
         previous = findViewById(R.id.viewer_previous);
         next = findViewById(R.id.viewer_next);
         like = findViewById(R.id.viewer_like);
@@ -180,6 +205,19 @@ public class PhotoViewerActivity extends com.vktea.ui.TeaActivity {
         pager.setCurrentItem(initial, false);
         pager.registerOnPageChangeCallback(pages);
         dismissLayout = findViewById(R.id.viewer_middle);
+        if (com.vktea.ui.AppearanceSettings.isStyleB(this)) {
+            detailsPanel = getLayoutInflater().inflate(R.layout.view_photo_details_style_b, dismissLayout, false);
+            android.widget.FrameLayout.LayoutParams params = new android.widget.FrameLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                    android.view.Gravity.BOTTOM);
+            int margin = Math.round(12 * getResources().getDisplayMetrics().density);
+            params.setMargins(margin, 0, margin, margin);
+            dismissLayout.addView(detailsPanel, params);
+            detailsOwner = detailsPanel.findViewById(R.id.viewer_b_owner);
+            detailsDate = detailsPanel.findViewById(R.id.viewer_b_date);
+            detailsText = detailsPanel.findViewById(R.id.viewer_b_text);
+            detailsAvatar = detailsPanel.findViewById(R.id.viewer_b_avatar);
+        }
         dismissLayout.bind(pager, new PhotoDismissLayout.Listener() {
             @Override public boolean canDismiss() {
                 return !zoomed && pager.getScrollState() == ViewPager2.SCROLL_STATE_IDLE;
@@ -187,6 +225,7 @@ public class PhotoViewerActivity extends com.vktea.ui.TeaActivity {
             @Override public void onProgress(float fraction) {
                 top.setAlpha(1f - fraction);
                 bottom.setAlpha(1f - fraction);
+                if (detailsPanel != null) detailsPanel.setAlpha(1f - fraction);
                 previous.setAlpha(1f - fraction);
                 next.setAlpha(1f - fraction);
                 pager.setUserInputEnabled(fraction == 0f && !zoomed);
@@ -255,6 +294,7 @@ public class PhotoViewerActivity extends com.vktea.ui.TeaActivity {
         boolean samePhoto = socialState != null && socialState.photo != null
                 && socialState.photo.ownerId == currentPhoto().ownerId && socialState.photo.id == currentPhoto().id;
         ViewerPhoto photo = samePhoto ? socialState.photo : currentPhoto();
+        updateDetails(photo);
         boolean available = samePhoto && photo.hasIdentity() && !socialState.loading && !socialState.busy;
         enabled(like, available && (photo.canLike || photo.liked));
         enabled(comments, available);
@@ -262,13 +302,33 @@ public class PhotoViewerActivity extends com.vktea.ui.TeaActivity {
         count(like, likeCount, photo.likes, photo.liked ? R.string.photo_viewer_unlike : R.string.photo_viewer_like);
         count(comments, commentsCount, photo.comments, R.string.photo_viewer_comments);
         count(repost, repostCount, photo.reposts, R.string.photo_viewer_repost);
-        ImageViewCompat.setImageTintList(likeIcon, ColorStateList.valueOf(photo.liked ? 0xffff6b7d : 0xffffffff));
+        ImageViewCompat.setImageTintList(likeIcon, ColorStateList.valueOf(photo.liked
+                ? (com.vktea.ui.AppearanceSettings.isStyleB(this) ? 0xffc69aff : 0xffff6b7d) : 0xffffffff));
         likeIcon.setAlpha(like.getAlpha());
         likeCount.setAlpha(like.getAlpha());
         findViewById(R.id.viewer_comments_icon).setAlpha(comments.getAlpha());
         commentsCount.setAlpha(comments.getAlpha());
         findViewById(R.id.viewer_repost_icon).setAlpha(repost.getAlpha());
         repostCount.setAlpha(repost.getAlpha());
+    }
+
+    private void updateDetails(ViewerPhoto photo) {
+        if (detailsPanel == null) return;
+        String owner = photo.ownerName.trim(), description = photo.text.trim(), avatar = photo.ownerPhoto.trim();
+        boolean hasDetails = !owner.isEmpty() || !description.isEmpty() || photo.date > 0 || !avatar.isEmpty();
+        detailsPanel.setVisibility(chromeVisible && hasDetails ? View.VISIBLE : View.GONE);
+        detailsOwner.setText(owner);
+        detailsOwner.setVisibility(owner.isEmpty() ? View.GONE : View.VISIBLE);
+        detailsText.setText(description);
+        detailsText.setVisibility(description.isEmpty() ? View.GONE : View.VISIBLE);
+        detailsDate.setText(photo.date > 0 ? com.vktea.util.RuDate.format(Math.min(photo.date, Long.MAX_VALUE / 1000)) : "");
+        detailsDate.setVisibility(photo.date > 0 ? View.VISIBLE : View.GONE);
+        detailsAvatar.setVisibility(avatar.isEmpty() ? View.GONE : View.VISIBLE);
+        if (!avatar.equals(detailsAvatarUrl)) {
+            detailsAvatarUrl = avatar;
+            if (avatar.isEmpty()) com.vktea.msg.MessageAvatars.clear(detailsAvatar);
+            else com.vktea.msg.MessageAvatars.bind(detailsAvatar, avatar, photo.ownerId < 0);
+        }
     }
 
     private void count(View target, TextView label, int number, int action) {
@@ -385,6 +445,7 @@ public class PhotoViewerActivity extends com.vktea.ui.TeaActivity {
     @Override protected void onPause() { foreground = false; super.onPause(); }
 
     @Override protected void onDestroy() {
+        if (detailsAvatar != null) com.vktea.msg.MessageAvatars.clear(detailsAvatar);
         com.vktea.pin.PinGuard.removeUnlockListener(resumeDocument);
         if (deferredDocument != null) { deleteStaged(pendingDocument); pendingDocument = null; deferredDocument = null; }
         if (menu != null) menu.dismiss();

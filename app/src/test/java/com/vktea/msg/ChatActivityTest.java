@@ -244,6 +244,33 @@ public class ChatActivityTest {
         assertTrue(stickers.isEnabled());
     }
 
+    @Test public void styleBComposerRetainsEveryActionAndPreservesDraftInStickerPicker() {
+        android.content.SharedPreferences prefs = RuntimeEnvironment.getApplication()
+                .getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE);
+        boolean old = prefs.getBoolean("style_b", false);
+        prefs.edit().putBoolean("style_b", true).commit();
+        try {
+            open(42);
+            android.widget.LinearLayout composer = activity.findViewById(R.id.chat_composer);
+            View input = activity.findViewById(R.id.chat_input);
+            View stickers = activity.findViewById(R.id.chat_stickers);
+            assertTrue(composer.indexOfChild(input) < composer.indexOfChild(stickers));
+            for (int id : new int[]{R.id.chat_attach, R.id.chat_voice, R.id.chat_stickers, R.id.chat_send})
+                assertEquals(View.VISIBLE, activity.findViewById(id).getVisibility());
+            ((EditText) input).setText("Synthetic draft");
+            assertTrue(activity.findViewById(R.id.chat_send).isEnabled());
+            stickers.performClick();
+            assertEquals(1, activity.stickerPanelCalls);
+            assertEquals("Synthetic draft", ((EditText) input).getText().toString());
+            attach("attachReply", syntheticMessage(15, "Reply"));
+            assertFalse(stickers.isEnabled());
+            activity.findViewById(R.id.chat_context_cancel).performClick();
+            assertTrue(stickers.isEnabled());
+        } finally {
+            prefs.edit().putBoolean("style_b", old).commit();
+        }
+    }
+
     @Test public void messageStickerOpensItsPackInsteadOfImageOrSending() throws Exception {
         open(42);
         deliver("{\"response\":{\"items\":[{\"id\":999,\"from_id\":42,\"date\":1234,\"attachments\":["

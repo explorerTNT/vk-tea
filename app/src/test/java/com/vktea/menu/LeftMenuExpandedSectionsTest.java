@@ -86,6 +86,30 @@ public class LeftMenuExpandedSectionsTest {
         assertEquals(0, rows.getChildCount());
     }
 
+    @Test public void styleBMenuKeepsExpandedSectionActions() {
+        Context app = RuntimeEnvironment.getApplication();
+        app.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().putBoolean("style_b", true).commit();
+        try {
+            int[] toggled = {0}; long[] opened = {0};
+            LeftMenuAdapter adapter = new LeftMenuAdapter(entries(), ignored -> {}, R.id.menu_friends);
+            adapter.setExpandableActions(() -> toggled[0]++, () -> {}, () -> {}, () -> {}, id -> opened[0] = id, id -> {});
+            adapter.setFriendsSection(true, false, false, Collections.singletonList(friend(12, true)));
+            RecyclerView.ViewHolder header = bind(adapter, 1);
+            assertEquals(View.GONE, header.itemView.findViewById(R.id.menu_header_cover).getVisibility());
+            RecyclerView.ViewHolder holder = bind(adapter, 2);
+            assertTrue(holder.itemView.findViewById(R.id.menu_entry_primary).getBackground()
+                    instanceof android.graphics.drawable.RippleDrawable);
+            LinearLayout rows = holder.itemView.findViewById(R.id.menu_expanded_rows);
+            assertEquals(1, rows.getChildCount());
+            holder.itemView.findViewById(R.id.menu_expand).performClick();
+            rows.getChildAt(0).performClick();
+            assertEquals(1, toggled[0]);
+            assertEquals(12, opened[0]);
+        } finally {
+            app.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().remove("style_b").commit();
+        }
+    }
+
     @Test public void refreshReplacesOnlineSnapshotAndEmptyStateExcludesOfflineFriends() {
         LeftMenuAdapter adapter = new LeftMenuAdapter(entries(), null, 0);
         adapter.setExpandableActions(() -> {}, () -> {}, () -> {}, () -> {}, id -> {}, id -> {});

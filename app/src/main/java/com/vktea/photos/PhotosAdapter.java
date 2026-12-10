@@ -118,7 +118,10 @@ final class PhotosAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
     public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         LayoutInflater inflater = LayoutInflater.from(parent.getContext());
         if (viewType == TYPE_ALBUM) {
-            return new AlbumHolder(inflater.inflate(R.layout.item_photo_album, parent, false));
+            boolean styleB = com.vktea.ui.AppearanceSettings.isStyleB(parent.getContext());
+            View album = inflater.inflate(styleB ? R.layout.item_photo_album_style_b : R.layout.item_photo_album, parent, false);
+            if (styleB) album.setClipToOutline(true);
+            return new AlbumHolder(album);
         }
         return new PhotoHolder(inflater.inflate(R.layout.item_photo_cell, parent, false));
     }

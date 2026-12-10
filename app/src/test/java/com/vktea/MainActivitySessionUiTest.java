@@ -94,6 +94,7 @@ public class MainActivitySessionUiTest {
             appearance.edit().putBoolean("style_b", false).commit();
             controller.recreate();
             MainActivity classic = controller.get();
+            assertNull(classic.findViewById(R.id.style_b_bottom_bar));
             assertSame(classic.findViewById(R.id.left_menu_drawer),
                     classic.findViewById(R.id.audio_mini_player).getParent());
 
@@ -104,10 +105,96 @@ public class MainActivitySessionUiTest {
             android.view.ViewGroup main = (android.view.ViewGroup) styleB.findViewById(R.id.content).getParent();
             assertSame(main, mini.getParent());
             assertTrue(main.indexOfChild(mini) > main.indexOfChild(styleB.findViewById(R.id.content)));
+            View bar = styleB.findViewById(R.id.style_b_bottom_bar);
+            assertNotNull(bar);
+            assertSame(main, bar.getParent());
+            assertTrue(main.indexOfChild(bar) > main.indexOfChild(mini));
             assertEquals(android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
                     mini.findViewById(R.id.audio_mini_open).getLayoutParams().height);
+            assertTrue(bar.findViewById(R.id.style_b_nav_messages).performClick());
+            idle();
+            styleB.getSupportFragmentManager().executePendingTransactions();
+            assertTrue(styleB.getSupportFragmentManager().findFragmentById(R.id.content)
+                    instanceof com.vktea.msg.DialogsFragment);
+            assertTrue(bar.findViewById(R.id.style_b_nav_messages).isSelected());
+            assertTrue(bar.findViewById(R.id.style_b_nav_groups).performClick());
+            idle();
+            styleB.getSupportFragmentManager().executePendingTransactions();
+            assertTrue(styleB.getSupportFragmentManager().findFragmentById(R.id.content)
+                    instanceof com.vktea.groups.GroupsFragment);
+            assertTrue(bar.findViewById(R.id.style_b_nav_groups).isSelected());
+            androidx.fragment.app.Fragment groups = styleB.getSupportFragmentManager().findFragmentById(R.id.content);
+            assertTrue(bar.findViewById(R.id.style_b_nav_groups).performClick());
+            idle();
+            styleB.getSupportFragmentManager().executePendingTransactions();
+            assertSame(groups, styleB.getSupportFragmentManager().findFragmentById(R.id.content));
+            assertTrue(bar.findViewById(R.id.style_b_nav_profile).performClick());
+            idle();
+            styleB.getSupportFragmentManager().executePendingTransactions();
+            assertTrue(styleB.getSupportFragmentManager().findFragmentById(R.id.content)
+                    instanceof com.vktea.feed.ProfileFragment);
+            assertEquals(1, styleB.getSupportFragmentManager().getBackStackEntryCount());
+            assertTrue(bar.findViewById(R.id.style_b_nav_profile).performClick());
+            idle();
+            styleB.getSupportFragmentManager().executePendingTransactions();
+            assertEquals(1, styleB.getSupportFragmentManager().getBackStackEntryCount());
+            assertTrue(bar.findViewById(R.id.style_b_nav_messages).performClick());
+            idle();
+            styleB.getSupportFragmentManager().executePendingTransactions();
+            assertEquals(0, styleB.getSupportFragmentManager().getBackStackEntryCount());
+            assertTrue(styleB.getSupportFragmentManager().findFragmentById(R.id.content)
+                    instanceof com.vktea.msg.DialogsFragment);
         } finally {
             android.content.SharedPreferences.Editor restore = appearance.edit();
+            if (existed) restore.putBoolean("style_b", previous); else restore.remove("style_b");
+            restore.commit();
+        }
+    }
+
+    @Test public void styleBFastTapsDrawerAndSearchPreserveTheCorrectFragmentAndStack() {
+        android.content.SharedPreferences prefs = context.getSharedPreferences("appearance", Context.MODE_PRIVATE);
+        boolean existed = prefs.contains("style_b"), previous = prefs.getBoolean("style_b", false);
+        try {
+            prefs.edit().putBoolean("style_b", true).commit();
+            controller.recreate();
+            MainActivity host = controller.get();
+            View bar = host.findViewById(R.id.style_b_bottom_bar);
+            androidx.fragment.app.FragmentManager manager = host.getSupportFragmentManager();
+
+            bar.findViewById(R.id.style_b_nav_profile).performClick();
+            bar.findViewById(R.id.style_b_nav_profile).performClick();
+            idle(); manager.executePendingTransactions();
+            assertEquals(1, manager.getBackStackEntryCount());
+            assertTrue(manager.findFragmentById(R.id.content) instanceof com.vktea.feed.ProfileFragment);
+
+            bar.findViewById(R.id.style_b_nav_messages).performClick();
+            bar.findViewById(R.id.style_b_nav_profile).performClick();
+            bar.findViewById(R.id.style_b_nav_messages).performClick();
+            idle(); manager.executePendingTransactions();
+            assertEquals(0, manager.getBackStackEntryCount());
+            androidx.fragment.app.Fragment messages = manager.findFragmentById(R.id.content);
+            assertTrue(messages instanceof com.vktea.msg.DialogsFragment);
+
+            bar.findViewById(R.id.style_b_nav_profile).performClick();
+            idle(); manager.executePendingTransactions();
+            assertEquals(1, manager.getBackStackEntryCount());
+            host.onMenuClick(new MenuEntry(R.id.menu_messages, R.drawable.ic_menu_messages, R.string.section_messages));
+            idle(); manager.executePendingTransactions();
+            assertEquals(0, manager.getBackStackEntryCount());
+            assertSame(messages, manager.findFragmentById(R.id.content));
+            long visibleFragments = manager.getFragments().stream()
+                    .filter(fragment -> fragment.isAdded() && fragment.getId() == R.id.content).count();
+            assertEquals(1L, visibleFragments);
+
+            CharSequence title = ((TextView) host.findViewById(R.id.toolbar_title)).getText();
+            host.onMenuClick(new MenuEntry(R.id.menu_search, R.drawable.ic_menu_global_search, R.string.section_search));
+            android.content.Intent search = shadowOf(host).getNextStartedActivity();
+            assertEquals(com.vktea.search.SearchActivity.class.getName(), search.getComponent().getClassName());
+            assertSame(messages, manager.findFragmentById(R.id.content));
+            assertEquals(title.toString(), ((TextView) host.findViewById(R.id.toolbar_title)).getText().toString());
+            assertTrue(bar.findViewById(R.id.style_b_nav_messages).isSelected());
+        } finally {
+            android.content.SharedPreferences.Editor restore = prefs.edit();
             if (existed) restore.putBoolean("style_b", previous); else restore.remove("style_b");
             restore.commit();
         }

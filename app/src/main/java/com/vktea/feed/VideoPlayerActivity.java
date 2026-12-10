@@ -44,6 +44,7 @@ public class VideoPlayerActivity extends com.vktea.ui.TeaActivity {
 
         playerView = findViewById(R.id.video_view);
         progress = findViewById(R.id.video_progress);
+        if (com.vktea.ui.AppearanceSettings.isStyleB(this)) styleBControls(playerView, progress);
 
         player = new ExoPlayer.Builder(this).build();
         playerView.setPlayer(player);
@@ -60,6 +61,22 @@ public class VideoPlayerActivity extends com.vktea.ui.TeaActivity {
         });
 
         loadVideoUrl();
+    }
+
+    @OptIn(markerClass = UnstableApi.class)
+    static void styleBControls(PlayerView playerView, CircularProgressIndicator progress) {
+        int background = 0xff141119, accent = 0xffc69aff;
+        playerView.setBackgroundColor(background);
+        playerView.setShutterBackgroundColor(background);
+        progress.setIndicatorColor(accent);
+        android.view.View seek = playerView.findViewById(androidx.media3.ui.R.id.exo_progress);
+        if (seek instanceof androidx.media3.ui.DefaultTimeBar) {
+            androidx.media3.ui.DefaultTimeBar bar = (androidx.media3.ui.DefaultTimeBar) seek;
+            bar.setPlayedColor(accent);
+            bar.setScrubberColor(accent);
+            bar.setBufferedColor(0xff76677f);
+            bar.setUnplayedColor(0xff453c4c);
+        }
     }
 
     private void loadVideoUrl() {

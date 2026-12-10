@@ -96,6 +96,25 @@ public class PinAppearanceTest {
         }
     }
 
+    @Test public void malformedStylePreferenceDoesNotPreventPinScreen() {
+        appearance.edit().putString("style_b", "corrupt-value").commit();
+        // This is the same appearance initialization used by VKTeaApplication on startup.
+        AppearanceSettings.apply(app);
+        assertFalse(AppearanceSettings.isStyleB(app));
+        try (ActivityController<PinActivity> controller = Robolectric.buildActivity(PinActivity.class).setup()) {
+            PinActivity activity = controller.get();
+            assertFalse(activity.isFinishing());
+            assertNotNull(findInput(activity.getWindow().getDecorView()));
+            assertTrue(PinGuard.isLocked(activity));
+            assertNotEquals(0, activity.getWindow().getAttributes().flags & WindowManager.LayoutParams.FLAG_SECURE);
+        }
+        try (ActivityController<com.vktea.ui.TeaActivity> controller =
+                     Robolectric.buildActivity(com.vktea.ui.TeaActivity.class).setup()) {
+            AppearanceSettings.setStyleB(controller.get(), true);
+            assertTrue(AppearanceSettings.isStyleB(app));
+        }
+    }
+
     @Test public void backgroundAndRecreationClearInputAndKeepPinGuard() {
         appearance.edit().putString("palette_id", "amoled").commit();
         ActivityController<PinActivity> first = Robolectric.buildActivity(PinActivity.class).setup();

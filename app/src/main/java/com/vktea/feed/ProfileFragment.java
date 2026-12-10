@@ -303,9 +303,15 @@ public class ProfileFragment extends Fragment {
         public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             LayoutInflater inflater = LayoutInflater.from(parent.getContext());
             if (viewType == TYPE_HEAD) {
-                return new HeadHolder(inflater.inflate(R.layout.item_profile_head, parent, false));
+                boolean styleB = com.vktea.ui.AppearanceSettings.isStyleB(parent.getContext());
+                View head = inflater.inflate(styleB ? R.layout.item_profile_head_style_b
+                        : R.layout.item_profile_head, parent, false);
+                if (styleB) head.findViewById(R.id.cover_frame).setClipToOutline(true);
+                return new HeadHolder(head);
             }
-            return new PostHolder(inflater.inflate(R.layout.item_post, parent, false));
+            View card = inflater.inflate(R.layout.item_post, parent, false);
+            StyleBPostCard.apply(card);
+            return new PostHolder(card);
         }
 
         @Override
@@ -333,8 +339,10 @@ public class ProfileFragment extends Fragment {
                 }
                 if (h.likes != null) {
                     h.likes.setText(post.likes > 0 ? FeedAdapter.formatCount(post.likes) : "");
-                    int color = ContextCompat.getColor(h.likes.getContext(),
-                            post.userLikes ? R.color.vk_blue : R.color.post_icons);
+                    int colorId = post.userLikes ? R.color.vk_blue : R.color.post_icons;
+                    int color = com.vktea.ui.AppearanceSettings.isStyleB(h.likes.getContext())
+                            ? com.vktea.ui.TeaColors.get(h.likes.getContext(), colorId)
+                            : ContextCompat.getColor(h.likes.getContext(), colorId);
                     h.likes.setTextColor(color);
                     androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(h.likes, android.content.res.ColorStateList.valueOf(color));
                     h.likes.setOnClickListener(v -> {
@@ -404,6 +412,15 @@ public class ProfileFragment extends Fragment {
                 return;
             }
             h.buttons.setVisibility(View.VISIBLE);
+            if (com.vktea.ui.AppearanceSettings.isStyleB(h.itemView.getContext())) {
+                h.status.setText(profile.optString("status", ""));
+                h.friendBtn.setBackgroundResource(R.drawable.style_b_profile_secondary);
+                h.friendBtn.setTextColor(com.vktea.ui.TeaColors.get(h.itemView.getContext(), R.color.almost_black));
+                LinearLayout.LayoutParams friendLayout = (LinearLayout.LayoutParams) h.friendBtn.getLayoutParams();
+                friendLayout.width = 0;
+                friendLayout.weight = 1;
+                h.friendBtn.setLayoutParams(friendLayout);
+            }
             h.messageBtn.setVisibility(View.VISIBLE);
             h.friendBtn.setVisibility(View.VISIBLE);
             h.name.setText(getString(R.string.profile_full_name, profile.optString("first_name"), profile.optString("last_name")));
@@ -479,6 +496,9 @@ public class ProfileFragment extends Fragment {
                             }
                         }));
             }
+            if (com.vktea.ui.AppearanceSettings.isStyleB(h.itemView.getContext())) {
+                friendBtn.setAlpha(friendBtn.isEnabled() ? 1f : 0.5f);
+            }
             h.messageBtn.setOnClickListener(v ->
                     startActivity(new Intent(requireContext(), ChatActivity.class)
                             .putExtra(ChatActivity.EXTRA_PEER_ID, userId)
@@ -500,6 +520,14 @@ public class ProfileFragment extends Fragment {
         }
 
         private void bindGroupHead(HeadHolder h) {
+            if (com.vktea.ui.AppearanceSettings.isStyleB(h.itemView.getContext())) {
+                h.friendBtn.setBackgroundResource(R.drawable.style_b_profile_primary);
+                h.friendBtn.setTextColor(0xFF1B1027);
+                LinearLayout.LayoutParams friendLayout = (LinearLayout.LayoutParams) h.friendBtn.getLayoutParams();
+                friendLayout.width = 0;
+                friendLayout.weight = 1;
+                h.friendBtn.setLayoutParams(friendLayout);
+            }
             h.name.setText(profile.optString("name", getString(R.string.groups_profile_title)));
             MessageAvatars.bind(h.avatar, MessageAvatars.photoUrl(profile), true);
             h.lastSeen.setText(profile.optString("activity", ""));
@@ -519,6 +547,9 @@ public class ProfileFragment extends Fragment {
             h.messageBtn.setVisibility(View.GONE);
             h.friendBtn.setVisibility(visible ? View.VISIBLE : View.GONE);
             h.friendBtn.setEnabled(actionable && !membershipBusy);
+            if (com.vktea.ui.AppearanceSettings.isStyleB(h.itemView.getContext())) {
+                h.friendBtn.setAlpha(h.friendBtn.isEnabled() ? 1f : 0.5f);
+            }
             h.friendBtn.setText(pending ? R.string.group_request_pending
                     : membership == 1 ? R.string.group_leave : R.string.group_join);
             long boundGeneration = profileGeneration;
@@ -581,6 +612,30 @@ public class ProfileFragment extends Fragment {
         }
 
         private void addCounter(LinearLayout parent, int icon, String text) {
+            if (com.vktea.ui.AppearanceSettings.isStyleB(parent.getContext())) {
+                float density = getResources().getDisplayMetrics().density;
+                LinearLayout row = new LinearLayout(parent.getContext());
+                row.setOrientation(LinearLayout.VERTICAL);
+                row.setGravity(android.view.Gravity.CENTER);
+                row.setPadding(Math.round(4 * density), Math.round(8 * density),
+                        Math.round(4 * density), Math.round(8 * density));
+                row.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+                ImageView iconView = new ImageView(parent.getContext());
+                iconView.setImageResource(icon);
+                iconView.setColorFilter(com.vktea.ui.TeaColors.get(parent.getContext(), R.color.post_icons));
+                row.addView(iconView, new LinearLayout.LayoutParams(Math.round(20 * density), Math.round(20 * density)));
+                TextView label = new TextView(parent.getContext());
+                label.setText(text);
+                label.setTextColor(com.vktea.ui.TeaColors.get(parent.getContext(), R.color.almost_black));
+                label.setTextSize(13);
+                label.setGravity(android.view.Gravity.CENTER);
+                label.setMaxLines(2);
+                label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                row.addView(label, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT));
+                parent.addView(row);
+                return;
+            }
             LinearLayout row = new LinearLayout(parent.getContext());
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setPadding((int) (16 * getResources().getDisplayMetrics().density), 0, 0, 0);

@@ -50,7 +50,12 @@ public class ShareActivityTest {
     private ActivityController<OfflineShare> controller;
     private FakeRepository repository;
     @Before public void setup() { OfflineShare.repository = repository = new FakeRepository(); }
-    @After public void close() { if (controller != null) controller.close(); OfflineShare.repository = null; }
+    @After public void close() {
+        if (controller != null) controller.close();
+        OfflineShare.repository = null;
+        RuntimeEnvironment.getApplication().getSharedPreferences("appearance", Context.MODE_PRIVATE)
+                .edit().remove("style_b").commit();
+    }
 
     @Test public void missingIdentityClosesWithoutLoadingOrSending() {
         OfflineShare activity = open(new ShareAttachment("photo", 0, 0, "", false));
@@ -75,6 +80,25 @@ public class ShareActivityTest {
         // The root covers the visible sheet; its background is the palette color under test.
         View root = view(activity, R.id.share_root);
         assertEquals(page, ((ColorDrawable) root.getBackground()).getColor());
+    }
+
+    @Test public void styleBRealPhotoShareKeepsRoundedSheetAndExplicitConfirm() {
+        RuntimeEnvironment.getApplication().getSharedPreferences("appearance", Context.MODE_PRIVATE)
+                .edit().putBoolean("style_b", true).commit();
+        OfflineShare activity = open(ShareAttachment.photo(-42, 17, "synthetic-key", true));
+        assertTrue(dialog().isShowing());
+        View root = view(activity, R.id.share_root);
+        assertEquals(android.graphics.Color.TRANSPARENT, ((ColorDrawable) root.getBackground()).getColor());
+        View container = dialog().findViewById(com.google.android.material.R.id.design_bottom_sheet);
+        assertNotNull(container.getBackground());
+        view(activity, R.id.share_own_wall).performClick();
+        assertEquals(0, repository.writes.size());
+        assertEquals(View.VISIBLE, view(activity, R.id.share_confirmation_panel).getVisibility());
+        View confirm = view(activity, R.id.share_confirm);
+        assertTrue(confirm.getBackground().isStateful());
+        confirm.performClick();
+        assertEquals(1, repository.writes.size());
+        assertEquals("photo-42_17", repository.attachments.get(0).object());
     }
 
     @Test public void compactBottomPanelPreloadsRecentsAndOwnWallStillNeedsFinalConfirmation() {

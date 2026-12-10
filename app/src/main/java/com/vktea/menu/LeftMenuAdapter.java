@@ -205,7 +205,9 @@ public class LeftMenuAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
             return new SpacerViewHolder(v, viewType);
         }
         if (viewType == TYPE_HEADER) {
-            HeaderViewHolder h = new HeaderViewHolder(inflater.inflate(R.layout.item_menu_header, parent, false));
+            HeaderViewHolder h = new HeaderViewHolder(inflater.inflate(
+                    com.vktea.ui.AppearanceSettings.isStyleB(parent.getContext())
+                            ? R.layout.item_menu_header_style_b : R.layout.item_menu_header, parent, false));
             h.profile.setOnClickListener(v -> {
                 if (callback instanceof com.vktea.MainActivity) {
                     ((com.vktea.MainActivity) callback).onMenuHeaderClick();
@@ -213,7 +215,8 @@ public class LeftMenuAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
             });
             return h;
         }
-        return new ItemViewHolder(inflater.inflate(R.layout.item_menu_entry, parent, false));
+        return new ItemViewHolder(inflater.inflate(com.vktea.ui.AppearanceSettings.isStyleB(parent.getContext())
+                ? R.layout.item_menu_entry_style_b : R.layout.item_menu_entry, parent, false));
     }
 
     @Override
@@ -360,7 +363,9 @@ public class LeftMenuAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
                         .apply(com.bumptech.glide.request.RequestOptions.circleCropTransform())
                         .into(avatar);
             } else { com.bumptech.glide.Glide.with(itemView).clear(avatar); avatar.setImageDrawable(null); }
-            if (user.coverUrl != null && !user.coverUrl.isEmpty()) {
+            if (cover.getVisibility() == View.GONE) {
+                com.bumptech.glide.Glide.with(itemView).clear(cover);
+            } else if (user.coverUrl != null && !user.coverUrl.isEmpty()) {
                 com.bumptech.glide.Glide.with(itemView)
                         .load(user.coverUrl)
                         .into(cover);
@@ -401,9 +406,18 @@ public class LeftMenuAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
         void bind(MenuEntry entry, boolean selected) {
             icon.setImageResource(entry.iconRes);
             title.setText(entry.titleRes);
-            itemView.setBackgroundColor(selected
+            boolean styleB = com.vktea.ui.AppearanceSettings.isStyleB(itemView.getContext());
+            itemView.setBackgroundColor(!styleB && selected
                     ? com.vktea.ui.TeaColors.get(itemView.getContext(), R.color.menu_selected_bg)
                     : com.vktea.ui.TeaColors.get(itemView.getContext(), R.color.menu_bg));
+            if (styleB) {
+                android.graphics.drawable.GradientDrawable surface = new android.graphics.drawable.GradientDrawable();
+                surface.setColor(selected ? com.vktea.ui.TeaColors.get(itemView.getContext(), R.color.menu_selected_bg)
+                        : android.graphics.Color.TRANSPARENT);
+                surface.setCornerRadius(16 * itemView.getResources().getDisplayMetrics().density);
+                primary.setBackground(new android.graphics.drawable.RippleDrawable(
+                        android.content.res.ColorStateList.valueOf(0x33FFFFFF), surface, null));
+            }
             int iconColor = selected
                     ? com.vktea.ui.TeaColors.get(icon.getContext(), R.color.vk_blue)
                     : com.vktea.ui.TeaColors.get(icon.getContext(), R.color.menu_icon_normal);

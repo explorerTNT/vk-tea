@@ -97,6 +97,20 @@ public class SearchActivity extends com.vktea.ui.TeaActivity {
         com.vktea.util.RecyclerSteady.steady(list);
         findViewById(R.id.search_back).setOnClickListener(v -> finish());
         com.google.android.material.tabs.TabLayout tabs = findViewById(R.id.search_tabs);
+        if (com.vktea.ui.AppearanceSettings.isStyleB(this)) {
+            com.vktea.ui.StyleBCards.tabs(tabs);
+            com.vktea.ui.StyleBCards.card(input, false, 0, 0);
+            input.setPaddingRelative(dpStyleB(12), 0, dpStyleB(12), 0);
+            android.widget.LinearLayout.LayoutParams params = (android.widget.LinearLayout.LayoutParams) input.getLayoutParams();
+            params.setMarginEnd(dpStyleB(12));
+            params.topMargin = dpStyleB(5);
+            params.bottomMargin = dpStyleB(5);
+            input.setLayoutParams(params);
+            input.setTextColor(com.vktea.ui.TeaColors.get(this, R.color.almost_black));
+            input.setHintTextColor(com.vktea.ui.TeaColors.get(this, R.color.post_time));
+            state.setTextColor(com.vktea.ui.TeaColors.get(this, R.color.post_time));
+        }
+
         tabs.addOnTabSelectedListener(new com.google.android.material.tabs.TabLayout.OnTabSelectedListener() {
             @Override public void onTabSelected(com.google.android.material.tabs.TabLayout.Tab t) {
                 tab = t.getPosition();
@@ -417,10 +431,19 @@ public class SearchActivity extends com.vktea.ui.TeaActivity {
                 .putExtra(MainActivity.EXTRA_OPEN_PROFILE, result.id));
     }
 
+    private int dpStyleB(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
+
     private final class Adapter extends RecyclerView.Adapter<Adapter.Holder> {
         @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            return new Holder(LayoutInflater.from(parent.getContext())
-                    .inflate(R.layout.item_search_row, parent, false));
+            View item = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_search_row, parent, false);
+            if (com.vktea.ui.AppearanceSettings.isStyleB(parent.getContext())) {
+                com.vktea.ui.StyleBCards.card(item, true, 12, 4);
+                ((TextView) item.findViewById(R.id.search_title)).setTextColor(
+                        com.vktea.ui.TeaColors.get(parent.getContext(), R.color.almost_black));
+                ((TextView) item.findViewById(R.id.search_subtitle)).setTextColor(
+                        com.vktea.ui.TeaColors.get(parent.getContext(), R.color.post_time));
+            }
+            return new Holder(item);
         }
 
         @Override public void onBindViewHolder(@NonNull Holder holder, int position) {

@@ -67,7 +67,8 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_post);
+        setContentView(com.vktea.ui.AppearanceSettings.isStyleB(this)
+                ? R.layout.activity_post_style_b : R.layout.activity_post);
 
         post = currentPost;
         if (post == null) {
@@ -418,9 +419,12 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
         public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             LayoutInflater inflater = LayoutInflater.from(parent.getContext());
             if (viewType == TYPE_POST) {
-                return new PostCardHolder(inflater.inflate(R.layout.item_post, parent, false));
+                View card = inflater.inflate(R.layout.item_post, parent, false);
+                StyleBPostCard.apply(card);
+                return new PostCardHolder(card);
             }
-            return new CommentHolder(inflater.inflate(R.layout.item_comment, parent, false));
+            return new CommentHolder(inflater.inflate(com.vktea.ui.AppearanceSettings.isStyleB(parent.getContext())
+                    ? R.layout.item_comment_style_b : R.layout.item_comment, parent, false));
         }
 
         @Override

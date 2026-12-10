@@ -39,6 +39,9 @@ public class NotificationsFragment extends Fragment {
         return inflater.inflate(R.layout.fragment_notifications, parent, false);
     }
     @Override public void onViewCreated(@NonNull View view, @Nullable Bundle saved) {
+        if (com.vktea.ui.AppearanceSettings.isStyleB(requireContext()))
+            view.setBackgroundColor(com.vktea.ui.TeaColors.get(requireContext(), R.color.page_background));
+
         emptyState = view.findViewById(R.id.notifications_empty_state);
         empty = view.findViewById(R.id.notifications_empty);
         loading = view.findViewById(R.id.notifications_loading);

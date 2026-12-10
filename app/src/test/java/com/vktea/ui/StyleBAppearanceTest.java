@@ -30,6 +30,20 @@ public class StyleBAppearanceTest {
         AppCompatDelegate.setDefaultNightMode(AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
     }
 
+    @Test public void actionButtonHasDistinctDisabledAndKeyboardFocusStates() {
+        android.graphics.drawable.Drawable background = androidx.core.content.ContextCompat.getDrawable(app, R.drawable.style_b_auth_button).mutate();
+        assertTrue(background instanceof android.graphics.drawable.RippleDrawable);
+        android.graphics.drawable.Drawable content = ((android.graphics.drawable.RippleDrawable) background).getDrawable(0);
+        assertTrue(content instanceof android.graphics.drawable.StateListDrawable);
+        android.graphics.drawable.StateListDrawable states = (android.graphics.drawable.StateListDrawable) content;
+        states.setState(new int[]{android.R.attr.state_enabled});
+        android.graphics.drawable.Drawable normal = states.getCurrent();
+        states.setState(new int[]{android.R.attr.state_enabled, android.R.attr.state_focused});
+        assertNotSame(normal, states.getCurrent());
+        states.setState(new int[]{});
+        assertNotSame(normal, states.getCurrent());
+    }
+
     @Test public void styleBIsOptInAndPreservesPreviousModeAndPalette() {
         try (org.robolectric.android.controller.ActivityController<TeaActivity> controller =
                      Robolectric.buildActivity(TeaActivity.class).setup()) {

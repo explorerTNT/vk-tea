@@ -45,7 +45,12 @@ final class NotificationsAdapter extends RecyclerView.Adapter<NotificationsAdapt
         diff.dispatchUpdatesTo(this);
     }
     @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int type) {
-        return new Holder(LayoutInflater.from(parent.getContext()).inflate(R.layout.item_notification, parent, false));
+        View item = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_notification, parent, false);
+            if (com.vktea.ui.AppearanceSettings.isStyleB(parent.getContext())) {
+                com.vktea.ui.StyleBCards.card(item, true, 12, 4);
+                ((ViewGroup) item).getChildAt(1).setVisibility(View.GONE);
+            }
+            return new Holder(item);
     }
     @Override public void onBindViewHolder(@NonNull Holder holder, int position) {
         NotificationEvent event = items.get(position);

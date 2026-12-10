@@ -285,6 +285,7 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_chat);
+        if (com.vktea.ui.AppearanceSettings.isStyleB(this)) applyStyleB();
         View root = findViewById(R.id.chat_root);
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
             Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars()
@@ -427,6 +428,39 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
             loadPinnedMessage();
         }
         ViewCompat.requestApplyInsets(root);
+    }
+
+    /** The same views and handlers remain in use in both appearances. */
+    private void applyStyleB() {
+        int page = com.vktea.ui.TeaColors.get(this, R.color.chat_background);
+        int text = com.vktea.ui.TeaColors.get(this, R.color.chat_bubble_text);
+        android.content.res.ColorStateList light = android.content.res.ColorStateList.valueOf(text);
+        android.widget.LinearLayout composer = findViewById(R.id.chat_composer);
+        composer.setBackgroundColor(page);
+        int pad = Math.round(4 * getResources().getDisplayMetrics().density);
+        composer.setPadding(pad, pad, pad, pad);
+        // Keep every real action available, with the input adjacent to the sticker picker.
+        View sticker = findViewById(R.id.chat_stickers);
+        View voice = findViewById(R.id.chat_voice);
+        composer.removeView(sticker);
+        composer.removeView(voice);
+        EditText input = findViewById(R.id.chat_input);
+        int inputIndex = composer.indexOfChild(input);
+        composer.addView(sticker, inputIndex + 1);
+        composer.addView(voice, inputIndex + 2);
+        input.setBackgroundResource(R.drawable.style_b_chat_input);
+        input.setTextColor(text);
+        input.setHintTextColor(0xFFBFB6C8);
+        int horizontal = Math.round(12 * getResources().getDisplayMetrics().density);
+        int vertical = Math.round(10 * getResources().getDisplayMetrics().density);
+        input.setPadding(horizontal, vertical, horizontal, vertical);
+        int[] icons = {R.id.chat_attach, R.id.chat_stickers, R.id.chat_voice, R.id.chat_send};
+        for (int id : icons) androidx.core.widget.ImageViewCompat.setImageTintList(findViewById(id), light);
+        findViewById(R.id.chat_send).setBackgroundResource(R.drawable.style_b_chat_send);
+        ((TextView) findViewById(R.id.chat_peer_status)).setTextColor(0xFFD4C8DC);
+        ((TextView) findViewById(R.id.chat_state_text)).setTextColor(0xFFD4C8DC);
+        ((TextView) findViewById(R.id.chat_pinned_text)).setTextColor(text);
+        ((TextView) findViewById(R.id.chat_context_text)).setTextColor(text);
     }
 
     // Factories let the isolated QA build use synthetic transports without altering user sessions.

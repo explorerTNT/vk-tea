@@ -90,6 +90,34 @@ public class PhotosFragmentTest {
         assertEquals(4, fragment.methods.size());
     }
 
+    @Test public void styleBUsesTwoAlbumColumnsAndPreservesAlbumOpening() throws Exception {
+        android.content.SharedPreferences prefs = RuntimeEnvironment.getApplication()
+                .getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE);
+        boolean existed = prefs.contains("style_b"), previous = prefs.getBoolean("style_b", false);
+        try {
+            assertEquals(3, ((GridLayoutManager) list().getLayoutManager()).getSpanCount());
+            prefs.edit().putBoolean("style_b", true).commit();
+            controller.recreate();
+            fragment = controller.get().fragment;
+            GridLayoutManager grid = (GridLayoutManager) list().getLayoutManager();
+            assertEquals(6, grid.getSpanCount());
+            assertEquals(2, grid.getSpanSizeLookup().getSpanSize(0));
+            tab(1);
+            fragment.callbacks.get(1).success(albums());
+            assertEquals(3, grid.getSpanSizeLookup().getSpanSize(0));
+            RecyclerView.ViewHolder holder = adapter().onCreateViewHolder(list(), adapter().getItemViewType(0));
+            adapter().onBindViewHolder(holder, 0);
+            assertTrue(holder.itemView.getClipToOutline());
+            assertTrue(holder.itemView.performClick());
+            assertEquals("photos.get", fragment.methods.get(2));
+            assertTrue(fragment.params.get(2).contains("album_id=9"));
+        } finally {
+            android.content.SharedPreferences.Editor restore = prefs.edit();
+            if (existed) restore.putBoolean("style_b", previous); else restore.remove("style_b");
+            restore.commit();
+        }
+    }
+
     @Test public void detachedViewIgnoresLateCallbacksAndReloadsOnReattach() throws Exception {
         VKApi.Callback previous = fragment.callbacks.get(0);
         controller.get().getSupportFragmentManager().beginTransaction().detach(fragment).commitNow();

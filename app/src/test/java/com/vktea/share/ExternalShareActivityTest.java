@@ -47,6 +47,25 @@ public class ExternalShareActivityTest {
         Context context = RuntimeEnvironment.getApplication();
         context.getSharedPreferences("session", Context.MODE_PRIVATE).edit().clear().commit();
         context.getSharedPreferences("external_share_attempts", Context.MODE_PRIVATE).edit().clear().commit();
+        context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().remove("style_b").commit();
+    }
+    @Test public void styleBExternalShareStillNeedsExplicitPublish() {
+        Context context = RuntimeEnvironment.getApplication();
+        context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().putBoolean("style_b", true).commit();
+        Intent intent = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Synthetic share text");
+        controller = Robolectric.buildActivity(OfflineExternalShare.class, intent).setup();
+        BottomSheetDialog sheet = (BottomSheetDialog) ShadowDialog.getLatestDialog();
+        View container = sheet.findViewById(com.google.android.material.R.id.design_bottom_sheet);
+        assertNotNull(container.getBackground());
+        View root = sheet.getWindow().getDecorView();
+        findText(root, "На своей стене", Button.class).performClick();
+        assertEquals(0, transport.calls);
+        Button confirm = findText(root, "Опубликовать", Button.class);
+        assertNotNull(confirm);
+        assertTrue(confirm.getBackground().isStateful());
+        confirm.performClick();
+        assertEquals(1, transport.calls);
+        assertEquals(ExternalShareSender.Destination.OWN_WALL, transport.destination);
     }
     @Test public void opensBottomSheetWithContentAndDestinationsWithoutSending() {
         Intent intent = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, "Synthetic share text");

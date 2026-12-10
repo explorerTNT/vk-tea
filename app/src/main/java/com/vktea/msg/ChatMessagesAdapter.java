@@ -223,8 +223,21 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
     }
 
     @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        return new Holder(LayoutInflater.from(parent.getContext()).inflate(
+        Holder holder = new Holder(LayoutInflater.from(parent.getContext()).inflate(
                 viewType == 1 ? R.layout.item_msg_out : R.layout.item_msg_in, parent, false));
+        if (com.vktea.ui.AppearanceSettings.isStyleB(parent.getContext())) {
+            LinearLayout.LayoutParams date = (LinearLayout.LayoutParams) holder.date.getLayoutParams();
+            date.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+            date.gravity = android.view.Gravity.CENTER_HORIZONTAL;
+            date.topMargin = dp(holder.date, 8);
+            date.bottomMargin = dp(holder.date, 8);
+            holder.date.setLayoutParams(date);
+            holder.date.setBackgroundResource(R.drawable.style_b_chat_date);
+            holder.date.setPadding(dp(holder.date, 12), dp(holder.date, 5), dp(holder.date, 12), dp(holder.date, 5));
+            holder.date.setTextColor(0xFFDFD4E5);
+            holder.time.setTextColor(0xFFE2D5EB);
+        }
+        return holder;
     }
 
     @Override public void onBindViewHolder(@NonNull Holder holder, int position, @NonNull List<Object> payloads) {
@@ -402,7 +415,8 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
         if (drawable == null) return null;
         drawable = drawable.mutate();
         drawable.setColorFilter(new android.graphics.PorterDuffColorFilter(
-                0xFF7AA0CC, android.graphics.PorterDuff.Mode.SRC_ATOP));
+                com.vktea.ui.AppearanceSettings.isStyleB(holder.itemView.getContext())
+                        ? 0xFFE2D5EB : 0xFF7AA0CC, android.graphics.PorterDuff.Mode.SRC_ATOP));
         return drawable;
     }
 

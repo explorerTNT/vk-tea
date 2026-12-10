@@ -85,6 +85,21 @@ public class SettingsFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
 
+        if (AppearanceSettings.isStyleB(requireContext())) {
+            view.setBackgroundColor(TeaColors.get(requireContext(), R.color.page_background));
+            StyleBCards.card((View) view.findViewById(R.id.settings_style_b_switch).getParent(), false, 12, 4);
+            for (int id : new int[]{R.id.settings_header, R.id.settings_logout,
+                    R.id.settings_hide_read_receipts, R.id.settings_hide_typing,
+                    R.id.settings_message_notifications, R.id.settings_dark_theme_row,
+                    R.id.settings_app_icon, R.id.settings_theme_catalog, R.id.settings_menu_order,
+                    R.id.settings_pin_entry, R.id.settings_clear_cache, R.id.settings_report,
+                    R.id.settings_check_updates}) {
+                View row = view.findViewById(id);
+                if (row != null) StyleBCards.card(row, true, 12, 4);
+            }
+        }
+
+
         ImageView avatar = view.findViewById(R.id.settings_avatar);
         TextView name = view.findViewById(R.id.settings_name);
         TextView status = view.findViewById(R.id.settings_status);

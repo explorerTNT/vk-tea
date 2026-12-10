@@ -47,7 +47,8 @@ public class AuthActivity extends com.vktea.ui.TeaActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(R.layout.activity_auth);
+        setContentView(com.vktea.ui.AppearanceSettings.isStyleB(this)
+                ? R.layout.activity_auth_style_b : R.layout.activity_auth);
         loginField = findViewById(R.id.auth_login);
         passField = findViewById(R.id.auth_pass);
         loginButton = findViewById(R.id.auth_login_btn);

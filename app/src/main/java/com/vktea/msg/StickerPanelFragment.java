@@ -70,6 +70,7 @@ public class StickerPanelFragment extends DialogFragment {
         int padding = dp(12); root.setPadding(padding, padding, padding, 0);
         status = new TextView(requireContext());
         status.setTextSize(14); status.setPadding(dp(4), dp(6), dp(4), dp(6));
+        if (com.vktea.ui.AppearanceSettings.isStyleB(requireContext())) status.setTextColor(0xFFE0D6E6);
         root.addView(status, new LinearLayout.LayoutParams(-1, -2));
         progress = new ProgressBar(requireContext());
         LinearLayout.LayoutParams spinner = new LinearLayout.LayoutParams(dp(32), dp(32));
@@ -84,7 +85,9 @@ public class StickerPanelFragment extends DialogFragment {
         RecyclerView grid = new RecyclerView(requireContext());
         grid.setLayoutManager(new GridLayoutManager(requireContext(), 4));
         adapter = new StickerAdapter(); grid.setAdapter(adapter);
-        root.addView(grid, new LinearLayout.LayoutParams(-1, dp(300)));
+        int gridHeight = com.vktea.ui.AppearanceSettings.isStyleB(requireContext())
+                ? Math.min(dp(300), Math.round(getResources().getDisplayMetrics().heightPixels * .36f)) : dp(300);
+        root.addView(grid, new LinearLayout.LayoutParams(-1, gridHeight));
         AlertDialog dialog = new AlertDialog.Builder(requireContext()).setTitle(R.string.stickers_title)
                 .setView(root).setNegativeButton(android.R.string.cancel, (d, w) -> dismiss()).create();
         model.state().observe(this, this::render);
@@ -95,6 +98,14 @@ public class StickerPanelFragment extends DialogFragment {
     @NonNull ViewModelProvider.Factory stickerModelFactory() { return getDefaultViewModelProviderFactory(); }
     @Override public void onStart() {
         super.onStart();
+        Dialog panel = getDialog();
+        if (panel != null && panel.getWindow() != null
+                && com.vktea.ui.AppearanceSettings.isStyleB(requireContext())) {
+            android.view.Window window = panel.getWindow();
+            window.setBackgroundDrawableResource(R.drawable.style_b_sticker_panel);
+            window.setGravity(Gravity.BOTTOM);
+            window.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
         if (model != null) {
             model.checkSession();
             StickerPanelViewModel.State value = model.state().getValue();
@@ -190,13 +201,28 @@ public class StickerPanelFragment extends DialogFragment {
             Button button = new Button(parent.getContext());
             button.setLayoutParams(new RecyclerView.LayoutParams(-2, -2));
             button.setAllCaps(false);
+            if (com.vktea.ui.AppearanceSettings.isStyleB(parent.getContext())) {
+                button.setBackgroundTintList(null);
+                button.setBackgroundResource(R.drawable.style_b_sticker_pack);
+                button.setTextColor(0xFFF5F1F8);
+                button.setSingleLine(true);
+                button.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                button.setMaxWidth(dp(160));
+                button.setMinHeight(dp(48));
+                button.setPadding(dp(14), 0, dp(14), 0);
+                RecyclerView.LayoutParams params = (RecyclerView.LayoutParams) button.getLayoutParams();
+                params.setMarginEnd(dp(6));
+                button.setLayoutParams(params);
+            }
             return new Holder(button);
         }
         @Override public void onBindViewHolder(@NonNull Holder holder, int position) {
             StickerPack pack = items.get(position);
             holder.button.setText(pack.title.isEmpty() ? getString(R.string.stickers_pack_fallback, position + 1) : pack.title);
             holder.button.setEnabled(enabled);
-            holder.button.setAlpha(position == current ? 1f : .65f);
+            boolean styleB = com.vktea.ui.AppearanceSettings.isStyleB(holder.button.getContext());
+            holder.button.setSelected(position == current);
+            holder.button.setAlpha(styleB || position == current ? 1f : .65f);
             holder.button.setOnClickListener(v -> {
                 int index = holder.getBindingAdapterPosition();
                 if (!enabled || index == RecyclerView.NO_POSITION) return;

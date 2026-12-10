@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/viewer_b_details" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:background="@drawable/style_b_audio_card" android:gravity="center_vertical" android:orientation="horizontal"
+    android:paddingStart="12dp" android:paddingTop="8dp" android:paddingEnd="12dp" android:paddingBottom="8dp"
+    android:clickable="false" android:focusable="false" android:visibility="gone">
+    <ImageView android:id="@+id/viewer_b_avatar" android:layout_width="40dp" android:layout_height="40dp"
+        android:layout_marginEnd="10dp" android:contentDescription="@null" android:scaleType="centerCrop"
+        android:visibility="gone" />
+    <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+        android:orientation="vertical" android:clickable="false" android:focusable="false">
+        <TextView android:id="@+id/viewer_b_owner" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textColor="#F9F5FB" android:textStyle="bold" android:textSize="14sp" android:maxLines="1" android:ellipsize="end" />
+        <TextView android:id="@+id/viewer_b_text" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textColor="#F9F5FB" android:textSize="13sp" android:maxLines="2" android:ellipsize="end" />
+        <TextView android:id="@+id/viewer_b_date" android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:textColor="#C2B9C8" android:textSize="12sp" android:maxLines="1" android:ellipsize="end" />
+    </LinearLayout>
+</LinearLayout>

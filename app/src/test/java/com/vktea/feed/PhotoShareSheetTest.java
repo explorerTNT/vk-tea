@@ -52,6 +52,7 @@ public class PhotoShareSheetTest {
     }
     @After public void clear() {
         sheet.destroy(); activity.close(); model.onCleared();
+        RuntimeEnvironment.getApplication().getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().clear().commit();
         for (Dialog dialog : new ArrayList<>(ShadowDialog.getShownDialogs())) dialog.dismiss();
         shadowOf(Looper.getMainLooper()).idle();
     }
@@ -77,6 +78,21 @@ public class PhotoShareSheetTest {
         assertFalse(composer.getButton(AlertDialog.BUTTON_POSITIVE).isEnabled());
         composer.getButton(AlertDialog.BUTTON_POSITIVE).performClick(); assertEquals(1, repository.sends.size());
     }
+    @Test public void styleBStillRequiresExplicitRecipientConfirmation() {
+        RuntimeEnvironment.getApplication().getSharedPreferences("appearance", Context.MODE_PRIVATE)
+                .edit().putBoolean("style_b", true).commit();
+        open();
+        BottomSheetDialog shown = (BottomSheetDialog) ShadowDialog.getLatestDialog();
+        assertNotNull(shown.findViewById(com.google.android.material.R.id.design_bottom_sheet).getBackground());
+        ((LinearLayout) shown.findViewById(R.id.photo_share_recipients)).getChildAt(0).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        AlertDialog confirm = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertTrue(confirm.isShowing());
+        assertEquals(0, repository.sends.size());
+        confirm.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        assertEquals(1, repository.sends.size());
+    }
+
     @Test public void replacementControllerKeepsPendingConfirmationAndCannotReplaySend() {
         open(); model.selectRecipient(PhotoShareViewModelTest.recipient(7)); model.setDraft("Synthetic retained"); model.send();
         int id = repository.ids.get(0);

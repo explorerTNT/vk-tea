@@ -32,11 +32,14 @@ public final class AppearanceSettings {
     private static SharedPreferences prefs(Context context) { return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE); }
 
     /** Style B is opt-in and does not replace the user’s saved theme or palette. */
-    public static boolean isStyleB(Context context) { return prefs(context).getBoolean(KEY_STYLE_B, false); }
+    public static boolean isStyleB(Context context) {
+        try { return prefs(context).getBoolean(KEY_STYLE_B, false); }
+        catch (ClassCastException malformedPreference) { return false; }
+    }
 
     public static void setStyleB(Activity activity, boolean enabled) {
         SharedPreferences p = prefs(activity);
-        if (p.getBoolean(KEY_STYLE_B, false) == enabled) return;
+        if (isStyleB(activity) == enabled) return;
         p.edit().putBoolean(KEY_STYLE_B, enabled)
                 .putLong(REVISION, p.getLong(REVISION, 0) + 1).apply();
         apply(activity);

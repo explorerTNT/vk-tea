@@ -162,6 +162,41 @@ public class AudioNavigationTest {
         assertEquals(1, OfflineCatalogRepository.searchCalls);
     }
 
+    @Test public void styleBArtistAndSimilarHandoffsKeepTheirOneTimeBehavior() {
+        android.content.SharedPreferences prefs = RuntimeEnvironment.getApplication()
+                .getSharedPreferences("appearance", Context.MODE_PRIVATE);
+        boolean existed = prefs.contains("style_b"), previous = prefs.getBoolean("style_b", false);
+        prefs.edit().putBoolean("style_b", true).commit();
+        try {
+            launch(null);
+            Intent artist = ArtistSearchRequest.create(activity(), "Synthetic Artist", Session.generation());
+            Intent replay = new Intent(artist);
+            activityController.newIntent(artist);
+            shadowOf(android.os.Looper.getMainLooper()).idle();
+            executeNavigation();
+            assertTrue(currentFragment() instanceof AudioFragment);
+            assertEquals(1, OfflineCatalogRepository.searchCalls);
+            assertEquals("Synthetic Artist", OfflineCatalogRepository.lastQuery);
+            activityController.newIntent(replay);
+            shadowOf(android.os.Looper.getMainLooper()).idle();
+            executeNavigation();
+            assertEquals(1, OfflineCatalogRepository.searchCalls);
+
+            Intent similar = SimilarTracksRequest.create(activity(),
+                    new MediaItem.Builder().setMediaId("vk-audio:-42_9").build(), Session.generation());
+            activityController.newIntent(similar);
+            shadowOf(android.os.Looper.getMainLooper()).idle();
+            executeNavigation();
+            assertTrue(currentFragment() instanceof AudioFragment);
+            assertEquals(1, OfflineCatalogRepository.similarCalls);
+            assertEquals("-42_9", OfflineCatalogRepository.lastTarget);
+        } finally {
+            android.content.SharedPreferences.Editor restore = prefs.edit();
+            if (existed) restore.putBoolean("style_b", previous); else restore.remove("style_b");
+            restore.commit();
+        }
+    }
+
     @Test public void similarHandoffIsOneTimePrivateAndSurvivesRotation() {
         launch(null);
         Intent intent = SimilarTracksRequest.create(activity(),

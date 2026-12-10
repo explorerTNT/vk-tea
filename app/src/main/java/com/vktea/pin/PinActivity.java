@@ -29,11 +29,16 @@ public class PinActivity extends AppCompatActivity {
         LinearLayout root = PinUi.root(this);
         TextView title = PinUi.label(this, R.string.pin_lock_title); title.setTextSize(24);
         root.addView(title);
-        pin = PinUi.input(this, R.string.pin_current); root.addView(pin, new LinearLayout.LayoutParams(-1, -2));
+        pin = PinUi.input(this, R.string.pin_current); root.addView(pin, PinUi.inputLayout(this));
         status = PinUi.label(this, R.string.pin_description); root.addView(status);
-        submit = new Button(this); submit.setText(R.string.pin_submit); root.addView(submit);
+        submit = new Button(this); submit.setText(R.string.pin_submit); PinUi.addAction(root, submit);
         submit.setOnClickListener(v -> verify());
-        setContentView(root);
+        if (PinUi.isStyleB(this)) {
+            android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+            scroll.setFillViewport(true);
+            scroll.addView(root);
+            setContentView(scroll);
+        } else setContentView(root);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() { moveTaskToBack(true); }
         });

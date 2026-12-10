@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ripple xmlns:android="http://schemas.android.com/apk/res/android" android:color="#66FFFFFF">
+    <item>
+        <selector>
+            <item android:state_enabled="false">
+                <shape><solid android:color="#604673"/><corners android:radius="22dp"/></shape>
+            </item>
+            <item android:state_focused="true">
+                <shape><gradient android:angle="270" android:startColor="#C997FF" android:endColor="#9654EC"/>
+                    <stroke android:width="2dp" android:color="#FFF5F1F8"/><corners android:radius="22dp"/></shape>
+            </item>
+            <item>
+                <shape><gradient android:angle="270" android:startColor="#C997FF" android:endColor="#9654EC"/>
+                    <corners android:radius="22dp"/></shape>
+            </item>
+        </selector>
+    </item>
+</ripple>

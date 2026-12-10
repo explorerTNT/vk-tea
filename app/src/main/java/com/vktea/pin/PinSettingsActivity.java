@@ -31,12 +31,12 @@ public class PinSettingsActivity extends AppCompatActivity {
         LinearLayout root = PinUi.root(this);
         TextView title = PinUi.label(this, R.string.pin_settings_title); title.setTextSize(24); root.addView(title);
         root.addView(PinUi.label(this, R.string.pin_description));
-        current = PinUi.input(this, R.string.pin_current); root.addView(current, new LinearLayout.LayoutParams(-1, -2));
-        next = PinUi.input(this, R.string.pin_new); root.addView(next, new LinearLayout.LayoutParams(-1, -2));
-        confirm = PinUi.input(this, R.string.pin_confirm); root.addView(confirm, new LinearLayout.LayoutParams(-1, -2));
+        current = PinUi.input(this, R.string.pin_current); root.addView(current, PinUi.inputLayout(this));
+        next = PinUi.input(this, R.string.pin_new); root.addView(next, PinUi.inputLayout(this));
+        confirm = PinUi.input(this, R.string.pin_confirm); root.addView(confirm, PinUi.inputLayout(this));
         status = PinUi.label(this, R.string.pin_working); root.addView(status);
-        save = new Button(this); root.addView(save); save.setOnClickListener(v -> save());
-        disable = new Button(this); disable.setText(R.string.pin_disable); root.addView(disable); disable.setOnClickListener(v -> disable());
+        save = new Button(this); PinUi.addAction(root, save); save.setOnClickListener(v -> save());
+        disable = new Button(this); disable.setText(R.string.pin_disable); PinUi.addAction(root, disable); disable.setOnClickListener(v -> disable());
         ScrollView scroll = new ScrollView(this); scroll.addView(root); setContentView(scroll);
         configure(PinStore.State.ERROR, true);
     }

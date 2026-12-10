@@ -21,6 +21,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.vktea.R;
 import com.vktea.ui.AppearanceSettings;
 import com.vktea.ui.StyleBMiniPlayerPreview;
+import com.vktea.ui.StyleBBottomBar;
 import com.vktea.ui.TeaActivity;
 import com.vktea.ui.TeaColors;
 
@@ -105,6 +106,10 @@ public final class StyleBPreviewActivity extends TeaActivity {
         mini = new StyleBMiniPlayerPreview(this);
         mini.view().findViewById(R.id.audio_mini_open).setOnClickListener(v -> showPlayer());
         page.addView(mini.view(), new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        StyleBBottomBar bar = new StyleBBottomBar(this, ignored -> { });
+        bar.setSelectedSection(R.id.menu_messages);
+        page.addView(bar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         setContentView(page);
     }

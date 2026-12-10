@@ -216,7 +216,11 @@ public class AudioFragment extends Fragment {
         refresh = view.findViewById(R.id.audio_list_refresh);
         list = view.findViewById(R.id.audio_queue);
         if (AppearanceSettings.isStyleB(requireContext())) {
+            view.setBackgroundColor(0xFF141119);
             shuffle.setBackgroundResource(R.drawable.style_b_audio_shuffle);
+            sourceLabel.setTextColor(0xFFF9F5FB);
+            sourceLabel.setTextSize(17);
+            sourceLabel.setTypeface(sourceLabel.getTypeface(), android.graphics.Typeface.BOLD);
             LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) shuffle.getLayoutParams();
             int margin = Math.round(12 * getResources().getDisplayMetrics().density);
             params.setMargins(margin, margin / 2, margin, margin / 2);
@@ -249,7 +253,8 @@ public class AudioFragment extends Fragment {
                 }
             }
         });
-        refresh.setColorSchemeColors(ContextCompat.getColor(requireContext(), R.color.audio_accent));
+        refresh.setColorSchemeColors(AppearanceSettings.isStyleB(requireContext()) ? 0xFFC69AFF
+                : ContextCompat.getColor(requireContext(), R.color.audio_accent));
         refresh.setOnChildScrollUpCallback((parent, child) -> list.canScrollVertically(-1));
         refresh.setOnRefreshListener(() -> {
             suppressAutomaticLoad = false;
@@ -515,6 +520,7 @@ public class AudioFragment extends Fragment {
         input.setPadding(padding, padding / 2, padding, padding / 2);
         input.setSingleLine(true);
         input.setHint(R.string.audio_list_search_hint);
+        styleAudioInput(input);
         input.setText(searchQuery);
         input.setSelection(input.length());
         input.addTextChangedListener(new TextWatcher() {
@@ -557,7 +563,24 @@ public class AudioFragment extends Fragment {
     }
 
     private Context audioTheme() {
-        return new android.view.ContextThemeWrapper(requireContext(), R.style.Theme_VKTea_AudioPlayer);
+        android.view.ContextThemeWrapper themed = new android.view.ContextThemeWrapper(
+                requireContext(), R.style.Theme_VKTea_AudioPlayer);
+        if (AppearanceSettings.isStyleB(requireContext())) {
+            themed.getTheme().applyStyle(R.style.TeaPaletteStyleB, true);
+            themed.getTheme().applyStyle(R.style.StyleBAudioDialogOverlay, true);
+        }
+        return themed;
+    }
+
+    private void styleAudioInput(EditText input) {
+        if (!AppearanceSettings.isStyleB(requireContext())) return;
+        input.setBackgroundResource(R.drawable.style_b_audio_field);
+        input.setTextColor(0xFFF9F5FB);
+        input.setHintTextColor(0xFFC2B9C8);
+        int horizontal = Math.round(16 * getResources().getDisplayMetrics().density);
+        int vertical = Math.round(10 * getResources().getDisplayMetrics().density);
+        input.setPadding(horizontal, vertical, horizontal, vertical);
+        input.setMinHeight(Math.round(48 * getResources().getDisplayMetrics().density));
     }
 
     private void setSearchQuery(String query) {
@@ -907,9 +930,17 @@ public class AudioFragment extends Fragment {
         container.addView(stateText);
         ListView choices = new ListView(themed);
         choices.setId(R.id.audio_playlists_choices);
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(themed, android.R.layout.simple_list_item_1, new ArrayList<>());
+        boolean styleB = AppearanceSettings.isStyleB(requireContext());
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(themed,
+                styleB ? R.layout.item_audio_playlist_style_b : android.R.layout.simple_list_item_1,
+                android.R.id.text1, new ArrayList<>());
         adapter.setNotifyOnChange(false);
         choices.setAdapter(adapter);
+        if (styleB) {
+            choices.setDivider(null);
+            choices.setBackgroundColor(0xFF17131D);
+            choices.setClipToPadding(false);
+        }
         int height = Math.min(Math.round(400 * getResources().getDisplayMetrics().density),
                 Math.round(getResources().getDisplayMetrics().heightPixels * 0.45f));
         container.addView(choices, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height));
@@ -988,6 +1019,7 @@ public class AudioFragment extends Fragment {
     private void createPlaylist(long pickerGeneration) {
         EditText input = new EditText(audioTheme());
         input.setSingleLine(true);
+        styleAudioInput(input);
         new AlertDialog.Builder(audioTheme()).setTitle(R.string.audio_create_playlist).setView(input)
                 .setPositiveButton(R.string.audio_create_playlist, (dialog, which) -> {
                     String title = input.getText().toString().trim();
@@ -1022,6 +1054,7 @@ public class AudioFragment extends Fragment {
         if (actionPending || catalog.isPlaylistMutationPending() || !canRenamePlaylist(selected)) return;
         EditText input = new EditText(audioTheme());
         input.setSingleLine(true);
+        styleAudioInput(input);
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(255)});
         input.setText(selected.title);
         input.setSelection(input.length());

@@ -109,6 +109,13 @@ public class PhotosFragment extends Fragment {
             }
         });
         GridLayoutManager grid = createGridLayoutManager();
+        if (com.vktea.ui.AppearanceSettings.isStyleB(requireContext())) {
+            // Six virtual spans give two album cards or three photographs per row.
+            grid.setSpanCount(6);
+            grid.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
+                @Override public int getSpanSize(int position) { return adapter.isAlbumMode() ? 3 : 2; }
+            });
+        }
         list.setLayoutManager(grid);
         list.setAdapter(adapter);
         com.vktea.util.RecyclerSteady.steady(list);
@@ -143,6 +150,7 @@ public class PhotosFragment extends Fragment {
             updateActions();
         });
         com.google.android.material.tabs.TabLayout tabs = view.findViewById(R.id.photos_tabs);
+        if (com.vktea.ui.AppearanceSettings.isStyleB(requireContext())) com.vktea.ui.StyleBCards.tabs(tabs);
         if (albumsTab) tabs.getTabAt(1).select();
         tabs
                 .addOnTabSelectedListener(new com.google.android.material.tabs.TabLayout.OnTabSelectedListener() {

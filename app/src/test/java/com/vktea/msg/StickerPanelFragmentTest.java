@@ -75,6 +75,37 @@ public class StickerPanelFragmentTest {
         assertEquals(1, activity.get().getSupportFragmentManager().getFragments().size());
     }
 
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    @Test public void styleBPanelShowsRealPacksAndSendingStillRequiresStickerTap() {
+        android.content.SharedPreferences prefs = RuntimeEnvironment.getApplication()
+                .getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE);
+        boolean old = prefs.getBoolean("style_b", false);
+        prefs.edit().putBoolean("style_b", true).commit();
+        try {
+            TestPanel panel = new TestPanel();
+            Bundle args = new Bundle(); args.putLong("peer", 42); panel.setArguments(args);
+            panel.showNow(activity.get().getSupportFragmentManager(), "style-b-panel");
+            repo.loadCallback.success(Arrays.asList(new StickerPack(1, "Synthetic", Arrays.asList(ITEM))));
+            assertEquals(android.view.Gravity.BOTTOM, panel.getDialog().getWindow().getAttributes().gravity);
+            assertEquals(0, repo.sends);
+            RecyclerView strip = ReflectionHelpers.getField(panel, "packs");
+            RecyclerView.Adapter packs = strip.getAdapter();
+            RecyclerView.ViewHolder pack = packs.onCreateViewHolder(strip, 0);
+            packs.onBindViewHolder(pack, 0);
+            assertTrue(pack.itemView.isSelected());
+            RecyclerView.Adapter stickers = ReflectionHelpers.getField(panel, "adapter");
+            RecyclerView grid = new RecyclerView(activity.get());
+            RecyclerView.ViewHolder sticker = stickers.onCreateViewHolder(grid, 0);
+            stickers.onBindViewHolder(sticker, 0);
+            assertEquals(android.graphics.Color.TRANSPARENT,
+                    ((android.graphics.drawable.ColorDrawable) sticker.itemView.getBackground()).getColor());
+            sticker.itemView.performClick();
+            assertEquals(1, repo.sends);
+        } finally {
+            prefs.edit().putBoolean("style_b", old).commit();
+        }
+    }
+
     @Test public void messageStickerOpensItsPackWithoutSendingAndCanFindPackByStickerId() {
         TestPanel panel = new TestPanel();
         Bundle args = new Bundle(); args.putLong("peer", 42); args.putLong("target_pack", 2); args.putLong("target_sticker", 17);

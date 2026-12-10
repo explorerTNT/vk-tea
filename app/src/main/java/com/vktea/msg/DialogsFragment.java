@@ -119,6 +119,12 @@ public class DialogsFragment extends Fragment {
         refresh = view.findViewById(R.id.dialogs_refresh);
         offlineNotice = view.findViewById(R.id.dialogs_offline_notice);
         RecyclerView list = view.findViewById(R.id.dialogs_list);
+        if (com.vktea.ui.AppearanceSettings.isStyleB(requireContext())) {
+            list.setBackgroundColor(com.vktea.ui.TeaColors.get(requireContext(), R.color.page_background));
+            list.setClipToPadding(false);
+            list.setPadding(0, Math.round(8 * getResources().getDisplayMetrics().density), 0,
+                    Math.round(8 * getResources().getDisplayMetrics().density));
+        }
         list.setLayoutManager(new LinearLayoutManager(requireContext()));
         adapter = new DialogsAdapter();
         adapter.setPrivacyListener(dialog -> {

@@ -727,6 +727,43 @@ public class AudioListUiTest {
         assertEquals("vk-audio:17_2", playback.items.get(playback.currentIndex).mediaId);
     }
 
+    @Test public void styleBSearchAndPlaylistPickerKeepRealFilteringAndNavigation() throws Exception {
+        android.content.SharedPreferences prefs = RuntimeEnvironment.getApplication()
+                .getSharedPreferences("appearance", Context.MODE_PRIVATE);
+        boolean old = prefs.getBoolean("style_b", false);
+        prefs.edit().putBoolean("style_b", true).commit();
+        try {
+            repository.success(new VkAudioPage(2, Arrays.asList(track(1, "First", "Artist"),
+                    track(2, "Second", "Target")), 2));
+            fragment.showAudioSearch();
+            AlertDialog search = (AlertDialog) ShadowDialog.getLatestDialog();
+            EditText input = findInput(search.getWindow().getDecorView());
+            assertEquals(0xFFF9F5FB, input.getCurrentTextColor());
+            assertNotNull(input.getBackground());
+            input.setText("Target");
+            assertEquals(1, list().getAdapter().getItemCount());
+            assertEquals(1, repository.calls.size());
+            search.dismiss();
+
+            java.lang.reflect.Method show = AudioFragment.class.getDeclaredMethod("showPlaylists", VkAudioTrack.class);
+            show.setAccessible(true);
+            show.invoke(fragment, new Object[]{null});
+            AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+            repository.playlistCallbacks.get(0).onSuccess(new VkAudioPlaylistPage(1, 1,
+                    Collections.singletonList(new VkAudioPlaylist(1, 7, "Real playlist", ""))));
+            ListView choices = dialog.findViewById(R.id.audio_playlists_choices);
+            View row = choices.getAdapter().getView(0, null, choices);
+            TextView label = row.findViewById(android.R.id.text1);
+            assertEquals("Real playlist", label.getText().toString());
+            assertNotNull(label.getBackground());
+            choices.performItemClick(row, 0, 0);
+            assertEquals(7, model.getPlaylist().id);
+            assertEquals(0, playback.replacements);
+        } finally {
+            prefs.edit().putBoolean("style_b", old).commit();
+        }
+    }
+
     @Test
     public void currentIndicatorFollowsIdWhenPlaybackQueueHasDifferentOrder() {
         VkAudioTrack first = track(1, "First", "Artist");

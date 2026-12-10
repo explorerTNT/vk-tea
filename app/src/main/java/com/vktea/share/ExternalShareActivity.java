@@ -82,12 +82,14 @@ public class ExternalShareActivity extends com.vktea.ui.TeaActivity {
     }
 
     private void buildSheet() {
-        sheet = new BottomSheetDialog(this, R.style.Theme_VKTea_PhotoShare);
+        boolean styleB = com.vktea.ui.AppearanceSettings.isStyleB(this);
+        sheet = new BottomSheetDialog(this, styleB ? R.style.Theme_VKTea_PhotoShareB : R.style.Theme_VKTea_PhotoShare);
         root = column(); root.setPadding(dp(20), dp(14), dp(20), dp(14));
         TextView heading = label("Поделиться в VK Tea", 20);
         root.addView(heading);
 
         text = new EditText(this); text.setHint("Текст или ссылка"); text.setMinLines(2); text.setMaxLines(5);
+        if (styleB) ShareStyleB.field(text);
         text.setFilters(new InputFilter[]{new InputFilter.LengthFilter(65536)});
         text.addTextChangedListener(watch(value -> { if (!binding) model.setText(value); }));
         root.addView(text, new LinearLayout.LayoutParams(-1, -2));
@@ -108,17 +110,21 @@ public class ExternalShareActivity extends com.vktea.ui.TeaActivity {
         back = choice("‹ Назад к выбору", this::goBack); root.addView(back);
         destination = label("", 16); root.addView(destination);
         query = new EditText(this); query.setSingleLine(true); query.setHint("Поиск");
+        if (styleB) ShareStyleB.field(query);
         query.addTextChangedListener(watch(value -> { if (!binding) model.setQuery(value); }));
         root.addView(query, new LinearLayout.LayoutParams(-1, -2));
         ScrollView scroll = new ScrollView(this); targets = column(); scroll.addView(targets);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, dp(200)));
         status = label("", 14); root.addView(status);
         retry = choice("Повторить загрузку списка", () -> model.retryLookup()); root.addView(retry);
-        confirm = choice("Отправить", () -> model.submit()); root.addView(confirm);
+        confirm = choice("Отправить", () -> model.submit());
+        if (styleB) ShareStyleB.confirm(confirm);
+        root.addView(confirm);
         ScrollView surface = new ScrollView(this); surface.setFillViewport(false); surface.addView(root);
         sheet.setContentView(surface);
         sheet.setOnDismissListener(dialog -> { if (!destroying) finish(); });
         sheet.show();
+        if (styleB) ShareStyleB.sheet(sheet);
     }
 
     private void render(State s) {
@@ -182,6 +188,7 @@ public class ExternalShareActivity extends com.vktea.ui.TeaActivity {
             MessageAvatars.bind(avatar, target.photo, target.id < 0 || target.id >= 2_000_000_000L || model.kind == Kind.COMMUNITY);
             TextView title = label(target.title, 16); title.setPadding(dp(12), 0, 0, 0); item.addView(title);
             item.setOnClickListener(v -> model.select(target)); targets.addView(item);
+            if (com.vktea.ui.AppearanceSettings.isStyleB(this)) com.vktea.ui.StyleBCards.card(item, false, 0, 4);
         }
     }
 
@@ -193,7 +200,11 @@ public class ExternalShareActivity extends com.vktea.ui.TeaActivity {
     private LinearLayout column() { LinearLayout v = new LinearLayout(this); v.setOrientation(LinearLayout.VERTICAL); return v; }
     private LinearLayout row() { LinearLayout v = new LinearLayout(this); v.setOrientation(LinearLayout.HORIZONTAL); return v; }
     private LinearLayout.LayoutParams weighted() { return new LinearLayout.LayoutParams(0, -2, 1); }
-    private Button choice(String title, Runnable action) { Button b = new Button(this); b.setText(title); b.setOnClickListener(v -> action.run()); return b; }
+    private Button choice(String title, Runnable action) {
+        Button b = new Button(this); b.setText(title); b.setOnClickListener(v -> action.run());
+        if (com.vktea.ui.AppearanceSettings.isStyleB(this)) ShareStyleB.choice(b);
+        return b;
+    }
     private TextView label(String value, int size) { TextView v = new TextView(this); v.setText(value); v.setTextSize(size); return v; }
     private int dp(int value) { return Math.round(value * getResources().getDisplayMetrics().density); }
     private static void setText(EditText input, String value) {

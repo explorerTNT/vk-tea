@@ -2,7 +2,6 @@ package com.vktea.feed;
 
 import android.content.Intent;
 import android.content.res.ColorStateList;
-import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.text.method.LinkMovementMethod;
 import android.view.LayoutInflater;
@@ -14,7 +13,6 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
-import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -23,8 +21,6 @@ import com.bumptech.glide.request.RequestOptions;
 import com.vktea.R;
 import com.vktea.api.VKApi;
 import com.vktea.auth.AuthWebViewActivity;
-import com.vktea.ui.AppearanceSettings;
-import com.vktea.ui.TeaColors;
 import com.vktea.util.VkTextUtils;
 
 import org.json.JSONObject;
@@ -125,19 +121,7 @@ public class FeedAdapter extends RecyclerView.Adapter<FeedAdapter.PostViewHolder
     @Override
     public PostViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         View item = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_post, parent, false);
-        if (AppearanceSettings.isStyleB(parent.getContext())) {
-            float density = parent.getResources().getDisplayMetrics().density;
-            GradientDrawable card = new GradientDrawable();
-            card.setColor(TeaColors.get(parent.getContext(), R.color.bg_card));
-            card.setCornerRadius(18 * density);
-            item.setBackground(card);
-            item.setClipToOutline(true);
-            ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) item.getLayoutParams();
-            params.setMarginStart(Math.round(12 * density));
-            params.setMarginEnd(Math.round(12 * density));
-            params.bottomMargin = Math.round(10 * density);
-            item.setLayoutParams(params);
-        }
+        StyleBPostCard.apply(item);
         return new PostViewHolder(item);
     }
 

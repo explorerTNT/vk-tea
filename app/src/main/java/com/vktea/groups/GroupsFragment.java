@@ -82,6 +82,12 @@ public class GroupsFragment extends Fragment {
     }
 
     @Override public void onViewCreated(@NonNull View view, @Nullable Bundle saved) {
+        if (com.vktea.ui.AppearanceSettings.isStyleB(requireContext())) {
+            view.setBackgroundColor(com.vktea.ui.TeaColors.get(requireContext(), R.color.page_background));
+            com.vktea.ui.StyleBCards.tabs(view.findViewById(R.id.groups_tabs));
+            com.vktea.ui.StyleBCards.card((View) view.findViewById(R.id.groups_search).getParent(), false, 12, 8);
+        }
+
         tabs = view.findViewById(R.id.groups_tabs);
         search = view.findViewById(R.id.groups_search);
         clear = view.findViewById(R.id.groups_clear_search);

@@ -51,6 +51,11 @@ public class DocumentsFragment extends Fragment {
     }
     @Override public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
         search = view.findViewById(R.id.documents_search); clear = view.findViewById(R.id.documents_clear);
+        if (com.vktea.ui.AppearanceSettings.isStyleB(requireContext())) {
+            view.setBackgroundColor(com.vktea.ui.TeaColors.get(requireContext(), R.color.page_background));
+            com.vktea.ui.StyleBCards.card((View) search.getParent(), false, 12, 8);
+        }
+
         notice = view.findViewById(R.id.documents_notice); noticeRow = view.findViewById(R.id.documents_notice_row);
         empty = view.findViewById(R.id.documents_empty); emptyState = view.findViewById(R.id.documents_empty_state);
         more = view.findViewById(R.id.documents_more); more.setOnClickListener(v -> model.loadNext());
@@ -167,7 +172,11 @@ public class DocumentsFragment extends Fragment {
             diff.dispatchUpdatesTo(this);
         }
         @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            return new Holder(LayoutInflater.from(parent.getContext()).inflate(R.layout.item_document, parent, false));
+            View item = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_document, parent, false);
+            if (com.vktea.ui.AppearanceSettings.isStyleB(parent.getContext())) {
+                com.vktea.ui.StyleBCards.card(item, true, 12, 4);
+            }
+            return new Holder(item);
         }
         @Override public void onBindViewHolder(@NonNull Holder holder, int position) {
             DocumentItem item = items.get(position); Context context = holder.itemView.getContext();

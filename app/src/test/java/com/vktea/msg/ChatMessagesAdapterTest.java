@@ -52,6 +52,8 @@ public class ChatMessagesAdapterTest {
         try {
             ChatAttachment sticker = attachment("sticker", "Стикер", "https://example.invalid/sticker.png", 128, 128, 0);
             ChatMessagesAdapter.Holder holder = adapter.onCreateViewHolder(new FrameLayout(context), 1);
+            assertEquals(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, holder.date.getLayoutParams().width);
+            assertNotNull(holder.date.getBackground());
             adapter.replaceAll(Collections.singletonList(message(true, 1, "Текст")));
             adapter.onBindViewHolder(holder, 0);
             assertNotNull(holder.bubble.getBackground());

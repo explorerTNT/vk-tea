@@ -66,6 +66,8 @@ public class PinUiFlowTest {
     }
     @After public void cleanup() {
         tasks.clear(); PinUi.setFactoryForTests(null); PinUi.setExecutorForTests(null); PinGuard.resetForTests();
+        org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE)
+                .edit().remove("style_b").commit();
     }
     private void runWork() { assertFalse(tasks.isEmpty()); tasks.remove().run(); shadowOf(Looper.getMainLooper()).idle(); }
 
@@ -95,6 +97,25 @@ public class PinUiFlowTest {
         assertTrue(PinGuard.isLocked(activity)); assertFalse(activity.isFinishing());
         controller.pause().stop().destroy();
     }
+    @Test public void styleBWrongPinStillClearsInputAndKeepsWindowSecure() {
+        org.robolectric.RuntimeEnvironment.getApplication().getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("style_b", true).commit();
+        assertEquals(PinStore.Code.OK, store.create("1234".toCharArray()).code);
+        ActivityController<PinActivity> controller = Robolectric.buildActivity(PinActivity.class).setup();
+        PinActivity activity = controller.get();
+        assertNotEquals(0, activity.getWindow().getAttributes().flags & android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        EditText input = field(activity.getWindow().getDecorView(), activity.getString(R.string.pin_current));
+        assertFalse(input.isSaveEnabled());
+        assertEquals(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS, input.getImportantForAutofill());
+        input.setText("9999");
+        button(activity.getWindow().getDecorView(), activity.getString(R.string.pin_submit)).performClick();
+        assertEquals(0, input.length());
+        runWork();
+        assertNotNull(text(activity.getWindow().getDecorView(), activity.getString(R.string.pin_wrong)));
+        assertTrue(PinGuard.isLocked(activity));
+        controller.pause().stop().destroy();
+    }
+
     @Test public void correctResultAfterPauseCannotUnlock() {
         assertEquals(PinStore.Code.OK, store.create("1234".toCharArray()).code);
         ActivityController<PinActivity> controller = Robolectric.buildActivity(PinActivity.class).setup();

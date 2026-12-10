@@ -93,12 +93,13 @@ public final class PhotoShareSheet {
         }
     }
     private void createSheet(PhotoShareViewModel.State state) {
-        sheet = new BottomSheetDialog(activity, R.style.Theme_VKTea_PhotoShare);
+        boolean styleB = com.vktea.ui.AppearanceSettings.isStyleB(activity);
+        sheet = new BottomSheetDialog(activity, styleB ? R.style.Theme_VKTea_PhotoShareB : R.style.Theme_VKTea_PhotoShare);
         searchExpanded = false;
         Context context = sheet.getContext(); LinearLayout body = body(context);
         body.setFocusableInTouchMode(true);
         TextView title = new TextView(context); title.setText(R.string.photo_share_title); title.setTextSize(20);
-        title.setTypeface(null, Typeface.BOLD); title.setTextColor(0xff2e3033); title.setGravity(Gravity.START);
+        title.setTypeface(null, Typeface.BOLD); title.setTextColor(styleB ? 0xfff5f1f8 : 0xff2e3033); title.setGravity(Gravity.START);
         title.setPadding(0, dp(8), 0, dp(16)); body.addView(title);
         search = new EditText(context); search.setId(R.id.photo_share_search_input); search.setSingleLine();
         search.setImeOptions(search.getImeOptions() | EditorInfo.IME_FLAG_NO_EXTRACT_UI | EditorInfo.IME_FLAG_NO_FULLSCREEN);
@@ -131,6 +132,16 @@ public final class PhotoShareSheet {
             if (!closing && !destroyed) { removeFrameListener(); sheet = null; clearRows(); model.close(); }
         });
         sheet.show();
+        if (styleB) {
+            View container = sheet.findViewById(com.google.android.material.R.id.design_bottom_sheet);
+            if (container != null) {
+                android.graphics.drawable.GradientDrawable background = new android.graphics.drawable.GradientDrawable();
+                background.setColor(0xff241f2a);
+                float radius = dp(24);
+                background.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
+                container.setBackground(background);
+            }
+        }
         Window window = sheet.getWindow();
         if (window != null) window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
                 | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
@@ -158,7 +169,10 @@ public final class PhotoShareSheet {
         if (searchExpanded) rows.post(this::revealRecipient);
     }
     private void createComposer(PhotoShareViewModel.State state) {
-        Context context = new android.view.ContextThemeWrapper(activity, androidx.appcompat.R.style.Theme_AppCompat_Light_Dialog_Alert);
+        Context context = new android.view.ContextThemeWrapper(activity,
+                com.vktea.ui.AppearanceSettings.isStyleB(activity)
+                        ? androidx.appcompat.R.style.Theme_AppCompat_Dialog_Alert
+                        : androidx.appcompat.R.style.Theme_AppCompat_Light_Dialog_Alert);
         LinearLayout body = body(context); body.setFocusableInTouchMode(true);
         recipientName = new TextView(context); body.addView(recipientName);
         sendStatus = new TextView(context); sendStatus.setPadding(0, dp(8), 0, dp(8)); body.addView(sendStatus);

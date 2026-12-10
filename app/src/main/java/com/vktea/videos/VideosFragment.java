@@ -67,6 +67,13 @@ public class VideosFragment extends Fragment {
         loadingView = view.findViewById(R.id.videos_loading);
         retry = view.findViewById(R.id.videos_retry);
         search = view.findViewById(R.id.videos_search);
+        if (com.vktea.ui.AppearanceSettings.isStyleB(requireContext())) {
+            com.vktea.ui.StyleBCards.card(search, false, 12, 8);
+            search.setTextColor(com.vktea.ui.TeaColors.get(requireContext(), R.color.almost_black));
+            search.setHintTextColor(com.vktea.ui.TeaColors.get(requireContext(), R.color.post_time));
+            stateText.setTextColor(com.vktea.ui.TeaColors.get(requireContext(), R.color.post_time));
+        }
+
         LinearLayoutManager layout = new LinearLayoutManager(requireContext());
         list.setLayoutManager(layout);
         list.setAdapter(new Adapter());
@@ -201,10 +208,17 @@ public class VideosFragment extends Fragment {
         if (oldCount > 0) list.getAdapter().notifyItemRangeRemoved(0, oldCount);
     }
 
+    static View createVideoCard(ViewGroup parent) {
+        boolean styleB = com.vktea.ui.AppearanceSettings.isStyleB(parent.getContext());
+        View item = LayoutInflater.from(parent.getContext()).inflate(
+                styleB ? R.layout.item_video_card_b : R.layout.item_video_card, parent, false);
+        if (styleB) com.vktea.ui.StyleBCards.card(item, true, 12, 4);
+        return item;
+    }
+
     private final class Adapter extends RecyclerView.Adapter<Adapter.Holder> {
         @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            return new Holder(LayoutInflater.from(parent.getContext())
-                    .inflate(R.layout.item_video_card, parent, false));
+            return new Holder(createVideoCard(parent));
         }
 
         @Override public void onBindViewHolder(@NonNull Holder holder, int position) {

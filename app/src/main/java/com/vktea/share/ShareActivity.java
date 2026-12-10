@@ -70,7 +70,8 @@ public class ShareActivity extends com.vktea.ui.TeaActivity {
         if (attachment == null || !attachment.hasIdentity()) { finish(); return; }
         moreVisible = state != null && state.getBoolean("share_more", false);
         expandedForInput = state != null && state.getBoolean("share_expanded", false);
-        sheet = new BottomSheetDialog(this, R.style.Theme_VKTea_PhotoShare);
+        boolean styleB = com.vktea.ui.AppearanceSettings.isStyleB(this);
+        sheet = new BottomSheetDialog(this, styleB ? R.style.Theme_VKTea_PhotoShareB : R.style.Theme_VKTea_PhotoShare);
         content = getLayoutInflater().inflate(R.layout.activity_share, new android.widget.FrameLayout(this), false);
         sheet.setContentView(content);
         destinations = content.findViewById(R.id.share_destinations);
@@ -96,6 +97,16 @@ public class ShareActivity extends com.vktea.ui.TeaActivity {
         viewport = content.findViewById(R.id.share_viewport);
         model = createShareViewModel();
         LinearLayout actions = content.findViewById(R.id.share_actions);
+        if (styleB) {
+            content.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+            com.vktea.ui.StyleBCards.card(actions, false, 12, 8);
+            ShareStyleB.field(query);
+            ShareStyleB.field(draft);
+            ShareStyleB.confirm(confirm);
+            ShareStyleB.choice((Button) content.findViewById(R.id.share_friends));
+            ShareStyleB.choice((Button) content.findViewById(R.id.share_dialog));
+        }
+
         ownWall = action(actions, R.id.share_own_wall, R.drawable.ic_repost_24dp, R.string.share_sheet_wall);
         community = action(actions, R.id.share_community, R.drawable.ic_menu_communities, R.string.share_sheet_community);
         View copy = action(actions, R.id.share_copy, R.drawable.share_sheet_copy, R.string.share_sheet_copy);
@@ -142,7 +153,8 @@ public class ShareActivity extends com.vktea.ui.TeaActivity {
             window.setDimAmount(.55f);
         }
         View container = sheet.findViewById(com.google.android.material.R.id.design_bottom_sheet);
-        if (container != null) container.setBackgroundColor(MaterialColors.getColor(this, R.attr.teaPageBackground, 0xffffffff));
+        if (styleB) ShareStyleB.sheet(sheet);
+        else if (container != null) container.setBackgroundColor(MaterialColors.getColor(this, R.attr.teaPageBackground, 0xffffffff));
         sheet.getBehavior().setSkipCollapsed(true);
         sheet.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
         content.requestFocus();
@@ -271,6 +283,7 @@ public class ShareActivity extends com.vktea.ui.TeaActivity {
             row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
             row.setOnClickListener(view -> { hideKeyboard(); expandedForInput = false; model.selectTarget(target); });
             rows.addView(row, new LinearLayout.LayoutParams(-1, -2));
+            if (com.vktea.ui.AppearanceSettings.isStyleB(this)) com.vktea.ui.StyleBCards.card(row, true, 0, 4);
         }
     }
     private void clearRows(LinearLayout list) {

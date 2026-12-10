@@ -1,0 +1,15 @@
+<resources>
+    <item name="style_b_bottom_bar" type="id" />
+    <item name="style_b_nav_feed" type="id" />
+    <item name="style_b_nav_media" type="id" />
+    <item name="style_b_nav_messages" type="id" />
+    <item name="style_b_nav_groups" type="id" />
+    <item name="style_b_nav_profile" type="id" />
+    <string name="style_b_nav_feed">Лента</string>
+    <string name="style_b_nav_video">Видео</string>
+    <string name="style_b_nav_music">Музыка</string>
+    <string name="style_b_nav_messages">Сообщения</string>
+    <string name="style_b_nav_groups">Сообщества</string>
+    <string name="style_b_nav_profile">Профиль</string>
+    <string name="style_b_nav_unread">Сообщения, непрочитанных: %1$d</string>
+</resources>

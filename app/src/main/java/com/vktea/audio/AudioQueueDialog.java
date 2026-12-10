@@ -70,6 +70,14 @@ final class AudioQueueDialog implements DefaultLifecycleObserver, Player.Listene
         Session.addChangeListener(sessionListener);
         if (activity instanceof LifecycleOwner) ((LifecycleOwner) activity).getLifecycle().addObserver(this);
         dialog.show();
+        if (com.vktea.ui.AppearanceSettings.isStyleB(activity)) {
+            android.widget.ListView list = dialog.getListView();
+            list.setDivider(null);
+            list.setBackgroundColor(0xFF17131D);
+            int padding = Math.round(4 * activity.getResources().getDisplayMetrics().density);
+            list.setPadding(0, padding, 0, padding);
+            list.setClipToPadding(false);
+        }
         // Row controls handle selection; AlertDialog's default item click would dismiss first.
         dialog.getListView().setOnItemClickListener((parent, view, position, id) -> {
             Object value = view == null ? null : view.getTag();
@@ -259,17 +267,36 @@ final class AudioQueueDialog implements DefaultLifecycleObserver, Player.Listene
         @Override public Row getItem(int position) { return rows.get(position); }
         @Override public long getItemId(int position) { return position; }
         @Override public View getView(int position, View recycled, ViewGroup parent) {
-            View view = recycled == null ? LayoutInflater.from(parent.getContext()).inflate(R.layout.item_audio_queue, parent, false) : recycled;
+            boolean styleB = com.vktea.ui.AppearanceSettings.isStyleB(activity);
+            View view = recycled == null ? LayoutInflater.from(parent.getContext()).inflate(
+                    styleB ? R.layout.item_audio_queue_style_b : R.layout.item_audio_queue, parent, false) : recycled;
             Row row = getItem(position);
             view.setTag(row);
             String title = AudioUi.title(activity, row.item);
             TextView titleView = view.findViewById(R.id.queue_title);
             titleView.setText(title);
-            titleView.setTextColor(com.vktea.ui.TeaColors.get(activity, row.current ? R.color.vk_blue : R.color.almost_black));
+            titleView.setTextColor(styleB ? row.current ? 0xFFD0A4FF : 0xFFF9F5FB
+                    : com.vktea.ui.TeaColors.get(activity, row.current ? R.color.vk_blue : R.color.almost_black));
             ((TextView) view.findViewById(R.id.queue_artist)).setText(AudioUi.artist(activity, row.item));
+            if (styleB) {
+                View card = view.findViewById(R.id.queue_style_b_card);
+                card.setSelected(row.current);
+                card.setClipToOutline(true);
+                view.findViewById(R.id.queue_style_b_current).setVisibility(row.current ? View.VISIBLE : View.GONE);
+                TextView duration = view.findViewById(R.id.queue_style_b_duration);
+                long milliseconds = AudioUi.duration(row.item);
+                duration.setText(milliseconds > 0 ? AudioUi.formatTime(milliseconds) : "");
+                duration.setVisibility(milliseconds > 0 ? View.VISIBLE : View.GONE);
+            }
             view.findViewById(R.id.queue_select).setOnClickListener(v -> play(row));
             ImageButton up = view.findViewById(R.id.queue_up), down = view.findViewById(R.id.queue_down);
             ImageButton delete = view.findViewById(R.id.queue_delete);
+            if (styleB) {
+                android.content.res.ColorStateList tint = android.content.res.ColorStateList.valueOf(0xFFF9F5FB);
+                androidx.core.widget.ImageViewCompat.setImageTintList(up, tint);
+                androidx.core.widget.ImageViewCompat.setImageTintList(down, tint);
+                androidx.core.widget.ImageViewCompat.setImageTintList(delete, tint);
+            }
             up.setContentDescription(activity.getString(R.string.queue_move_up, title));
             down.setContentDescription(activity.getString(R.string.queue_move_down, title));
             delete.setContentDescription(activity.getString(R.string.queue_remove, title));

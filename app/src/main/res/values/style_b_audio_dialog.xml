@@ -1,0 +1,7 @@
+<resources>
+    <style name="StyleBAudioDialogOverlay">
+        <item name="colorSurface">#241F2A</item>
+        <item name="android:colorBackgroundFloating">#241F2A</item>
+        <item name="android:colorBackground">#241F2A</item>
+    </style>
+</resources>
