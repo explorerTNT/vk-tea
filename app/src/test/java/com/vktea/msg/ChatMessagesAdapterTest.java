@@ -341,6 +341,39 @@ public class ChatMessagesAdapterTest {
         assertInsideRow(holder, 280);
     }
 
+    @Test public void sharedPostDisplaysAllPhotosAndEachOpensItsOwnTarget() {
+        ChatAttachment wide = attachment("photo", "Фото", "https://images.invalid/wide", 1200, 600, 0);
+        ChatAttachment tall = attachment("photo", "Фото", "https://images.invalid/tall", 500, 1000, 0);
+        ChatAttachment wall = new ChatAttachment("wall", "Запись на стене", "Synthetic post", wide.previewUrl,
+                "https://vk.com/wall-3_99", 1200, 600, 0, 99, -3, "", null, null, "", Arrays.asList(wide, tall));
+        adapter.replaceAll(Collections.singletonList(message(false, 1, "", wall)));
+        ChatMessagesAdapter.Holder holder = bind(0, 320, 1f);
+        assertEquals(3, holder.attachments.getChildCount());
+        assertTrue(holder.attachments.getChildAt(0).performClick());
+        assertTrue(holder.attachments.getChildAt(1).performClick());
+        assertTrue(holder.attachments.getChildAt(2).performClick());
+        assertEquals(Arrays.asList(wall, wide, tall), clicked);
+        ChatMediaPreview wideView = holder.attachments.getChildAt(1).findViewById(R.id.chat_attachment_media);
+        ChatMediaPreview tallView = holder.attachments.getChildAt(2).findViewById(R.id.chat_attachment_media);
+        assertTrue(wideView.getWidth() > wideView.getHeight());
+        assertTrue(tallView.getHeight() > tallView.getWidth());
+        assertInsideRow(holder, 320);
+    }
+
+    @Test public void largeSharedPhotoSetLimitsViewsAndOpensTheRemainder() {
+        List<ChatAttachment> photos = new ArrayList<>();
+        for (int i = 0; i < 10; i++) photos.add(attachment("photo", "Фото", "https://images.invalid/" + i, 100, 100, 0));
+        ChatAttachment wall = new ChatAttachment("wall", "Запись на стене", "", "", "https://vk.com/wall-3_99",
+                0, 0, 0, 99, -3, "", null, null, "", photos);
+        adapter.replaceAll(Collections.singletonList(message(false, 1, "", wall)));
+        ChatMessagesAdapter.Holder holder = bind(0, 320, 1f);
+        assertEquals(8, holder.attachments.getChildCount());
+        TextView more = (TextView) holder.attachments.getChildAt(7);
+        assertEquals("Ещё фото: 4", more.getText().toString());
+        assertTrue(more.performClick());
+        assertEquals(photos.get(6), clicked.get(clicked.size() - 1));
+    }
+
     @Test public void musicIsDisplayedAsPlayableTrackInsteadOfFile() {
         ChatAttachment music = new ChatAttachment("audio", "Synthetic song", "Synthetic artist · 2:05", "",
                 "https://audio.invalid/track", 0, 0, 125, 22, -9, "synthetic_key");

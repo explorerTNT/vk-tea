@@ -436,6 +436,17 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
     private ChatMessagesAdapter.Callback chatCallback() {
         return new ChatMessagesAdapter.Callback() {
             @Override public void onAttachmentClicked(ChatAttachment attachment) { openAttachment(attachment); }
+            @Override public void onWallPhotoClicked(List<ChatAttachment> photos, int index) {
+                if (!synchronizeSession() || index < 0 || index >= photos.size()) return;
+                ArrayList<String> urls = new ArrayList<>();
+                ArrayList<ViewerPhoto> details = new ArrayList<>();
+                for (ChatAttachment photo : photos) {
+                    ViewerPhoto metadata = photo.viewerPhoto;
+                    urls.add(metadata != null && !metadata.url.isEmpty() ? metadata.url : photo.previewUrl);
+                    details.add(metadata);
+                }
+                PostPhotosRenderer.openViewer(ChatActivity.this, urls, details, index);
+            }
             @Override public void onVoiceSeek(ChatAttachment attachment, float fraction) {
                 voicePlayer.seek(attachment, fraction);
             }

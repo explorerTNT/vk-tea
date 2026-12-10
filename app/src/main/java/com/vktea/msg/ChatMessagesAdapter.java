@@ -35,6 +35,7 @@ import java.util.WeakHashMap;
 public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessagesAdapter.Holder> {
     public interface Callback {
         void onAttachmentClicked(ChatAttachment attachment);
+        default void onWallPhotoClicked(List<ChatAttachment> photos, int index) { onAttachmentClicked(photos.get(index)); }
         default void onVoiceSeek(ChatAttachment attachment, float fraction) { }
         default void onMessageLongClicked(ChatMessage message) { }
         default void onMessageClicked(ChatMessage message) { }
@@ -154,7 +155,8 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
             if (!eq(x.type, y.type) || !eq(x.url, y.url) || !eq(x.previewUrl, y.previewUrl)
                     || !eq(x.title, y.title) || !eq(x.subtitle, y.subtitle)
                     || !eq(x.accessKey, y.accessKey) || x.id != y.id || x.ownerId != y.ownerId
-                    || x.width != y.width || x.height != y.height || x.duration != y.duration) return false;
+                    || x.width != y.width || x.height != y.height || x.duration != y.duration
+                    || !sameAttachments(x.wallPhotos, y.wallPhotos)) return false;
         }
         return true;
     }
@@ -485,7 +487,13 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
     }
 
     private void addAttachment(LinearLayout container, TextView textRef, ChatAttachment attachment) {
-        boolean hasPreview = !attachment.previewUrl.isEmpty();
+        addAttachment(container, textRef, attachment, null, 0);
+    }
+
+    private void addAttachment(LinearLayout container, TextView textRef, ChatAttachment attachment,
+                               @Nullable List<ChatAttachment> photoSet, int photoIndex) {
+        boolean hasWallPhotos = !attachment.wallPhotos.isEmpty();
+        boolean hasPreview = !hasWallPhotos && !attachment.previewUrl.isEmpty();
         boolean voice = "audio_message".equals(attachment.type);
         boolean audio = "audio".equals(attachment.type);
         int layout = voice ? R.layout.item_msg_attachment_voice : audio ? R.layout.item_msg_attachment_audio : hasPreview
@@ -511,7 +519,7 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
                         if (child.getTag() == attachment) preview.setSourceDimensions(width, height);
                     });
         } else {
-            ((TextView) child.findViewById(R.id.chat_attachment_title)).setText(audio ? attachment.title : attachmentTitle(child, attachment));
+            ((TextView) child.findViewById(R.id.chat_attachment_title)).setText(audio || hasWallPhotos ? attachment.title : attachmentTitle(child, attachment));
             TextView subtitle = child.findViewById(R.id.chat_attachment_subtitle);
             String detail = attachment.subtitle;
             if (detail.isEmpty() && attachment.duration > 0) detail = formatDuration(attachment.duration);
@@ -525,7 +533,10 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
                 && attachment.ownerId != 0)))
                 || (attachment.type.equals("story") && !attachment.url.isEmpty());
         if (callback != null && canOpen) {
-            child.setOnClickListener(v -> callback.onAttachmentClicked(attachment));
+            child.setOnClickListener(v -> {
+                if (photoSet != null) callback.onWallPhotoClicked(photoSet, photoIndex);
+                else callback.onAttachmentClicked(attachment);
+            });
         }
         if (audio) {
             child.findViewById(R.id.chat_audio_play_icon).setAlpha(canOpen ? 1f : .5f);
@@ -575,6 +586,19 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
             ((LinearLayout.LayoutParams) child.getLayoutParams()).topMargin = dp(child, 5);
         }
         container.addView(child);
+        if (hasWallPhotos) {
+            int shown = Math.min(6, attachment.wallPhotos.size());
+            for (int i = 0; i < shown; i++)
+                addAttachment(container, textRef, attachment.wallPhotos.get(i), attachment.wallPhotos, i);
+            if (attachment.wallPhotos.size() > shown) {
+                TextView more = new TextView(container.getContext());
+                more.setText(more.getContext().getString(R.string.chat_wall_more_photos, attachment.wallPhotos.size() - shown));
+                more.setPadding(dp(more, 8), dp(more, 10), dp(more, 8), dp(more, 10));
+                more.setTextColor(androidx.core.content.ContextCompat.getColor(container.getContext(), R.color.chat_attachment_title));
+                if (callback != null) more.setOnClickListener(v -> callback.onWallPhotoClicked(attachment.wallPhotos, shown));
+                container.addView(more);
+            }
+        }
     }
 
     /** Updates bound rows in place so progress ticks never rebind or disturb message scrolling. */

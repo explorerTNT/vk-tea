@@ -429,6 +429,33 @@ public class ChatHistoryParserTest {
         return object;
     }
 
+    @Test public void sharedPostRetainsAllPhotosInOrderAndSkipsRestrictedMedia() throws Exception {
+        JSONObject wide = object("id", 11, "owner_id", -3, "sizes", array(object("url", "https://images.invalid/wide", "width", 1200, "height", 600)));
+        JSONObject tall = object("id", 12, "owner_id", -3, "sizes", array(object("url", "https://images.invalid/tall", "width", 500, "height", 1000)));
+        JSONObject hidden = object("id", 13, "owner_id", -3, "is_deleted", true, "sizes", array(object("url", "https://images.invalid/private", "width", 1, "height", 1)));
+        JSONObject wall = object("id", 99, "owner_id", -3, "text", "Synthetic post", "attachments", array(
+                attachment("photo", wide), attachment("video", object("id", 44)),
+                attachment("photo", tall), attachment("photo", hidden)));
+        ChatAttachment parsed = only(message(1, 100, 91).put("attachments", array(attachment("wall", wall)))).attachments.get(0);
+        assertEquals(2, parsed.wallPhotos.size());
+        assertEquals(11, parsed.wallPhotos.get(0).id);
+        assertEquals(12, parsed.wallPhotos.get(1).id);
+        assertEquals(1200, parsed.wallPhotos.get(0).width);
+        assertEquals(1000, parsed.wallPhotos.get(1).height);
+        assertEquals("https://images.invalid/tall", parsed.wallPhotos.get(1).previewUrl);
+        assertEquals(99, parsed.id);
+        try { parsed.wallPhotos.clear(); fail("wall photos must be immutable"); } catch (UnsupportedOperationException expected) { }
+        JSONObject reshared = object("id", 101, "owner_id", -3, "copy_history", array(wall));
+        assertEquals(2, only(message(2, 100, 91).put("attachments", array(attachment("wall", reshared)))).attachments.get(0).wallPhotos.size());
+        JSONObject hiddenOnly = object("id", 102, "owner_id", -3, "attachments", array(attachment("photo", hidden)));
+        ChatAttachment hiddenWall = only(message(4, 100, 91).put("attachments", array(attachment("wall", hiddenOnly)))).attachments.get(0);
+        assertTrue(hiddenWall.wallPhotos.isEmpty());
+        assertEquals("", hiddenWall.previewUrl);
+        assertEquals(null, hiddenWall.viewerPhoto);
+        reshared.put("is_deleted", true);
+        assertTrue(only(message(3, 100, 91).put("attachments", array(attachment("wall", reshared)))).attachments.get(0).wallPhotos.isEmpty());
+    }
+
     private static JSONArray array(Object... values) {
         JSONArray array = new JSONArray();
         for (Object value : values) array.put(value);

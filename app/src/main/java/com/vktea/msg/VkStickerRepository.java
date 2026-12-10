@@ -205,8 +205,8 @@ final class VkStickerRepository implements StickerRepository {
         return operation;
     }
 
-    /** A single alternative read is safe when this historical execute endpoint is explicitly unavailable. */
-    private static boolean canFallback(int code) { return code == 3 || code == 7 || code == 15 || code == 100; }
+    /** A single alternative read is safe when this historical execute endpoint fails or is unavailable. */
+    private static boolean canFallback(int code) { return code == 3 || code == 7 || code == 13 || code == 15 || code == 100; }
 
     private static final class UnsupportedExecuteCatalog extends IllegalArgumentException { }
 
@@ -227,13 +227,16 @@ final class VkStickerRepository implements StickerRepository {
     }
     private static int executeErrorCode(JSONArray errors) {
         int first = 0;
+        int blocking = 0;
+        boolean foundBlocking = false;
         for (int i = 0; errors != null && i < errors.length(); i++) {
             JSONObject item = errors.optJSONObject(i);
             int code = item == null ? 0 : item.optInt("error_code", 0);
             if (first == 0) first = code;
             if (code == 5 || code == 17 || code == 25 || code == 6 || code == 9 || code == 29) return code;
+            if (!foundBlocking && !canFallback(code)) { blocking = code; foundBlocking = true; }
         }
-        return first;
+        return foundBlocking ? blocking : first;
     }
     private final class Operation<T> implements Request {
         final Callback<T> callback; final Credentials snapshot; final boolean installing;

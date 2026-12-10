@@ -153,6 +153,52 @@ public class VkStickerRepositoryTest {
         assertEquals(StickerError.RATE_LIMITED, limited.error); assertEquals(3, calls.get());
     }
 
+    @Test public void executeRuntimeErrorFallsBackExactlyOnceForTopLevelAndNestedErrors() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        AtomicReference<String> execute = new AtomicReference<>("{\"error\":{\"error_code\":13}}");
+        AtomicReference<String> products = new AtomicReference<>("{\"response\":{\"items\":[{\"id\":7,\"stickers\":[{\"sticker_id\":42}]}]}}");
+        OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {
+            calls.incrementAndGet();
+            if (chain.request().url().encodedPath().endsWith("execute.getStickerProducts")) return response(chain, execute.get());
+            assertEquals("/method/store.getProducts", chain.request().url().encodedPath());
+            return response(chain, products.get());
+        }).build();
+        repository = new VkStickerRepository(client, HttpUrl.get("https://synthetic.invalid/"), session::get);
+        Result<List<StickerPack>> topLevel = new Result<>(); repository.load(topLevel); await(topLevel);
+        assertNull(topLevel.error); assertEquals(42, topLevel.value.get(0).stickers.get(0).id); assertEquals(2, calls.get());
+        execute.set("{\"response\":false,\"execute_errors\":[{\"error_code\":13}]}");
+        Result<List<StickerPack>> nested = new Result<>(); repository.load(nested); await(nested);
+        assertNull(nested.error); assertEquals(42, nested.value.get(0).stickers.get(0).id); assertEquals(4, calls.get());
+        products.set("{\"error\":{\"error_code\":7}}");
+        Result<List<StickerPack>> denied = new Result<>(); repository.load(denied); await(denied);
+        assertEquals(StickerError.ACCESS, denied.error); assertEquals(6, calls.get());
+        assertEquals(StickerDiagnostic.Endpoint.PRODUCTS, denied.diagnostic.endpoint);
+        assertEquals(StickerDiagnostic.Stage.API, denied.diagnostic.stage); assertEquals(7, denied.diagnostic.code);
+    }
+
+    @Test public void runtimeMixedWithAuthorizationFloodOrUnknownDoesNotFallback() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        AtomicInteger otherCode = new AtomicInteger(5);
+        OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {
+            calls.incrementAndGet();
+            assertEquals("/method/execute.getStickerProducts", chain.request().url().encodedPath());
+            return response(chain, "{\"response\":false,\"execute_errors\":[{\"error_code\":13},{\"error_code\":"
+                    + otherCode.get() + "}]}");
+        }).build();
+        repository = new VkStickerRepository(client, HttpUrl.get("https://synthetic.invalid/"), session::get);
+        Result<List<StickerPack>> auth = new Result<>(); repository.load(auth); await(auth);
+        assertEquals(StickerError.AUTH, auth.error); assertEquals(5, auth.diagnostic.code); assertEquals(1, calls.get());
+        otherCode.set(6);
+        Result<List<StickerPack>> limited = new Result<>(); repository.load(limited); await(limited);
+        assertEquals(StickerError.RATE_LIMITED, limited.error); assertEquals(6, limited.diagnostic.code); assertEquals(2, calls.get());
+        otherCode.set(14);
+        Result<List<StickerPack>> captcha = new Result<>(); repository.load(captcha); await(captcha);
+        assertEquals(StickerError.UNAVAILABLE, captcha.error); assertEquals(14, captcha.diagnostic.code); assertEquals(3, calls.get());
+        otherCode.set(42);
+        Result<List<StickerPack>> unknown = new Result<>(); repository.load(unknown); await(unknown);
+        assertEquals(StickerError.UNAVAILABLE, unknown.error); assertEquals(42, unknown.diagnostic.code); assertEquals(4, calls.get());
+    }
+
     @Test public void explicitChoiceSendsOneSignedPostWithStableRandomAndChatIdentity() throws Exception {
         AtomicReference<okhttp3.Request> request = new AtomicReference<>(); AtomicInteger calls = new AtomicInteger();
         OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {

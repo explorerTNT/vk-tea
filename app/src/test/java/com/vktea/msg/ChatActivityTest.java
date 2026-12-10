@@ -97,6 +97,30 @@ public class ChatActivityTest {
         assertEquals(metadata.get(0).url, opened.getStringArrayListExtra("photos").get(0));
     }
 
+    @Test public void sharedPostPhotoClickOpensFullGalleryAtSelectedPhoto() throws Exception {
+        open(42);
+        deliver("{\"response\":{\"items\":[{\"id\":1,\"from_id\":42,\"date\":1234,\"attachments\":["
+                + "{\"type\":\"wall\",\"wall\":{\"id\":73,\"owner_id\":-91,\"attachments\":["
+                + "{\"type\":\"photo\",\"photo\":{\"id\":11,\"owner_id\":-91,\"photo_604\":\"https://images.invalid/a\"}},"
+                + "{\"type\":\"photo\",\"photo\":{\"id\":12,\"owner_id\":-91,\"access_key\":\"synthetic-key\",\"photo_604\":\"https://images.invalid/b\"}}"
+                + "]}}]}]}}");
+        RecyclerView list = activity.findViewById(R.id.chat_list);
+        ChatMessagesAdapter adapter = (ChatMessagesAdapter) list.getAdapter();
+        ChatMessagesAdapter.Holder holder = adapter.onCreateViewHolder(list, adapter.getItemViewType(0));
+        adapter.onBindViewHolder(holder, 0);
+        assertEquals(3, holder.attachments.getChildCount());
+        assertTrue(holder.attachments.getChildAt(2).performClick());
+        Intent opened = shadowOf(activity).getNextStartedActivity();
+        assertEquals(com.vktea.feed.PhotoViewerActivity.class.getName(), opened.getComponent().getClassName());
+        assertEquals(1, opened.getIntExtra("index", -1));
+        assertEquals(java.util.Arrays.asList("https://images.invalid/a", "https://images.invalid/b"),
+                opened.getStringArrayListExtra("photos"));
+        java.util.ArrayList<ViewerPhoto> details = opened.getParcelableArrayListExtra(ViewerPhoto.EXTRA_PHOTOS);
+        assertEquals(11, details.get(0).id);
+        assertEquals(12, details.get(1).id);
+        assertEquals("synthetic-key", details.get(1).accessKey);
+    }
+
     @Test public void wallAndStoryKeepExistingNativeAndWebNavigationAfterVoiceIntegration() throws Exception {
         open(42);
         deliver("{\"response\":{\"items\":[{\"id\":9,\"from_id\":42,\"date\":1234,\"attachments\":["
