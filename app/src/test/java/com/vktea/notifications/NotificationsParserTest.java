@@ -44,4 +44,24 @@ public class NotificationsParserTest {
         assertEquals("https://example.test/avatar", page.items.get(0).actorPhoto);
         assertEquals("", page.items.get(1).actorPhoto);
     }
+
+    @Test public void unifiedFeedbackRetainsOnlyVerifiedVkLinksIncludingMobileDomain() throws Exception {
+        EventPage page = NotificationsParser.parse(new JSONObject("{\"response\":{\"items\":["
+                + "{\"inner_type\":\"notifications_unified_notification\",\"header\":\"Ответ\",\"action\":{\"url\":\"https://m.vk.com/wall-7_42\"}},"
+                + "{\"inner_type\":\"notifications_unified_notification\",\"header\":\"Подмена\",\"action\":{\"url\":\"https://evilvk.com/wall-7_42\"}},"
+                + "{\"inner_type\":\"notifications_unified_notification\",\"header\":\"Порт\",\"action\":{\"url\":\"https://vk.com:444/wall-7_42\"}}]}}"));
+        assertEquals("https://m.vk.com/wall-7_42", page.items.get(0).url);
+        assertEquals("", page.items.get(1).url); assertEquals("", page.items.get(2).url);
+    }
+
+    @Test public void legacyMediaParentPreservesValidAccessKeysWithoutInventingAUrl() throws Exception {
+        EventPage page = NotificationsParser.parse(new JSONObject("{\"response\":{\"items\":["
+                + "{\"type\":\"comment_photo\",\"parent\":{\"owner_id\":-1,\"id\":8,\"access_key\":\"photo_key\"}},"
+                + "{\"type\":\"like_video\",\"parent\":{\"owner_id\":-1,\"id\":9,\"access_key\":\"video_key\"}},"
+                + "{\"type\":\"comment_photo\",\"parent\":{\"owner_id\":-1,\"id\":10,\"access_key\":\"bad&key\"}}]}}"));
+        assertEquals("https://vk.com/photo-1_8", page.items.get(0).url);
+        assertEquals("photo_key", page.items.get(0).accessKey);
+        assertEquals("video_key", page.items.get(1).accessKey);
+        assertEquals("", page.items.get(2).accessKey);
+    }
 }

@@ -82,12 +82,21 @@ final class VkStickerRepository implements StickerRepository {
         Request active; boolean canceled, fallbackUsed;
         CatalogRequest(Callback<List<StickerPack>> callback, Credentials session) { this.callback = callback; this.session = session; }
         @Override public void cancel() { canceled = true; if (active != null) active.cancel(); }
-        @Override public void success(List<StickerPack> value) { if (!canceled && !closed) callback.success(value); }
+        @Override public void success(List<StickerPack> value) {
+            if (canceled || closed) return;
+            // The legacy execute response may be successful but contain no usable packs.
+            // Try the independently filtered public catalog once before presenting empty state.
+            if (!fallbackUsed && value != null && value.isEmpty()) { fallback(); return; }
+            callback.success(value);
+        }
         @Override public void error(StickerError error) {
             if (canceled || closed) return;
             if (error != StickerError.METHOD_UNAVAILABLE || fallbackUsed) {
                 callback.error(error == StickerError.METHOD_UNAVAILABLE ? StickerError.UNAVAILABLE : error); return;
             }
+            fallback();
+        }
+        private void fallback() {
             fallbackUsed = true;
             LinkedHashMap<String, String> args = new LinkedHashMap<>();
             args.put("type", "stickers"); args.put("merchant", "google");
@@ -170,6 +179,8 @@ final class VkStickerRepository implements StickerRepository {
                                     : code == 7 || code == 15 || code == 901 || code == 902 ? StickerError.ACCESS : StickerError.UNAVAILABLE);
                         }
                     }
+                } catch (UnsupportedExecuteCatalog ignored) {
+                    operation.deliver(null, StickerError.METHOD_UNAVAILABLE);
                 } catch (Exception ignored) { operation.deliver(null, post ? StickerError.UNCONFIRMED : StickerError.UNAVAILABLE); }
             }
             });
@@ -179,6 +190,8 @@ final class VkStickerRepository implements StickerRepository {
 
     /** A single alternative read is safe when this historical execute endpoint is explicitly unavailable. */
     private static boolean canFallback(int code) { return code == 3 || code == 7 || code == 15 || code == 100; }
+
+    private static final class UnsupportedExecuteCatalog extends IllegalArgumentException { }
 
     private static StickerError executeErrors(JSONArray errors) {
         if (errors == null || errors.length() == 0) return null;
@@ -219,9 +232,10 @@ final class VkStickerRepository implements StickerRepository {
         if (root != null && root.optJSONArray("execute_errors") != null
                 && root.optJSONArray("execute_errors").length() > 0) throw new IllegalArgumentException();
         JSONObject data = root == null ? null : root.optJSONObject("response");
-        if (data == null) throw new IllegalArgumentException();
+        if (data == null) throw new UnsupportedExecuteCatalog();
         Object raw = data.opt("stickers");
         JSONArray rows = raw instanceof JSONObject ? ((JSONObject) raw).optJSONArray("items") : raw instanceof JSONArray ? (JSONArray) raw : null;
+        if (rows == null) throw new UnsupportedExecuteCatalog();
         return parseRows(rows, false);
     }
     static List<StickerPack> parseProducts(JSONObject root) throws Exception {

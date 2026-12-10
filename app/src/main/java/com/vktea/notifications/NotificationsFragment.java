@@ -1,8 +1,6 @@
 package com.vktea.notifications;
 
-import android.content.ActivityNotFoundException;
 import android.content.Intent;
-import android.net.Uri;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -193,24 +191,42 @@ public class NotificationsFragment extends Fragment {
         shown.show();
     }
     protected void openEvent(NotificationEvent event) {
-        if (!isAdded() || event.url == null || event.url.isEmpty()) return;
-        Uri uri = Uri.parse(event.url);
-        String host = uri.getHost();
-        if (!"https".equalsIgnoreCase(uri.getScheme()) || host == null
-                || !(host.equalsIgnoreCase("vk.com") || host.equalsIgnoreCase("vk.ru"))) return;
-        // wall-ссылки открываем нативным экраном поста (path или ?w=wall...)
-        java.util.regex.Matcher wall = java.util.regex.Pattern.compile("wall(-?\\d+)_(\\d+)")
-                .matcher(uri.toString());
-        if (wall.find()) {
-            try {
-                com.vktea.feed.PostActivity.startById(requireContext(),
-                        Long.parseLong(wall.group(1)), Long.parseLong(wall.group(2)));
+        if (!isAdded() || event == null) return;
+        NotificationTarget target = NotificationTarget.parse(event.url);
+        if (target == null) return;
+        String accessKey = target.accessKey.isEmpty()
+                ? NotificationTarget.safeAccessKey(event.accessKey) : target.accessKey;
+        switch (target.kind) {
+            case POST:
+                com.vktea.feed.PostActivity.startById(requireContext(), target.ownerId, target.itemId);
                 return;
-            } catch (NumberFormatException ignored) {
-            }
+            case PHOTO:
+                com.vktea.feed.PhotoDiscussionActivity.start(requireContext(),
+                        new com.vktea.feed.ViewerPhoto("", target.itemId, target.ownerId, accessKey,
+                                0, 0, 0, false, false, false, false));
+                return;
+            case VIDEO:
+                // The native player has no video comments; preserve the discussion link in-app.
+                if (event.type != null && event.type.contains("comment")) break;
+                Intent video = new Intent(requireContext(), com.vktea.feed.VideoPlayerActivity.class)
+                        .putExtra("owner_id", target.ownerId).putExtra("video_id", target.itemId);
+                if (!accessKey.isEmpty()) video.putExtra("access_key", accessKey);
+                startActivity(video);
+                return;
+            case PROFILE:
+                if (getActivity() instanceof com.vktea.MainActivity) {
+                    ((com.vktea.MainActivity) getActivity()).openFragment(
+                            com.vktea.feed.ProfileFragment.newInstance(target.ownerId), R.string.profile_title);
+                } else {
+                    startActivity(new Intent(requireContext(), com.vktea.MainActivity.class)
+                            .putExtra(com.vktea.MainActivity.EXTRA_OPEN_PROFILE, target.ownerId));
+                }
+                return;
+            default:
+                break;
         }
-        try { startActivity(new Intent(Intent.ACTION_VIEW, uri)); }
-        catch (ActivityNotFoundException e) { Toast.makeText(requireContext(), R.string.notifications_no_browser, Toast.LENGTH_SHORT).show(); }
+        startActivity(new Intent(requireContext(), com.vktea.auth.AuthWebViewActivity.class)
+                .setData(android.net.Uri.parse(target.url.toString())));
     }
     @Override public void onDestroyView() {
         if (menu != null) menu.dismiss();

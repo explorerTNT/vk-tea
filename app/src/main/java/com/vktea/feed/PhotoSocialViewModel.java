@@ -86,7 +86,11 @@ public class PhotoSocialViewModel extends AndroidViewModel {
                 if (!current(requestGeneration)) return;
                 metadataRequest = null; loading = false;
                 if (revision != revisions.getOrDefault(key(target), 0L)) { publish(); return; }
-                photo = copy(enrich(result, photo), photo.url, result.likes, result.comments, result.reposts, result.liked);
+                // Links from notifications may initially contain only a VK photo identity.
+                // Keep a newer image already supplied by the viewer, otherwise use the URL
+                // returned by photos.getById so an identity-only discussion can display it.
+                String imageUrl = photo.url.isEmpty() ? result.url : photo.url;
+                photo = copy(enrich(result, photo), imageUrl, result.likes, result.comments, result.reposts, result.liked);
                 known.put(key(photo), photo); commentsTotal = photo.comments; publish();
             }
             @Override public void error(PhotoSocialError failure) {

@@ -10,7 +10,7 @@
     <com.google.android.material.appbar.MaterialToolbar
         android:id="@+id/discussion_toolbar"
         android:layout_width="match_parent"
-        android:layout_height="56dp"
+        android:layout_height="?attr/actionBarSize"
         android:background="?attr/teaBrandBar"
         app:navigationIcon="@drawable/photo_viewer_back"
         app:title="@string/photo_discussion_title"

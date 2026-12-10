@@ -11,15 +11,14 @@
         android:id="@+id/chat_toolbar"
         style="@style/Widget.VKTea.Toolbar"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:minHeight="56dp"
+        android:layout_height="?attr/actionBarSize"
+        android:minHeight="?attr/actionBarSize"
         android:theme="@style/ThemeOverlay.VKTea.Toolbar"
         app:contentInsetStartWithNavigation="0dp">
 
         <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:minHeight="56dp"
+            android:layout_height="match_parent"
             android:gravity="center_vertical"
             android:orientation="horizontal"
             android:paddingStart="0dp"
@@ -34,11 +33,12 @@
 
             <LinearLayout
                 android:layout_width="0dp"
-                android:layout_height="wrap_content"
+                android:layout_height="match_parent"
                 android:layout_weight="1"
+                android:gravity="center_vertical"
                 android:orientation="vertical"
-                android:paddingTop="6dp"
-                android:paddingBottom="6dp">
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp">
 
                 <TextView
                     android:id="@+id/chat_peer_name"
@@ -46,6 +46,8 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:fontFamily="sans-serif-medium"
+                    android:gravity="center_vertical"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
                     android:textColor="@color/text_on_color"
                     android:textSize="16sp" />
@@ -55,6 +57,8 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
+                    android:gravity="center_vertical"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
                     android:textColor="#B9CDE3"
                     android:textSize="12sp"

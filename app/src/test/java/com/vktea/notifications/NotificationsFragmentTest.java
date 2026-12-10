@@ -184,6 +184,70 @@ public class NotificationsFragmentTest {
         assertNull(shadowOf(host.get()).getNextStartedActivity());
     }
 
+    @Test public void supportedObjectsOpenInsideTeaAndUnsupportedVkLinksStayInApp() {
+        fragment().openEvent(event("Фото", "", "https://m.vk.com/photo-7_42_key"));
+        Intent photoIntent = shadowOf(host.get()).getNextStartedActivity();
+        assertEquals(com.vktea.feed.PhotoDiscussionActivity.class.getName(), photoIntent.getComponent().getClassName());
+        com.vktea.feed.ViewerPhoto photo = photoIntent.getParcelableExtra(com.vktea.feed.PhotoDiscussionActivity.EXTRA_PHOTO);
+        assertEquals(-7, photo.ownerId); assertEquals(42, photo.id); assertEquals("key", photo.accessKey);
+
+        fragment().openEvent(new NotificationEvent("like_video", 1, "", "", "", "", "https://vk.com/video-7_42"));
+        Intent video = shadowOf(host.get()).getNextStartedActivity();
+        assertEquals(com.vktea.feed.VideoPlayerActivity.class.getName(), video.getComponent().getClassName());
+        assertEquals(-7, video.getLongExtra("owner_id", 0)); assertEquals(42, video.getLongExtra("video_id", 0));
+
+        fragment().openEvent(new NotificationEvent("comment_video", 1, "", "", "", "", "https://vk.com/video-7_42?reply=1"));
+        Intent discussion = shadowOf(host.get()).getNextStartedActivity();
+        assertEquals(com.vktea.auth.AuthWebViewActivity.class.getName(), discussion.getComponent().getClassName());
+        assertEquals("https://vk.com/video-7_42?reply=1", discussion.getDataString());
+
+        fragment().openEvent(event("Профиль", "", "https://vk.com/club19"));
+        Intent profile = shadowOf(host.get()).getNextStartedActivity();
+        assertEquals(com.vktea.MainActivity.class.getName(), profile.getComponent().getClassName());
+        assertEquals(-19, profile.getLongExtra(com.vktea.MainActivity.EXTRA_OPEN_PROFILE, 0));
+
+        fragment().openEvent(event("Обсуждение", "", "https://vk.com/topic-7_9"));
+        Intent web = shadowOf(host.get()).getNextStartedActivity();
+        assertEquals(com.vktea.auth.AuthWebViewActivity.class.getName(), web.getComponent().getClassName());
+        assertNotEquals(Intent.ACTION_VIEW, web.getAction());
+    }
+
+    @Test public void queryObjectOpensPostInsteadOfSystemHandler() {
+        fragment().openEvent(event("Ответ", "", "https://vk.com/feed?w=wall-7_42%2Fall"));
+        Intent post = shadowOf(host.get()).getNextStartedActivity();
+        assertEquals(com.vktea.feed.PostActivity.class.getName(), post.getComponent().getClassName());
+        assertEquals(-7, post.getLongExtra("owner_id", 0));
+        assertEquals(42, post.getLongExtra("post_id", 0));
+    }
+
+    @Test public void targetedReplyAndPrivateWallKeepUrlInEmbeddedWebView() {
+        for (String url : new String[]{"https://vk.com/wall-7_42?reply=99", "https://vk.com/wall-7_42_private"}) {
+            fragment().openEvent(event("Ответ", "", url));
+            Intent web = shadowOf(host.get()).getNextStartedActivity();
+            assertEquals(com.vktea.auth.AuthWebViewActivity.class.getName(), web.getComponent().getClassName());
+            assertEquals(url, web.getDataString());
+        }
+    }
+
+    @Test public void legacyMediaKeyIsForwardedAndNeverBecomesAnUntrustedUrl() {
+        fragment().openEvent(new NotificationEvent("comment_photo", 1, "", "", "", "",
+                "https://vk.com/photo-7_42", "legacy_key"));
+        Intent photoIntent = shadowOf(host.get()).getNextStartedActivity();
+        com.vktea.feed.ViewerPhoto photo = photoIntent.getParcelableExtra(com.vktea.feed.PhotoDiscussionActivity.EXTRA_PHOTO);
+        assertEquals("legacy_key", photo.accessKey);
+
+        fragment().openEvent(new NotificationEvent("like_video", 1, "", "", "", "",
+                "https://vk.com/video-7_42", "video_key"));
+        Intent video = shadowOf(host.get()).getNextStartedActivity();
+        assertEquals("video_key", video.getStringExtra("access_key"));
+
+        fragment().openEvent(new NotificationEvent("comment_photo", 1, "", "", "", "",
+                "https://vk.com/photo-7_42", "bad&key"));
+        photoIntent = shadowOf(host.get()).getNextStartedActivity();
+        photo = photoIntent.getParcelableExtra(com.vktea.feed.PhotoDiscussionActivity.EXTRA_PHOTO);
+        assertEquals("", photo.accessKey);
+    }
+
     private TestFragment fragment() { return (TestFragment) host.get().getSupportFragmentManager().findFragmentById(R.id.content); }
     private View view(int id) { return fragment().requireView().findViewById(id); }
     private RecyclerView list() { return (RecyclerView) view(R.id.notifications_list); }

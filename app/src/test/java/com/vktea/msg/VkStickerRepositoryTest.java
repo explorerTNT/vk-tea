@@ -57,6 +57,38 @@ public class VkStickerRepositoryTest {
         assertEquals("https://sun1.userapi.com/synthetic", VkStickerRepository.parse(urls).get(0).stickers.get(0).imageUrl);
     }
 
+    @Test public void emptyLegacyCatalogChecksPurchasedProductsOnce() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        AtomicReference<String> legacy = new AtomicReference<>("{\"response\":{\"stickers\":{\"items\":[]}}}");
+        OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {
+            calls.incrementAndGet();
+            if (chain.request().url().encodedPath().endsWith("execute.getStickerProducts"))
+                return response(chain, legacy.get());
+            assertEquals("/method/store.getProducts", chain.request().url().encodedPath());
+            assertEquals("purchased", chain.request().url().queryParameter("filters"));
+            return response(chain, "{\"response\":{\"count\":1,\"items\":[{\"id\":7,\"stickers\":[{\"sticker_id\":42}]}]}}");
+        }).build();
+        repository = new VkStickerRepository(client, HttpUrl.get("https://synthetic.invalid/"), session::get);
+        Result<List<StickerPack>> result = new Result<>(); repository.load(result); await(result);
+        assertNull(result.error); assertEquals(1, result.value.size());
+        assertEquals(42, result.value.get(0).stickers.get(0).id); assertEquals(2, calls.get());
+        legacy.set("{\"response\":{\"stickers\":{\"items\":[{\"id\":7,\"stickers\":[{\"sticker_id\":42}]}]}}}");
+        Result<List<StickerPack>> omittedFlags = new Result<>(); repository.load(omittedFlags); await(omittedFlags);
+        assertNull(omittedFlags.error); assertEquals(1, omittedFlags.value.size()); assertEquals(4, calls.get());
+    }
+
+    @Test public void unknownLegacyShapeAndTrulyEmptyPurchasedCatalogDoNotLoop() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {
+            calls.incrementAndGet();
+            return response(chain, chain.request().url().encodedPath().endsWith("execute.getStickerProducts")
+                    ? "{\"response\":{\"unexpected\":[]}}" : "{\"response\":{\"count\":0,\"items\":[]}}");
+        }).build();
+        repository = new VkStickerRepository(client, HttpUrl.get("https://synthetic.invalid/"), session::get);
+        Result<List<StickerPack>> result = new Result<>(); repository.load(result); await(result);
+        assertNull(result.error); assertTrue(result.value.isEmpty()); assertEquals(2, calls.get());
+    }
+
     @Test public void twoUnknownMethodsStopAfterOneFallback() throws Exception {
         AtomicInteger calls = new AtomicInteger();
         OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {

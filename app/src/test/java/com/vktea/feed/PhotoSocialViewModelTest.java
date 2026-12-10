@@ -41,6 +41,17 @@ public class PhotoSocialViewModelTest {
         assertEquals(12, state().photo.likes); assertEquals("https://synthetic.invalid/fresh.jpg", state().photo.url);
         assertEquals(1, repository.loads.size());
     }
+    @Test public void identityOnlyPhotoReceivesImageFromMetadataButDoesNotOverwriteNewerViewerUrl() {
+        model.select(new ViewerPhoto("", 1, 41, "", 0, 0, 0, false, false, false, false));
+        repository.loads.get(0).success(new ViewerPhoto("https://synthetic.invalid/loaded.jpg", 1, 41, "",
+                1, 2, 0, false, true, true, true));
+        assertEquals("https://synthetic.invalid/loaded.jpg", state().photo.url);
+        model.refresh();
+        model.select(new ViewerPhoto("https://synthetic.invalid/newer.jpg", 1, 41, "", 0, 0, 0, false, false, false, false));
+        repository.loads.get(1).success(new ViewerPhoto("https://synthetic.invalid/old.jpg", 1, 41, "",
+                1, 2, 0, false, true, true, true));
+        assertEquals("https://synthetic.invalid/newer.jpg", state().photo.url);
+    }
     @Test public void selectionCancelsReadsAndLateResultCannotReplaceCurrentPhoto() {
         model.select(photo(1)); Pending<ViewerPhoto> old = repository.loads.get(0);
         model.select(photo(2)); assertTrue(old.canceled);

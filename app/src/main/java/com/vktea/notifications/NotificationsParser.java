@@ -52,7 +52,14 @@ final class NotificationsParser {
             String parentText = text(parent, "text");
             if (parentText.isEmpty()) parentText = text(parent, "title");
             String url = url(type, parent, feedback, actor);
-            events.add(new NotificationEvent(type, row.optLong("date", 0), name, photo, text, parentText, url));
+            // Legacy photo/video notifications carry a key on the parent object, rather than
+            // a complete action URL. Keep it as metadata, never synthesise it into a web link.
+            boolean mediaParent = type.equals("comment_photo") || type.equals("like_photo")
+                    || type.equals("copy_photo") || type.equals("mention_comment_photo")
+                    || type.equals("comment_video") || type.equals("like_video")
+                    || type.equals("copy_video") || type.equals("mention_comment_video");
+            String accessKey = mediaParent ? NotificationTarget.safeAccessKey(text(parent, "access_key")) : "";
+            events.add(new NotificationEvent(type, row.optLong("date", 0), name, photo, text, parentText, url, accessKey));
         }
         String next = response.optString("next_from", "");
         if (next.length() > 4096) throw new JSONException("Invalid cursor");
@@ -79,11 +86,8 @@ final class NotificationsParser {
         JSONObject action = row.optJSONObject("action");
         if (action != null) {
             String candidate = action.optString("url", "");
-            HttpUrl parsed = HttpUrl.parse(candidate);
-            if (parsed != null && parsed.isHttps()
-                    && (parsed.host().endsWith("vk.com") || parsed.host().endsWith("vk.ru"))) {
-                url = candidate;
-            }
+            HttpUrl parsed = NotificationTarget.safeUrl(candidate);
+            if (parsed != null) url = parsed.toString();
         }
         return new NotificationEvent(row.optString("icon_type", "unified"),
                 row.optLong("date", 0), actor, "", text, parent, url);

@@ -26,7 +26,6 @@
     <string name="notifications_error_access">ВКонтакте не разрешил доступ к уведомлениям.</string>
     <string name="notifications_error_rate">ВКонтакте ограничил запросы. Повторите позже.</string>
     <string name="notifications_error_generic">Не удалось загрузить события. Попробуйте ещё раз.</string>
-    <string name="notifications_no_browser">Не удалось открыть ссылку. Установите браузер.</string>
     <string name="notifications_unknown_actor">Пользователь ВКонтакте</string>
     <string name="notifications_action_mention">Упоминание</string>
     <string name="notifications_action_comment">Комментарий или ответ</string>

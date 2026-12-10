@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- A shared height in sp keeps the same bar height across screens while
+         leaving room for enlarged accessibility text in the two-line chat header. -->
+    <dimen name="tea_toolbar_height">56sp</dimen>
+</resources>

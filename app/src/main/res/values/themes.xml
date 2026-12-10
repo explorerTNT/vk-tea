@@ -59,6 +59,7 @@
         <item name="android:backgroundDimEnabled">false</item>
     </style>
     <style name="Theme.VKTea" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="actionBarSize">@dimen/tea_toolbar_height</item>
         <item name="teaVkBlue">@color/vk_blue</item>
         <item name="teaBrandBar">@color/brand_bar</item>
         <item name="teaSurface">@color/surface</item>
@@ -99,6 +100,7 @@
     </style>
 
     <style name="ThemeOverlay.VKTea.Toolbar" parent="ThemeOverlay.Material3.Dark">
+        <item name="actionBarSize">@dimen/tea_toolbar_height</item>
         <item name="android:textColorPrimary">@android:color/white</item>
         <item name="toolbarStyle">@style/Widget.VKTea.Toolbar</item>
     </style>
