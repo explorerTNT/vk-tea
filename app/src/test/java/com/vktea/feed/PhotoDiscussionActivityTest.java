@@ -53,6 +53,21 @@ public class PhotoDiscussionActivityTest {
         assertEquals(0, repository.loads + repository.owners + repository.reads + repository.writes);
     }
 
+    @Test @Config(qualifiers = "night") public void commentsAndComposerFollowDarkPalette() {
+        OfflineDiscussion screen = open(photo());
+        repository.metadata.success(metadata(true));
+        repository.comments.success(comments());
+        int foreground = com.google.android.material.color.MaterialColors.getColor(screen, R.attr.teaAlmostBlack, 0);
+        int page = com.google.android.material.color.MaterialColors.getColor(screen, R.attr.teaPageBackground, 0);
+        TextView author = screen.findViewById(R.id.discussion_author);
+        TextView input = screen.findViewById(R.id.discussion_input);
+        TextView comment = (TextView) ((LinearLayout) screen.findViewById(R.id.discussion_comments)).getChildAt(0);
+        assertEquals(foreground, author.getCurrentTextColor());
+        assertEquals(foreground, input.getCurrentTextColor());
+        assertEquals(foreground, comment.getCurrentTextColor());
+        assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(foreground, page) >= 4.5);
+    }
+
     @Test public void photoEntityHeaderAndCommentsAreInlineAndNeverSubmitOnOpening() {
         OfflineDiscussion screen = open(photo());
         assertEquals(1, repository.loads);

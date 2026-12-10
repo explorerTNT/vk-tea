@@ -185,7 +185,7 @@
             android:paddingEnd="16dp"
             android:paddingBottom="4dp"
             android:text="@string/settings_feedback"
-            android:textColor="@color/post_time"
+            android:textColor="?attr/teaPostTime"
             android:textSize="13sp" />
 
         <TextView
@@ -197,7 +197,7 @@
             android:paddingStart="16dp"
             android:paddingEnd="16dp"
             android:text="@string/send_bug_report"
-            android:textColor="@color/almost_black"
+            android:textColor="?attr/teaAlmostBlack"
             android:textSize="15sp" />
 
         <TextView
@@ -207,7 +207,7 @@
             android:paddingEnd="16dp"
             android:paddingBottom="4dp"
             android:text="@string/settings_report_details"
-            android:textColor="@color/post_time"
+            android:textColor="?attr/teaPostTime"
             android:textSize="13sp" />
 
 

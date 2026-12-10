@@ -7,7 +7,13 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.view.LayoutInflater;
+import android.view.View;
 import android.view.ContextThemeWrapper;
+import android.widget.ImageView;
+import androidx.core.widget.ImageViewCompat;
 import com.vktea.R;
 import org.junit.After;
 import org.junit.Before;
@@ -83,6 +89,50 @@ public class AppearancePaletteTest {
         assertEquals(0xff15202b, TeaColors.get(context, R.color.bg_card));
         assertEquals(0xff10171f, TeaColors.get(context, R.color.bg_window));
         assertFalse(AppearanceSettings.supportsCustomPalettes());
+    }
+
+    @Test @Config(qualifiers = "night") public void darkChromeUsesPaletteAcrossToolbarAndWindow() {
+        AppearanceSettings.setMode(app, AppearanceSettings.DARK);
+        try (org.robolectric.android.controller.ActivityController<TeaActivity> controller =
+                     Robolectric.buildActivity(TeaActivity.class).setup()) {
+            TeaActivity activity = controller.get();
+            int brand = TeaColors.get(activity, R.color.brand_bar);
+            assertEquals(0xff242728, brand);
+            assertEquals(brand, activity.getWindow().getStatusBarColor());
+
+            View toolbar = LayoutInflater.from(activity).inflate(R.layout.view_toolbar, null, false);
+            assertEquals(brand, backgroundColor(toolbar.getBackground()));
+            ImageView search = toolbar.findViewById(R.id.toolbar_search);
+            assertEquals(Color.WHITE, ImageViewCompat.getImageTintList(search).getDefaultColor());
+            View newPost = LayoutInflater.from(activity).inflate(R.layout.activity_new_post, null, false);
+            assertEquals(brand, backgroundColor(newPost.findViewById(R.id.newpost_toolbar).getBackground()));
+        }
+    }
+
+    private static int backgroundColor(Drawable drawable) {
+        if (drawable instanceof ColorDrawable) return ((ColorDrawable) drawable).getColor();
+        if (drawable instanceof com.google.android.material.shape.MaterialShapeDrawable)
+            return ((com.google.android.material.shape.MaterialShapeDrawable) drawable).getFillColor().getDefaultColor();
+        throw new AssertionError("Unexpected background " + drawable);
+    }
+
+    @Test public void searchSettingsAndGroupNoticesUseSelectedPalette() {
+        ContextThemeWrapper context = new ContextThemeWrapper(app, R.style.Theme_VKTea);
+        context.getTheme().applyStyle(R.style.TeaPaletteDefault, true);
+        context.getTheme().applyStyle(R.style.TeaPaletteNight, true);
+        context.getTheme().applyStyle(R.style.TeaPaletteAMOLED, true);
+        LayoutInflater inflater = LayoutInflater.from(context);
+        View search = inflater.inflate(R.layout.activity_search, null, false);
+        assertEquals(TeaColors.get(context, R.color.vk_blue),
+                ((android.widget.TextView) search.findViewById(R.id.search_people_filters)).getCurrentTextColor());
+        View settings = inflater.inflate(R.layout.fragment_settings, null, false);
+        assertEquals(TeaColors.get(context, R.color.almost_black),
+                ((android.widget.TextView) settings.findViewById(R.id.settings_report)).getCurrentTextColor());
+        assertEquals(TeaColors.get(context, R.color.almost_black),
+                ((android.widget.TextView) settings.findViewById(R.id.settings_message_notifications)).getCurrentTextColor());
+        View groups = inflater.inflate(R.layout.fragment_groups, null, false);
+        assertEquals(TeaColors.get(context, R.color.post_time),
+                ((android.widget.TextView) groups.findViewById(R.id.groups_cache_notice)).getCurrentTextColor());
     }
 
     @Test public void failedCustomApplicationRestoresPriorChoiceEvenAfterPendingCleared() {

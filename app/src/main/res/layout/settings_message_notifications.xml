@@ -8,7 +8,7 @@
         android:paddingEnd="16dp"
         android:paddingBottom="4dp"
         android:text="@string/settings_message_notifications_heading"
-        android:textColor="@color/post_time"
+        android:textColor="?attr/teaPostTime"
         android:textSize="13sp" />
 
     <androidx.appcompat.widget.SwitchCompat
@@ -19,7 +19,7 @@
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
         android:text="@string/settings_message_notifications_title"
-        android:textColor="@color/almost_black"
+        android:textColor="?attr/teaAlmostBlack"
         android:textSize="15sp" />
 
     <TextView
@@ -29,7 +29,7 @@
         android:paddingEnd="16dp"
         android:paddingBottom="8dp"
         android:text="@string/settings_message_notifications_details"
-        android:textColor="@color/post_time"
+        android:textColor="?attr/teaPostTime"
         android:textSize="13sp" />
 
     <TextView
@@ -40,7 +40,7 @@
         android:paddingEnd="16dp"
         android:paddingBottom="8dp"
         android:text="@string/settings_message_notifications_blocked"
-        android:textColor="@color/post_time"
+        android:textColor="?attr/teaPostTime"
         android:textSize="13sp"
         android:visibility="gone" />
 </merge>

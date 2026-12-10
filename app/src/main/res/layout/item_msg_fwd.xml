@@ -10,7 +10,7 @@
         android:layout_width="2dp"
         android:layout_height="match_parent"
         android:layout_marginEnd="8dp"
-        android:background="#664774A8"
+        android:background="?attr/teaPostName"
         android:visibility="gone" />
 
     <LinearLayout
@@ -49,7 +49,7 @@
                     android:layout_height="wrap_content"
                     android:layout_marginBottom="2dp"
                     android:fontFamily="sans-serif-medium"
-                    android:textColor="#FF4774A8"
+                    android:textColor="?attr/teaPostName"
                     android:textSize="14sp" />
 
                 <TextView
@@ -57,7 +57,7 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:includeFontPadding="false"
-                    android:textColor="#FF8A939C"
+                    android:textColor="?attr/teaSectionHeader"
                     android:textSize="12sp" />
             </LinearLayout>
         </LinearLayout>
@@ -70,7 +70,7 @@
             android:hyphenationFrequency="none"
             android:includeFontPadding="false"
             android:paddingBottom="2dp"
-            android:textColor="#FF20252B"
+            android:textColor="?attr/teaChatBubbleText"
             android:textSize="15sp"
             android:visibility="gone" />
 

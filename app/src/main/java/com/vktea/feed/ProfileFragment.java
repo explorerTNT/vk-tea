@@ -82,7 +82,7 @@ public class ProfileFragment extends Fragment {
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         refresh = view.findViewById(R.id.profile_refresh);
-        refresh.setColorSchemeResources(R.color.vk_blue);
+        refresh.setColorSchemeColors(com.vktea.ui.TeaColors.get(refresh.getContext(), R.color.vk_blue));
         recycler = view.findViewById(R.id.profile_wall);
         recycler.setLayoutManager(new LinearLayoutManager(requireContext()));
         adapter = new ProfileAdapter();

@@ -203,7 +203,6 @@ public class MainActivity extends com.vktea.ui.TeaActivity implements MenuEntry.
                 }
             }
         }
-        toolbarTitle.setTextSize(currentId == R.id.menu_audios ? 20 : 23);
         updateContentTitle();
     }
 
@@ -289,7 +288,6 @@ public class MainActivity extends com.vktea.ui.TeaActivity implements MenuEntry.
             if (menuAdapter != null) menuAdapter.setSelectedId(section);
         }
         toolbarTitle.setText(title);
-        toolbarTitle.setTextSize(section == R.id.menu_audios ? 20 : 23);
     }
 
     @Override protected void onStart() {
@@ -719,7 +717,6 @@ public class MainActivity extends com.vktea.ui.TeaActivity implements MenuEntry.
             if (entry.id == menuId) {
                 currentId = menuId;
                 toolbarTitle.setText(menuId == R.id.menu_audios ? R.string.audio_my_music : entry.titleRes);
-                toolbarTitle.setTextSize(menuId == R.id.menu_audios ? 20 : 23);
                 menuAdapter.setSelectedId(menuId);
                 androidx.fragment.app.Fragment fragment;
                 if (menuId == R.id.menu_settings) {

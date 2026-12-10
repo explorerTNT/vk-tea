@@ -2,6 +2,8 @@ package com.vktea.feed;
 
 import android.content.Context;
 import androidx.appcompat.widget.AppCompatImageView;
+import com.vktea.R;
+import com.vktea.ui.TeaColors;
 
 /** Uses the post's measured width, retaining the full image even for exceptionally tall photos. */
 public final class PostPhotoView extends AppCompatImageView {
@@ -14,7 +16,7 @@ public final class PostPhotoView extends AppCompatImageView {
     public PostPhotoView(Context context) {
         super(context);
         setScaleType(ScaleType.FIT_CENTER);
-        setBackgroundColor(0xFFEEF1F4);
+        setBackgroundColor(TeaColors.get(context, R.color.page_background));
     }
 
     void setSourceSize(int width, int height) {

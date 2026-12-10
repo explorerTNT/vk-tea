@@ -67,6 +67,43 @@ public class VkStickerRepositoryTest {
         assertEquals(StickerError.UNAVAILABLE, result.error); assertEquals(2, calls.get());
     }
 
+    @Test public void purchasedProductsAcceptOptionalMissingFlagsButRejectExplicitNegatives() throws Exception {
+        JSONObject root = new JSONObject("{\"response\":{\"items\":["
+                + "{\"id\":7,\"stickers\":[{\"sticker_id\":42}]},"
+                + "{\"id\":8,\"active\":0,\"stickers\":[{\"sticker_id\":43}]},"
+                + "{\"id\":9,\"purchased\":0,\"stickers\":[{\"sticker_id\":44}]},"
+                + "{\"id\":10,\"stickers\":[{\"sticker_id\":45,\"is_allowed\":false}]}]}}");
+        List<StickerPack> packs = VkStickerRepository.parseProducts(root);
+        assertEquals(1, packs.size());
+        assertEquals(7, packs.get(0).id);
+        assertEquals(42, packs.get(0).stickers.get(0).id);
+    }
+
+    @Test public void explicitUnavailableExecuteErrorsUseExactlyOneOfficialCatalogFallback() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        AtomicReference<String> executeResponse = new AtomicReference<>("{\"error\":{\"error_code\":15}}");
+        OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {
+            calls.incrementAndGet();
+            if (chain.request().url().encodedPath().endsWith("execute.getStickerProducts"))
+                return response(chain, executeResponse.get());
+            assertEquals("/method/store.getProducts", chain.request().url().encodedPath());
+            assertEquals("purchased", chain.request().url().queryParameter("filters"));
+            return response(chain, "{\"response\":{\"count\":1,\"items\":[{\"id\":7,\"stickers\":[{\"sticker_id\":42}]}]}}");
+        }).build();
+        repository = new VkStickerRepository(client, HttpUrl.get("https://synthetic.invalid/"), session::get);
+        Result<List<StickerPack>> deniedExecute = new Result<>(); repository.load(deniedExecute); await(deniedExecute);
+        assertEquals(1, deniedExecute.value.size()); assertEquals(2, calls.get());
+        executeResponse.set("{\"response\":false,\"execute_errors\":[{\"error_code\":3}]}");
+        Result<List<StickerPack>> nested = new Result<>(); repository.load(nested); await(nested);
+        assertEquals(1, nested.value.size()); assertEquals(4, calls.get());
+        executeResponse.set("{\"response\":false,\"execute_errors\":[{\"error_code\":3},{\"error_code\":6}]}");
+        Result<List<StickerPack>> limited = new Result<>(); repository.load(limited); await(limited);
+        assertEquals(StickerError.RATE_LIMITED, limited.error); assertEquals(5, calls.get());
+        executeResponse.set("{\"response\":false,\"execute_errors\":[{\"error_code\":5}]}");
+        Result<List<StickerPack>> auth = new Result<>(); repository.load(auth); await(auth);
+        assertEquals(StickerError.AUTH, auth.error); assertEquals(6, calls.get());
+    }
+
     @Test public void missingExecuteMethodFallsBackOnceToOfficialProductsButFloodDoesNot() throws Exception {
         AtomicInteger calls = new AtomicInteger(); AtomicInteger apiError = new AtomicInteger(3);
         OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {

@@ -3,5 +3,5 @@
     android:layout_width="match_parent" android:layout_height="48dp"
     android:background="?attr/selectableItemBackground" android:gravity="center_vertical"
     android:paddingStart="16dp" android:paddingEnd="16dp"
-    android:text="@string/settings_pin_entry" android:textColor="@color/almost_black"
+    android:text="@string/settings_pin_entry" android:textColor="?attr/teaAlmostBlack"
     android:textSize="15sp" android:clickable="true" android:focusable="true" />

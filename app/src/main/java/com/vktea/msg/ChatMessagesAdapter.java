@@ -303,10 +303,18 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
         boolean showDate = position == 0 || !sameDay(messages.get(position - 1).date, message.date);
         holder.date.setVisibility(showDate ? View.VISIBLE : View.GONE);
         holder.date.setText(showDate ? formatDate(message.date) : "");
-        renderReply(holder, message, night);
+        android.content.Context theme = holder.itemView.getContext();
+        int bodyColor = com.vktea.ui.TeaColors.get(theme, R.color.chat_bubble_text);
+        int bubbleColor = com.vktea.ui.TeaColors.get(theme, message.out ? R.color.chat_bubble_out : R.color.chat_bubble_in);
+        int accent = com.vktea.ui.TeaColors.get(theme, R.color.post_name);
+        int selectedColor = selectionBackground(bubbleColor, bodyColor, accent);
+        int nameColor = readableHeaderColor(accent, bubbleColor, selectedColor, bodyColor);
+        int secondaryColor = readableHeaderColor(com.vktea.ui.TeaColors.get(theme, R.color.section_header),
+                bubbleColor, selectedColor, bodyColor);
+        renderReply(holder, message, nameColor, secondaryColor);
         ChatMessage replyForward = replyShapedForward(message);
-        if (replyForward != null) renderQuote(holder, replyForward, message, night);
-        else renderForwarded(holder.header, message, 0, night);
+        if (replyForward != null) renderQuote(holder, replyForward, nameColor, secondaryColor);
+        else renderForwarded(holder.header, message, 0, nameColor, secondaryColor, bodyColor);
         holder.header.setVisibility(holder.header.getChildCount() == 0 ? View.GONE : View.VISIBLE);
         holder.text.setText(message.body.isEmpty() && message.attachments.isEmpty()
                 && message.forwarded.isEmpty() && message.replyTo == null
@@ -381,6 +389,13 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
         return androidx.core.graphics.ColorUtils.calculateContrast(accent, background) >= 4.5 ? accent : textColor;
     }
 
+    /** Header text must stay legible even when selection changes the bubble without rebinding it. */
+    static int readableHeaderColor(int candidate, int bubble, int selectedBubble, int textColor) {
+        return androidx.core.graphics.ColorUtils.calculateContrast(candidate, bubble) >= 4.5
+                && androidx.core.graphics.ColorUtils.calculateContrast(candidate, selectedBubble) >= 4.5
+                ? candidate : textColor;
+    }
+
     private static int linkColor(Holder holder, boolean night) {
         int accent = com.vktea.ui.TeaColors.get(holder.itemView.getContext(), R.color.post_name);
         int background = holder.bubble.getBackgroundTintList().getDefaultColor();
@@ -388,16 +403,18 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
     }
 
     /** Короткая цитата ответа над содержимым: полоска акцента + автор + текст/вложение. */
-    private void renderReply(Holder holder, ChatMessage message, boolean night) {
+    private void renderReply(Holder holder, ChatMessage message, int nameColor, int secondaryColor) {
         if (message.replyTo == null) return;
-        renderQuote(holder, message.replyTo, message, night);
+        renderQuote(holder, message.replyTo, nameColor, secondaryColor);
     }
 
-    private void renderQuote(Holder holder, ChatMessage quote, ChatMessage message, boolean night) {
+    private void renderQuote(Holder holder, ChatMessage quote, int nameColor, int secondaryColor) {
         View block = LayoutInflater.from(holder.itemView.getContext())
                 .inflate(R.layout.item_msg_reply, holder.header, false);
         TextView name = block.findViewById(R.id.reply_name);
         TextView text = block.findViewById(R.id.reply_text);
+        name.setTextColor(nameColor);
+        block.findViewById(R.id.reply_stripe).setBackgroundTintList(android.content.res.ColorStateList.valueOf(nameColor));
         name.setText(quote.author.isEmpty() ? "Сообщение" : quote.author);
         String body = quote.body;
         if (body.isEmpty()) for (ChatAttachment attachment : quote.attachments) {
@@ -405,7 +422,7 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
         }
         if (body.isEmpty() && !quote.forwarded.isEmpty()) body = "Пересланное сообщение";
         text.setText(body);
-        text.setTextColor(night && !message.out ? 0xFF939CA5 : 0xFF8A939C);
+        text.setTextColor(secondaryColor);
         if (quote.id > 0 && callback != null) {
             // Тап по цитате ведёт к исходному сообщению (как в официальном клиенте).
             block.setOnClickListener(v -> callback.onQuoteClicked(quote.id));
@@ -419,11 +436,13 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
     }
 
     /** Вложенные пересланные в стиле Coffee message_fwd_include: шапка автора + текст + вложения. */
-    private void renderForwarded(LinearLayout container, ChatMessage message, int depth, boolean night) {
+    private void renderForwarded(LinearLayout container, ChatMessage message, int depth,
+                                 int nameColor, int secondaryColor, int bodyColor) {
         for (ChatMessage fwd : message.forwarded) {
             View block = LayoutInflater.from(container.getContext())
                     .inflate(R.layout.item_msg_fwd, container, false);
             View stripe = block.findViewById(R.id.fwd_stripe);
+            stripe.setBackgroundTintList(android.content.res.ColorStateList.valueOf(nameColor));
             if (depth > 0) {
                 stripe.setVisibility(View.VISIBLE);
                 LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) stripe.getLayoutParams();
@@ -438,6 +457,8 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
             TextView text = block.findViewById(R.id.fwd_text);
             LinearLayout attachments = block.findViewById(R.id.fwd_attachments);
             View header = block.findViewById(R.id.fwd_header);
+            name.setTextColor(nameColor);
+            time.setTextColor(secondaryColor);
             name.setText(fwd.author.isEmpty() ? "Сообщение" : fwd.author);
             time.setText(new SimpleDateFormat("d MMMM HH:mm", Locale.getDefault())
                     .format(new Date(fwd.date * 1000L)));
@@ -448,13 +469,13 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
             header.setOnClickListener(openAuthor);
             if (!fwd.body.isEmpty()) {
                 text.setText(fwd.body);
-                text.setTextColor(night && !message.out ? 0xFFE7E8EA : 0xFF20252B);
+                text.setTextColor(bodyColor);
                 text.setVisibility(View.VISIBLE);
             }
             for (ChatAttachment attachment : fwd.attachments) addAttachment(attachments, text, attachment);
             attachments.setVisibility(attachments.getChildCount() == 0 ? View.GONE : View.VISIBLE);
             LinearLayout nested = block.findViewById(R.id.fwd_nested);
-            renderForwarded(nested, fwd, depth + 1, night);
+            renderForwarded(nested, fwd, depth + 1, nameColor, secondaryColor, bodyColor);
             nested.setVisibility(nested.getChildCount() == 0 ? View.GONE : View.VISIBLE);
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);

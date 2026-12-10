@@ -105,6 +105,62 @@ public class ChatMessagesAdapterTest {
         assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(links[0].getForegroundColor(), background) >= 4.5);
     }
 
+    @Test @Config(qualifiers = "night") public void quotesAndNestedForwardsAreReadableInBothBubbleDirections() {
+        ContextThemeWrapper context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VKTea);
+        context.getTheme().applyStyle(R.style.TeaPaletteNight, true);
+        assertQuoteAndForwardsReadable(context);
+    }
+
+    @Test public void customPaletteQuotesAndForwardsUseSemanticBubbleText() {
+        ContextThemeWrapper context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VKTea);
+        context.getTheme().applyStyle(R.style.TeaPaletteCustom, true);
+        assertQuoteAndForwardsReadable(context);
+        // A valid custom palette may choose an accent or summary color equal to its bubble.
+        // Fall back to the main text for both normal and selected bubble backgrounds.
+        assertEquals(0xff202020, ChatMessagesAdapter.readableHeaderColor(0xffeeeeee,
+                0xffeeeeee, 0xffdddddd, 0xff202020));
+        assertEquals(0xff202020, ChatMessagesAdapter.readableHeaderColor(0xff999999,
+                0xffeeeeee, 0xff999999, 0xff202020));
+    }
+
+    private void assertQuoteAndForwardsReadable(Context context) {
+        ChatMessage quote = new ChatMessage(80, false, 1, "Автор цитаты", "", "Цитата", 100,
+                Collections.emptyList());
+        ChatMessage nested = new ChatMessage(91, false, 2, "Вложенный автор", "", "Вложенный текст", 101,
+                Collections.emptyList());
+        ChatMessage fwd = new ChatMessage(90, false, 3, "Автор", "", "Пересланный текст", 102,
+                Collections.emptyList(), -1, Collections.singletonList(nested), null);
+        for (boolean outgoing : new boolean[]{false, true}) {
+            ChatMessage message = new ChatMessage(12, outgoing, 0, "", "", "Текст", 103,
+                    Collections.emptyList(), -1, Collections.singletonList(fwd), quote);
+            adapter.replaceAll(Collections.singletonList(message));
+            adapter.setSelectedIds(null);
+            ChatMessagesAdapter.Holder holder = adapter.onCreateViewHolder(new FrameLayout(context), outgoing ? 1 : 0);
+            adapter.onBindViewHolder(holder, 0);
+            int bubble = holder.bubble.getBackgroundTintList().getDefaultColor();
+            TextView replyName = holder.header.findViewById(R.id.reply_name);
+            TextView replyText = holder.header.findViewById(R.id.reply_text);
+            TextView forwardName = holder.header.findViewById(R.id.fwd_name);
+            TextView forwardTime = holder.header.findViewById(R.id.fwd_time);
+            TextView forwardText = holder.header.findViewById(R.id.fwd_text);
+            View nestedBlock = holder.header.findViewById(R.id.fwd_nested);
+            TextView nestedText = nestedBlock.findViewById(R.id.fwd_text);
+            assertNotNull(replyName); assertNotNull(replyText); assertNotNull(forwardText); assertNotNull(nestedText);
+            assertEquals(holder.text.getCurrentTextColor(), forwardText.getCurrentTextColor());
+            assertEquals(holder.text.getCurrentTextColor(), nestedText.getCurrentTextColor());
+            for (TextView text : new TextView[]{replyName, replyText, forwardName, forwardTime, forwardText, nestedText})
+                assertTrue("Unreadable " + text.getText(),
+                        androidx.core.graphics.ColorUtils.calculateContrast(text.getCurrentTextColor(), bubble) >= 4.5);
+            adapter.setSelectedIds(Collections.singleton(12L));
+            adapter.onBindViewHolder(holder, 0);
+            int selected = holder.bubble.getBackgroundTintList().getDefaultColor();
+            for (int id : new int[]{R.id.reply_name, R.id.reply_text, R.id.fwd_name, R.id.fwd_time, R.id.fwd_text}) {
+                TextView text = holder.header.findViewById(id);
+                assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(text.getCurrentTextColor(), selected) >= 4.5);
+            }
+        }
+    }
+
     @Test public void appendingHistoryKeepsExistingRowsInsteadOfRemovingThem() {
         List<ChatMessage> history = new ArrayList<>();
         for (int i = 1; i <= 40; i++) history.add(message(false, i, "Сообщение " + i));

@@ -156,10 +156,15 @@ final class VkStickerRepository implements StickerRepository {
                     } else {
                         JSONObject root = new JSONObject(received.body().string());
                         JSONObject error = root.optJSONObject("error");
-                        if (error == null) operation.deliver(parser.parse(root), null);
+                        if (error == null) {
+                            StickerError executeError = method.equals("execute.getStickerProducts")
+                                    ? executeErrors(root.optJSONArray("execute_errors")) : null;
+                            if (executeError != null) operation.deliver(null, executeError);
+                            else operation.deliver(parser.parse(root), null);
+                        }
                         else {
                             int code = error.optInt("error_code", 0);
-                            operation.deliver(null, code == 3 && method.equals("execute.getStickerProducts") ? StickerError.METHOD_UNAVAILABLE
+                            operation.deliver(null, method.equals("execute.getStickerProducts") && canFallback(code) ? StickerError.METHOD_UNAVAILABLE
                                     : code == 5 || code == 17 || code == 25 ? StickerError.AUTH
                                     : code == 6 || code == 9 || code == 29 ? StickerError.RATE_LIMITED
                                     : code == 7 || code == 15 || code == 901 || code == 902 ? StickerError.ACCESS : StickerError.UNAVAILABLE);
@@ -170,6 +175,22 @@ final class VkStickerRepository implements StickerRepository {
             });
         }
         return operation;
+    }
+
+    /** A single alternative read is safe when this historical execute endpoint is explicitly unavailable. */
+    private static boolean canFallback(int code) { return code == 3 || code == 7 || code == 15 || code == 100; }
+
+    private static StickerError executeErrors(JSONArray errors) {
+        if (errors == null || errors.length() == 0) return null;
+        boolean eligible = true;
+        for (int i = 0; i < errors.length(); i++) {
+            JSONObject item = errors.optJSONObject(i);
+            int code = item == null ? 0 : item.optInt("error_code", 0);
+            if (code == 5 || code == 17 || code == 25) return StickerError.AUTH;
+            if (code == 6 || code == 9 || code == 29) return StickerError.RATE_LIMITED;
+            if (!canFallback(code)) eligible = false;
+        }
+        return eligible ? StickerError.METHOD_UNAVAILABLE : StickerError.UNAVAILABLE;
     }
     private final class Operation<T> implements Request {
         final Callback<T> callback; final Credentials snapshot; final boolean installing;
@@ -201,19 +222,23 @@ final class VkStickerRepository implements StickerRepository {
         if (data == null) throw new IllegalArgumentException();
         Object raw = data.opt("stickers");
         JSONArray rows = raw instanceof JSONObject ? ((JSONObject) raw).optJSONArray("items") : raw instanceof JSONArray ? (JSONArray) raw : null;
-        return parseRows(rows);
+        return parseRows(rows, false);
     }
     static List<StickerPack> parseProducts(JSONObject root) throws Exception {
         JSONObject data = root == null ? null : root.optJSONObject("response");
-        return parseRows(data == null ? null : data.optJSONArray("items"));
+        return parseRows(data == null ? null : data.optJSONArray("items"), true);
     }
-    private static List<StickerPack> parseRows(JSONArray rows) {
+    private static List<StickerPack> parseRows(JSONArray rows, boolean purchasedFilter) {
         if (rows == null || rows.length() > 500) throw new IllegalArgumentException();
         List<StickerPack> packs = new ArrayList<>(); Set<Long> packIds = new HashSet<>(); Set<Long> stickerIds = new HashSet<>();
         for (int i = 0; i < rows.length(); i++) {
             JSONObject row = rows.optJSONObject(i); if (row == null) continue;
             JSONObject product = row.optJSONObject("product"); if (product == null) product = row;
-            if (!flag(product, "active") || !flag(product, "purchased")) continue;
+            // store.getProducts is explicitly filtered to purchased packs. Its documented
+            // product fields are optional; reject explicit negatives instead of discarding
+            // every returned pack when a server omits one of the flags.
+            if ((!purchasedFilter || product.has("active")) && !flag(product, "active")) continue;
+            if ((!purchasedFilter || product.has("purchased")) && !flag(product, "purchased")) continue;
             long packId = product.optLong("id", 0); JSONArray stickers = product.optJSONArray("stickers");
             if (packId <= 0 || stickers == null || stickers.length() > 1000 || !packIds.add(packId)) continue;
             List<StickerItem> items = new ArrayList<>();

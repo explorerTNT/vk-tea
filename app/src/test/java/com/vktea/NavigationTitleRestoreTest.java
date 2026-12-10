@@ -65,6 +65,16 @@ public class NavigationTitleRestoreTest {
         host.get().findViewById(R.id.toolbar_search).performClick();
         assertTrue(((EditText) current().requireView().findViewById(R.id.documents_search)).hasFocus());
     }
+    @Test public void toolbarTitleKeepsItsSizeAcrossSectionsAndBackStack() {
+        float initial = ((TextView) host.get().findViewById(R.id.toolbar_title)).getTextSize();
+        select(R.id.menu_audios, R.drawable.ic_menu_music, R.string.section_audios);
+        assertEquals(initial, ((TextView) host.get().findViewById(R.id.toolbar_title)).getTextSize(), 0.01f);
+        select(R.id.menu_docs, R.drawable.ic_profile_counter_documents, R.string.section_docs);
+        assertEquals(initial, ((TextView) host.get().findViewById(R.id.toolbar_title)).getTextSize(), 0.01f);
+        host.get().onMenuHeaderClick(); settle();
+        assertTrue(host.get().getSupportFragmentManager().popBackStackImmediate()); settle();
+        assertEquals(initial, ((TextView) host.get().findViewById(R.id.toolbar_title)).getTextSize(), 0.01f);
+    }
     private void checkSection(int id, int icon, int label, Class<?> type, int expectedTitle) {
         select(id, icon, label); assertTrue(type.isInstance(current()));
         host.get().onMenuHeaderClick(); settle(); assertTrue(current() instanceof ProfileFragment);

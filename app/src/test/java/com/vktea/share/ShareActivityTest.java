@@ -58,6 +58,25 @@ public class ShareActivityTest {
         assertEquals(0, repository.lookups()); assertEquals(0, repository.writes.size());
     }
 
+    @Test @Config(qualifiers = "night") public void darkSheetUsesPaletteForBackgroundAndDynamicLabels() {
+        OfflineShare activity = open(attachment());
+        int foreground = com.google.android.material.color.MaterialColors.getColor(activity, R.attr.teaAlmostBlack, 0);
+        int page = com.google.android.material.color.MaterialColors.getColor(activity, R.attr.teaPageBackground, 0);
+        TextView header = view(activity, R.id.share_header_title);
+        assertEquals(foreground, header.getCurrentTextColor());
+        assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(foreground, page) >= 4.5);
+        LinearLayout actions = view(activity, R.id.share_actions);
+        int surface = com.google.android.material.color.MaterialColors.getColor(activity, R.attr.teaSurface, 0);
+        assertEquals(surface, ((ColorDrawable) actions.getBackground()).getColor());
+        TextView actionLabel = (TextView) ((LinearLayout) actions.getChildAt(0)).getChildAt(1);
+        assertEquals(foreground, actionLabel.getCurrentTextColor());
+        assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(foreground, surface) >= 4.5);
+        // BottomSheetBehavior may replace the container background with a MaterialShapeDrawable.
+        // The root covers the visible sheet; its background is the palette color under test.
+        View root = view(activity, R.id.share_root);
+        assertEquals(page, ((ColorDrawable) root.getBackground()).getColor());
+    }
+
     @Test public void compactBottomPanelPreloadsRecentsAndOwnWallStillNeedsFinalConfirmation() {
         OfflineShare activity = open(attachment());
         assertEquals(0, repository.lookups());

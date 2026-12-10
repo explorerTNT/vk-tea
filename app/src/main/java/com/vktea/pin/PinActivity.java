@@ -18,9 +18,14 @@ public class PinActivity extends AppCompatActivity {
     private long revision;
     private boolean resumed, pending;
 
+    @Override protected void attachBaseContext(android.content.Context base) {
+        super.attachBaseContext(com.vktea.ui.AppearanceSettings.wrapSensitiveBase(base));
+    }
+
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        com.vktea.ui.AppearanceSettings.applySensitivePalette(this);
         LinearLayout root = PinUi.root(this);
         TextView title = PinUi.label(this, R.string.pin_lock_title); title.setTextSize(24);
         root.addView(title);

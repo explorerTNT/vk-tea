@@ -134,8 +134,38 @@ public final class AppearanceSettings {
         return override == null ? base : override.wrapContextIfPossible(base, TeaColors.resourceOverrides(palette));
     }
 
+    /** Prepare isolated custom resources for a security screen without changing lock state. */
+    public static Context wrapSensitiveBase(Context base) {
+        try { return wrapBaseContext(base); }
+        catch (RuntimeException ignored) { return base; }
+    }
+
+    /** Apply appearance before PIN controls are created; a theme failure must never block unlocking. */
+    public static void applySensitivePalette(Activity activity) {
+        boolean applied = false;
+        try { applied = applyPalette(activity, false); }
+        catch (RuntimeException ignored) { /* Use the system palette without modifying saved settings. */ }
+        if (!applied) {
+            activity.getTheme().applyStyle(R.style.TeaPaletteDefault, true);
+            boolean night = (activity.getResources().getConfiguration().uiMode
+                    & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+            if (night) activity.getTheme().applyStyle(R.style.TeaPaletteNight, true);
+        }
+        // The window exists before the palette overlay is applied. Explicitly update
+        // its background, including the fallback path, before exposing PIN controls.
+        activity.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
+                TeaColors.get(activity, R.color.page_background)));
+        CoffeePalette palette = applied ? getPalette(activity) : null;
+        activity.getWindow().setStatusBarColor(palette == null
+                ? TeaColors.get(activity, R.color.brand_bar) : palette.colors.get("statusbar"));
+    }
+
     /** Called after AppCompat attaches its final context but before content inflation. */
     static boolean applyPalette(Activity activity) {
+        return applyPalette(activity, true);
+    }
+
+    private static boolean applyPalette(Activity activity, boolean commitCustomPalette) {
         CoffeePalette palette = getPalette(activity);
         if (palette != null && !isBuiltIn(palette.id)) {
             ColorResourcesOverride override = supportsCustomPalettes() ? ColorResourcesOverride.getInstance() : null;
@@ -150,7 +180,7 @@ public final class AppearanceSettings {
             activity.getTheme().applyStyle(R.style.TeaPaletteCustom, true);
             if (TeaColors.get(activity, R.color.page_background) != palette.colors.get("root_background")) return false;
             activity.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(palette.colors.get("root_background")));
-            prefs(activity).edit().remove(PENDING).apply();
+            if (commitCustomPalette) prefs(activity).edit().remove(PENDING).apply();
         }
         if (palette != null && "amoled".equals(palette.id)) activity.getTheme().applyStyle(R.style.TeaPaletteAMOLED, true);
         if (palette != null && "dark_blue".equals(palette.id)) activity.getTheme().applyStyle(R.style.TeaPaletteBlue, true);

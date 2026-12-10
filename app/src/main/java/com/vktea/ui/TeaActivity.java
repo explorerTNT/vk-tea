@@ -36,8 +36,15 @@ public class TeaActivity extends AppCompatActivity {
         }
         paletteRevision = AppearanceSettings.paletteRevision(this);
         CoffeePalette palette = AppearanceSettings.getPalette(this);
-        if (palette != null && !viewer) {
-            getWindow().setStatusBarColor(palette.colors.get("statusbar"));
+        // A translucent sheet must preserve the window beneath it. For ordinary screens,
+        // the window was created before the palette overlay was applied, so update it
+        // explicitly even when only DayNight (rather than a custom palette) is selected.
+        android.util.TypedValue translucent = new android.util.TypedValue();
+        boolean isTranslucent = getTheme().resolveAttribute(android.R.attr.windowIsTranslucent, translucent, true)
+                && translucent.data != 0;
+        if (!viewer && !isTranslucent) {
+            getWindow().setStatusBarColor(palette == null
+                    ? TeaColors.get(this, R.color.brand_bar) : palette.colors.get("statusbar"));
         }
     }
 

@@ -28,7 +28,7 @@
 
     <TextView android:id="@+id/groups_cache_notice" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:paddingStart="16dp" android:paddingEnd="16dp" android:paddingTop="8dp" android:paddingBottom="8dp"
-        android:textColor="@color/post_time" android:accessibilityLiveRegion="polite" android:visibility="gone" />
+        android:textColor="?attr/teaPostTime" android:accessibilityLiveRegion="polite" android:visibility="gone" />
 
     <LinearLayout android:id="@+id/groups_notice_row" android:layout_width="match_parent" android:layout_height="wrap_content"
         android:paddingStart="16dp" android:paddingEnd="8dp" android:gravity="center_vertical"

@@ -74,7 +74,7 @@ public class DocumentsFragment extends Fragment {
         };
         search.addTextChangedListener(watcher);
         clear.setOnClickListener(v -> search.setText(""));
-        refresh.setColorSchemeResources(R.color.vk_blue); refresh.setOnRefreshListener(model::refresh);
+        refresh.setColorSchemeColors(com.vktea.ui.TeaColors.get(refresh.getContext(), R.color.vk_blue)); refresh.setOnRefreshListener(model::refresh);
         refresh.setOnChildScrollUpCallback((parent, child) -> list != null && list.canScrollVertically(-1));
         view.findViewById(R.id.documents_retry).setOnClickListener(v -> model.retry());
         model.ensureLoaded();

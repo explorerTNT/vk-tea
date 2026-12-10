@@ -12,7 +12,6 @@ import android.widget.Toast;
 
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
-import androidx.core.content.ContextCompat;
 import androidx.lifecycle.DefaultLifecycleObserver;
 import androidx.lifecycle.LifecycleOwner;
 import androidx.media3.common.MediaItem;
@@ -266,7 +265,7 @@ final class AudioQueueDialog implements DefaultLifecycleObserver, Player.Listene
             String title = AudioUi.title(activity, row.item);
             TextView titleView = view.findViewById(R.id.queue_title);
             titleView.setText(title);
-            titleView.setTextColor(ContextCompat.getColor(activity, row.current ? R.color.vk_blue : R.color.almost_black));
+            titleView.setTextColor(com.vktea.ui.TeaColors.get(activity, row.current ? R.color.vk_blue : R.color.almost_black));
             ((TextView) view.findViewById(R.id.queue_artist)).setText(AudioUi.artist(activity, row.item));
             view.findViewById(R.id.queue_select).setOnClickListener(v -> play(row));
             ImageButton up = view.findViewById(R.id.queue_up), down = view.findViewById(R.id.queue_down);

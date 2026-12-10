@@ -48,7 +48,7 @@
         <item name="android:colorBackgroundFloating">@color/audio_surface</item>
         <item name="android:colorAccent">@color/audio_accent</item>
         <item name="android:statusBarColor">@color/audio_artwork</item>
-        <item name="android:navigationBarColor">@color/vk_blue</item>
+        <item name="android:navigationBarColor">?attr/teaBrandBar</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowBackground">@color/audio_surface</item>
     </style>
@@ -92,9 +92,9 @@
         <item name="teaButtonGrayPressed">@color/button_gray_pressed</item>
         <item name="teaButtonGrayBackground">@color/button_gray_background</item>
         <item name="teaButtonGrayText">@color/button_gray_text</item>
-        <item name="colorPrimary">@color/vk_blue</item>
-        <item name="colorPrimaryDark">@color/vk_blue</item>
-        <item name="android:statusBarColor">@color/vk_blue</item>
+        <item name="colorPrimary">?attr/teaVkBlue</item>
+        <item name="colorPrimaryDark">?attr/teaBrandBar</item>
+        <item name="android:statusBarColor">?attr/teaBrandBar</item>
         <item name="android:windowLightStatusBar">false</item>
     </style>
 
@@ -105,7 +105,7 @@
 
     <style name="Widget.VKTea.Toolbar" parent="Widget.Material3.Toolbar">
         <item name="titleTextAppearance">@style/TextAppearance.VKTea.Toolbar.Title</item>
-        <item name="android:background">@color/vk_blue</item>
+        <item name="android:background">?attr/teaBrandBar</item>
         <item name="titleTextColor">@android:color/white</item>
     </style>
 

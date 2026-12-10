@@ -144,7 +144,7 @@ public class FriendsFragment extends Fragment {
         };
         search.addTextChangedListener(watcher);
         clear.setOnClickListener(v -> model.setQuery(""));
-        refresh.setColorSchemeResources(R.color.vk_blue);
+        refresh.setColorSchemeColors(com.vktea.ui.TeaColors.get(refresh.getContext(), R.color.vk_blue));
         refresh.setOnRefreshListener(() -> { if (showingRequests) requests.refresh(); else model.refresh(); });
         refresh.setOnChildScrollUpCallback((parent, child) -> list != null && list.canScrollVertically(-1));
         view.findViewById(R.id.friends_retry).setOnClickListener(v -> { if (showingRequests) requests.retry(); else model.retry(); });

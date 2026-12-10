@@ -132,7 +132,8 @@ public class PhotoDiscussionActivity extends com.vktea.ui.TeaActivity {
         like.setText(photo.likes > 0 ? FeedAdapter.formatCount(photo.likes) : getString(R.string.photo_viewer_like));
         like.setContentDescription(getString(R.string.photo_viewer_action_count,
                 getString(photo.liked ? R.string.photo_viewer_unlike : R.string.photo_viewer_like), photo.likes));
-        int color = photo.liked ? 0xff5685a6 : 0xff6d7885;
+        int color = com.google.android.material.color.MaterialColors.getColor(this,
+                photo.liked ? R.attr.teaVkBlue : R.attr.teaSectionHeader, photo.liked ? 0xff5685a6 : 0xff6d7885);
         like.setTextColor(color);
         TextViewCompat.setCompoundDrawableTintList(like, ColorStateList.valueOf(color));
         like.setEnabled(canAct && (photo.canLike || photo.liked));
@@ -160,7 +161,8 @@ public class PhotoDiscussionActivity extends com.vktea.ui.TeaActivity {
                 String heading = comment.date > 0 ? getString(R.string.photo_discussion_comment_author,
                         comment.author, RuDate.format(comment.date)) : comment.author;
                 row.setText(getString(R.string.photo_discussion_comment, heading, comment.text));
-                row.setTextSize(15); row.setTextColor(0xff2e3033); row.setTextIsSelectable(true);
+                row.setTextSize(15); row.setTextColor(com.google.android.material.color.MaterialColors.getColor(this,
+                        R.attr.teaAlmostBlack, 0xff2e3033)); row.setTextIsSelectable(true);
                 int padding = Math.round(12 * getResources().getDisplayMetrics().density);
                 row.setPadding(0, padding, 0, padding); rows.addView(row);
             }

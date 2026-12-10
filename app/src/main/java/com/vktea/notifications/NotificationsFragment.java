@@ -59,7 +59,7 @@ public class NotificationsFragment extends Fragment {
                 if (dy > 0 && layout.findLastVisibleItemPosition() >= adapter.getItemCount() - 4) model.loadMore();
             }
         });
-        refresh.setColorSchemeResources(R.color.vk_blue);
+        refresh.setColorSchemeColors(com.vktea.ui.TeaColors.get(refresh.getContext(), R.color.vk_blue));
         refresh.setOnRefreshListener(() -> {
             if (model.getCurrentState().loading) refresh.setRefreshing(model.getCurrentState().refreshing);
             else model.refresh();

@@ -74,7 +74,7 @@
         android:contentDescription="@null"
         android:scaleType="centerInside"
         android:src="@drawable/ic_menu_multi"
-        app:tint="?attr/teaSurface" />
+        app:tint="@color/text_on_color" />
     </RelativeLayout>
 
     <LinearLayout

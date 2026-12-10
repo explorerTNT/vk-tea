@@ -29,6 +29,7 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 import com.vktea.R;
 import com.vktea.api.VKApi;
 import com.vktea.auth.Session;
+import com.vktea.pin.PinGuard;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -57,6 +58,7 @@ public class PhotosFragment extends Fragment {
     private long sessionGeneration = -1;
     private int requestGeneration;
     private final Runnable sessionListener = this::onSessionChanged;
+    private final Runnable lockListener = this::onPinLocked;
     private PhotoActionsViewModel actions;
     private AlertDialog actionDialog;
     private boolean destroyingView;
@@ -87,6 +89,7 @@ public class PhotosFragment extends Fragment {
         albumsTab = actions.albumsTab;
         openAlbum = actions.currentAlbum;
         Session.addChangeListener(sessionListener);
+        PinGuard.addLockListener(lockListener);
         list = view.findViewById(R.id.photos_list);
         refresh = view.findViewById(R.id.photos_refresh);
         stateView = view.findViewById(R.id.photos_state);
@@ -182,11 +185,30 @@ public class PhotosFragment extends Fragment {
 
     @Override public void onDestroyView() {
         Session.removeChangeListener(sessionListener);
+        PinGuard.removeLockListener(lockListener);
         requestGeneration++;
         loadingData = false;
         destroyingView = true;
         if (actionDialog != null) { AlertDialog old = actionDialog; actionDialog = null; old.dismiss(); }
         super.onDestroyView();
+    }
+
+    /** Dialog windows are separate from the activity cover; close them on lock. */
+    private void onPinLocked() {
+        if (actions == null) return;
+        if (actionDialog != null) {
+            AlertDialog old = actionDialog;
+            actionDialog = null;
+            old.dismiss();
+        }
+        // Keep pickerUri until the editor returns: it identifies the original and
+        // prevents cleanup from ever deleting a selected source file.
+        actions.discardEdited();
+    }
+
+    private boolean pinLocked() {
+        android.content.Context context = getContext();
+        return context == null || PinGuard.isLocked(context);
     }
 
     private void openViewer(int index) {
@@ -366,7 +388,7 @@ public class PhotosFragment extends Fragment {
 
     private void selectPhoto() {
         final PhotosModels.AlbumEntry album = openAlbum;
-        if (!ownAlbum(album) || !album.canUpload || actions.isBusy()) return;
+        if (pinLocked() || !ownAlbum(album) || !album.canUpload || actions.isBusy()) return;
         if (actions.uploader.isBlocked(album.id)) {
             final long generation = sessionGeneration;
             actionDialog = new AlertDialog.Builder(requireContext()).setTitle(R.string.photos_unknown_title)
@@ -382,6 +404,11 @@ public class PhotosFragment extends Fragment {
     }
 
     private void onPhotoPicked(@Nullable Uri uri) {
+        if (pinLocked()) {
+            actions.clearPicker();
+            if (getActivity() != null) PinGuard.rejectResultIfLocked(getActivity());
+            return;
+        }
         final long generation = actions.pickerSession, albumId = actions.pickerAlbum, owner = actions.pickerOwner;
         final PhotosModels.AlbumEntry album = openAlbum;
         if (uri == null || !currentSession(generation) || !ownAlbum(album) || !album.canUpload
@@ -402,6 +429,14 @@ public class PhotosFragment extends Fragment {
         final long generation = actions.pickerSession, albumId = actions.pickerAlbum, owner = actions.pickerOwner;
         final String title = actions.pickerTitle;
         final Uri original = actions.pickerUri;
+        if (pinLocked()) {
+            actions.clearPicker();
+            // Only a known original lets us prove the returned URI is not that original.
+            if (context != null && original != null && !original.equals(uri))
+                PhotoEditProcessor.deleteOwned(context.getApplicationContext(), uri);
+            if (getActivity() != null) PinGuard.rejectResultIfLocked(getActivity());
+            return;
+        }
         boolean originalSelected = result != null && result.getData() != null
                 && result.getData().getBooleanExtra("original", false) && uri != null && uri.equals(original);
         actions.clearPicker();
@@ -420,6 +455,7 @@ public class PhotosFragment extends Fragment {
     }
 
     private void showUploadConfirmation() {
+        if (pinLocked()) { actions.discardEdited(); return; }
         final long generation = actions.pendingSession, albumId = actions.pendingAlbum, owner = actions.pendingOwner;
         final String title = actions.pendingTitle;
         final PhotosModels.AlbumEntry album = openAlbum;
@@ -428,7 +464,7 @@ public class PhotosFragment extends Fragment {
         actionDialog = new AlertDialog.Builder(requireContext()).setTitle(R.string.photos_upload)
                 .setMessage(getString(R.string.photos_upload_confirm, title))
                 .setNegativeButton(android.R.string.cancel, null).setPositiveButton(R.string.photos_confirm, (d, w) -> {
-                    if (currentSession(generation) && openAlbum == album && ownAlbum(album) && album.canUpload
+                    if (!pinLocked() && currentSession(generation) && openAlbum == album && ownAlbum(album) && album.canUpload
                             && actions.pendingUri != null) {
                         boolean owned = actions.pendingOwned;
                         actions.upload(actions.takeEdited(), albumId, owned);
