@@ -151,6 +151,7 @@ git push origin v0.5.0
 ## Документация
 
 - [`docs/backlog.md`](docs/backlog.md) - полный бэклог портирования из декомпила VK Coffee
+- [`docs/coffee-feature-tierlist.md`](docs/coffee-feature-tierlist.md) - приоритеты оставшихся функций и статус исходного тирлиста
 - [`docs/reference-map.md`](docs/reference-map.md) - карта референса: пакеты, плеер, экраны, ресурсы
 - [`docs/audio-playback.md`](docs/audio-playback.md) - каталог VK, разрешение ссылок, интерфейс и контракт Media3
 - [`docs/messages-realtime-reference.md`](docs/messages-realtime-reference.md) - сообщения: LongPoll, цитаты/пересылки, актуальный контракт VK API (проверен живыми запросами)
