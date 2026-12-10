@@ -33,6 +33,11 @@ import java.security.MessageDigest;
 public class NewsFeedFragment extends Fragment {
 
     private static final int PAGE_SIZE = 20;
+    // One writer preserves the order of successful first-page responses across feed instances.
+    private static final java.util.concurrent.ExecutorService CACHE_WRITER =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+    private static final String PENDING_CACHE_PREFIX = "vktea-feed-pending-";
+    private static boolean pendingCachesCleaned;
 
     public static NewsFeedFragment newInstance(long listId, boolean sortRecent) {
         Bundle args = new Bundle();
@@ -342,7 +347,7 @@ public class NewsFeedFragment extends Fragment {
                         try {
                             JSONObject data = response.getJSONObject("response");
                             if (page.isEmpty()) {
-                                saveCache(response.toString(), session.userId);
+                                saveCache(response, session);
                             }
                             nextFrom = data.optString("next_from", "");
                             Map<Long, Source> sources = parseSources(data);
@@ -410,15 +415,58 @@ public class NewsFeedFragment extends Fragment {
         }
     }
 
-    private void saveCache(String json, @Nullable String userId) {
+    private void saveCache(JSONObject response, Session.Snapshot session) {
+        // The VK response is read-only after delivery. Do not retain a Fragment or credentials.
+        Context context = requireContext().getApplicationContext();
+        String account = session.userId;
+        long generation = session.generation;
+        CACHE_WRITER.execute(() -> writeCache(context, response, account, generation));
+    }
+
+    private static void writeCache(Context context, JSONObject response, String account, long generation) {
+        java.io.File temp = null;
         try {
-            java.io.File file = feedCacheFile(requireContext(), userId);
+            java.io.File pendingDir = context.getNoBackupFilesDir();
+            if (!pendingCachesCleaned) {
+                // This worker is single-threaded, so no other feed writer can own a temp here.
+                java.io.File[] files = pendingDir.listFiles((dir, name) ->
+                        name.startsWith(PENDING_CACHE_PREFIX) && name.endsWith(".tmp"));
+                if (files != null) for (java.io.File file : files) if (file.isFile()) file.delete();
+                pendingCachesCleaned = true;
+            }
+            if (Session.generation() != generation || account == null) return;
+            java.io.File file = feedCacheFile(context, account);
             if (file == null) return;
-            java.io.FileWriter writer = new java.io.FileWriter(file, false);
-            writer.write(json);
-            writer.close();
+            temp = java.io.File.createTempFile(PENDING_CACHE_PREFIX, ".tmp", pendingDir);
+            try (java.io.FileOutputStream stream = new java.io.FileOutputStream(temp);
+                 java.io.OutputStreamWriter writer = new java.io.OutputStreamWriter(stream, StandardCharsets.UTF_8)) {
+                writer.write(response.toString());
+            }
+            // Session mutations use this same lock. Never publish a previous account's response
+            // once logout or an account change has completed. A failed rename leaves the old file.
+            synchronized (Session.class) {
+                if (Session.generation() == generation) replaceCacheAtomically(temp, file);
+            }
         } catch (Exception ignored) {
+            // Cache writes must never interfere with the live feed.
+        } finally {
+            if (temp != null && temp.exists()) temp.delete();
         }
+    }
+
+    private static void replaceCacheAtomically(java.io.File temp, java.io.File file) throws Exception {
+        if (android.os.Build.VERSION.SDK_INT >= 26) {
+            replaceCacheAtomically26(temp, file);
+        } else {
+            // Both paths are internal storage on the same filesystem; POSIX rename replaces atomically.
+            android.system.Os.rename(temp.getAbsolutePath(), file.getAbsolutePath());
+        }
+    }
+
+    @android.annotation.TargetApi(26)
+    private static void replaceCacheAtomically26(java.io.File temp, java.io.File file) throws java.io.IOException {
+        java.nio.file.Files.move(temp.toPath(), file.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
     }
 
     private void loadCache(@Nullable String userId) {

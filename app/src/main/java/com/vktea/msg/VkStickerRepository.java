@@ -167,6 +167,18 @@ final class VkStickerRepository implements StickerRepository {
                     } else if (received.body() == null) {
                         operation.deliver(null, post ? StickerError.UNCONFIRMED : StickerError.UNAVAILABLE,
                                 diagnostic(diagnosticEndpoint, StickerDiagnostic.Stage.EMPTY_BODY, 0));
+                    } else if (diagnosticEndpoint == StickerDiagnostic.Endpoint.PRODUCTS) {
+                        StickerProductsReader.Result products = StickerProductsReader.read(received.body().byteStream());
+                        if (products.errorCode != null) {
+                            int code = products.errorCode;
+                            operation.deliver(null, code == 5 || code == 17 || code == 25 ? StickerError.AUTH
+                                    : code == 6 || code == 9 || code == 29 ? StickerError.RATE_LIMITED
+                                    : code == 7 || code == 15 || code == 901 || code == 902 ? StickerError.ACCESS : StickerError.UNAVAILABLE,
+                                    diagnostic(diagnosticEndpoint, StickerDiagnostic.Stage.API, code));
+                        } else {
+                            @SuppressWarnings("unchecked") T value = (T) products.packs;
+                            operation.deliver(value, null);
+                        }
                     } else if (received.body().source().request(4 * 1024 * 1024 + 1L)
                             && received.body().source().buffer().size() > 4 * 1024 * 1024) {
                         operation.deliver(null, post ? StickerError.UNCONFIRMED : StickerError.UNAVAILABLE,
@@ -193,6 +205,18 @@ final class VkStickerRepository implements StickerRepository {
                     }
                 } catch (UnsupportedExecuteCatalog ignored) {
                     operation.deliver(null, StickerError.METHOD_UNAVAILABLE,
+                            diagnostic(diagnosticEndpoint, StickerDiagnostic.Stage.RESPONSE_FORMAT, 0));
+                } catch (StickerProductsReader.BodyLimitException ignored) {
+                    operation.deliver(null, StickerError.UNAVAILABLE,
+                            diagnostic(diagnosticEndpoint, StickerDiagnostic.Stage.BODY_LIMIT, 0));
+                } catch (CatalogLimitException ignored) {
+                    operation.deliver(null, StickerError.UNAVAILABLE,
+                            diagnostic(diagnosticEndpoint, StickerDiagnostic.Stage.BODY_LIMIT, 0));
+                } catch (android.util.MalformedJsonException ignored) {
+                    operation.deliver(null, post ? StickerError.UNCONFIRMED : StickerError.UNAVAILABLE,
+                            diagnostic(diagnosticEndpoint, StickerDiagnostic.Stage.RESPONSE_FORMAT, 0));
+                } catch (java.io.EOFException ignored) {
+                    operation.deliver(null, post ? StickerError.UNCONFIRMED : StickerError.UNAVAILABLE,
                             diagnostic(diagnosticEndpoint, StickerDiagnostic.Stage.RESPONSE_FORMAT, 0));
                 } catch (java.io.IOException ignored) {
                     operation.deliver(null, post ? StickerError.UNCONFIRMED : StickerError.NETWORK,
@@ -278,28 +302,42 @@ final class VkStickerRepository implements StickerRepository {
     }
     private static List<StickerPack> parseRows(JSONArray rows, boolean purchasedFilter) {
         if (rows == null || rows.length() > 500) throw new IllegalArgumentException();
-        List<StickerPack> packs = new ArrayList<>(); Set<Long> packIds = new HashSet<>(); Set<Long> stickerIds = new HashSet<>();
+        CatalogAccumulator accumulator = new CatalogAccumulator(purchasedFilter);
         for (int i = 0; i < rows.length(); i++) {
-            JSONObject row = rows.optJSONObject(i); if (row == null) continue;
+            accumulator.add(rows.optJSONObject(i));
+        }
+        return accumulator.result();
+    }
+    private static final class CatalogLimitException extends IllegalArgumentException { }
+    static final class CatalogAccumulator {
+        private final boolean purchasedFilter;
+        private final List<StickerPack> packs = new ArrayList<>();
+        private final Set<Long> packIds = new HashSet<>(), stickerIds = new HashSet<>();
+        CatalogAccumulator(boolean purchasedFilter) { this.purchasedFilter = purchasedFilter; }
+        void add(JSONObject row) {
+            if (row == null) return;
             JSONObject product = row.optJSONObject("product"); if (product == null) product = row;
             // store.getProducts is explicitly filtered to purchased packs. Its documented
             // product fields are optional; reject explicit negatives instead of discarding
             // every returned pack when a server omits one of the flags.
-            if ((!purchasedFilter || product.has("active")) && !flag(product, "active")) continue;
-            if ((!purchasedFilter || product.has("purchased")) && !flag(product, "purchased")) continue;
+            if ((!purchasedFilter || product.has("active")) && !flag(product, "active")) return;
+            if ((!purchasedFilter || product.has("purchased")) && !flag(product, "purchased")) return;
             long packId = product.optLong("id", 0); JSONArray stickers = product.optJSONArray("stickers");
-            if (packId <= 0 || stickers == null || stickers.length() > 1000 || !packIds.add(packId)) continue;
+            if (stickers != null && stickers.length() > 1000) throw new CatalogLimitException();
+            if (packId <= 0 || stickers == null || !packIds.add(packId)) return;
             List<StickerItem> items = new ArrayList<>();
             for (int n = 0; n < stickers.length(); n++) {
                 JSONObject sticker = stickers.optJSONObject(n); if (sticker == null) continue;
                 if (sticker.has("is_allowed") && !flag(sticker, "is_allowed")) continue;
                 long id = sticker.optLong("sticker_id", 0);
-                if (id <= 0 || id > Integer.MAX_VALUE || !stickerIds.add(id)) continue;
+                if (id <= 0 || id > Integer.MAX_VALUE || stickerIds.contains(id)) continue;
+                if (stickerIds.size() >= 25_000) throw new CatalogLimitException();
+                stickerIds.add(id);
                 items.add(new StickerItem(id, imageUrl(sticker, id)));
             }
             if (!items.isEmpty()) packs.add(new StickerPack(packId, product.optString("title", ""), items));
         }
-        return Collections.unmodifiableList(packs);
+        List<StickerPack> result() { return Collections.unmodifiableList(packs); }
     }
     private static boolean flag(JSONObject object, String key) {
         Object raw = object.opt(key);

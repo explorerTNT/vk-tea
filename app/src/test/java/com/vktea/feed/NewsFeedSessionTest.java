@@ -39,6 +39,9 @@ import java.io.File;
 import java.io.FileWriter;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /** Only in-memory callbacks and synthetic account data are used. */
 @RunWith(RobolectricTestRunner.class)
@@ -70,6 +73,7 @@ public class NewsFeedSessionTest {
 
     @After public void tearDown() {
         if (host != null) host.close();
+        try { awaitCacheWrites(); } catch (Exception e) { throw new AssertionError(e); }
         Session.clear(context);
         ReflectionHelpers.setStaticField(MessageLongPoll.class, "instance", null);
     }
@@ -86,6 +90,7 @@ public class NewsFeedSessionTest {
 
         VKApi.Callback pendingA = fragment.feedRequests.get(0);
         pendingA.success(feed("account-a"));
+        awaitCacheWrites();
         assertEquals(1, rowCount());
         assertTrue(cacheA.exists());
         assertFalse(cacheB.exists());
@@ -109,6 +114,7 @@ public class NewsFeedSessionTest {
 
         ReflectionHelpers.callInstanceMethod(fragment, "load");
         fragment.feedRequests.get(2).success(feed("account-b"));
+        awaitCacheWrites();
         assertEquals(1, rowCount());
         assertTrue(cacheB.exists());
 
@@ -118,6 +124,45 @@ public class NewsFeedSessionTest {
         fragment.feedRequests.get(3).error(new Exception("synthetic failure"));
         assertEquals(1, rowCount()); // Only A's own cached feed is restored.
         assertTrue(legacy.exists());
+    }
+
+    @Test public void delayedCacheWriteIsNotPublishedAfterLogout() throws Exception {
+        Session.save(context, "synthetic-token-queued", "963214");
+        shadowOf(Looper.getMainLooper()).idle();
+        File cache = NewsFeedFragment.feedCacheFile(context, "963214");
+        if (cache.exists()) assertTrue(cache.delete());
+        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
+        cacheExecutor().execute(() -> {
+            entered.countDown();
+            try { release.await(5, TimeUnit.SECONDS); }
+            catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+        });
+        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        try {
+            fragment.feedRequests.get(fragment.feedRequests.size() - 1).success(feed("queued-private"));
+            Session.clear(context);
+        } finally { release.countDown(); }
+        awaitCacheWrites();
+        assertFalse(cache.exists());
+    }
+
+    @Test public void successfulSnapshotsAreCommittedInResponseOrder() throws Exception {
+        fragment.feedRequests.get(0).success(feed("first"));
+        ReflectionHelpers.callInstanceMethod(fragment, "load");
+        fragment.feedRequests.get(1).success(feed("second"));
+        awaitCacheWrites();
+        File cache = NewsFeedFragment.feedCacheFile(context, "42");
+        String text = new String(java.nio.file.Files.readAllBytes(cache.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        assertEquals("second", new JSONObject(text).getJSONObject("response")
+                .getJSONArray("items").getJSONObject(0).getString("text"));
+    }
+
+    private static ExecutorService cacheExecutor() {
+        return ReflectionHelpers.getStaticField(NewsFeedFragment.class, "CACHE_WRITER");
+    }
+
+    private static void awaitCacheWrites() throws Exception {
+        cacheExecutor().submit(() -> { }).get(5, TimeUnit.SECONDS);
     }
 
     @Test public void logoutClearsVisibleRowsWithoutNetworkAndStoppedScreenReloadsOnlyWhenStarted() throws Exception {

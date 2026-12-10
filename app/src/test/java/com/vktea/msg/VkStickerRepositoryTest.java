@@ -349,6 +349,123 @@ public class VkStickerRepositoryTest {
         assertEquals(2, calls.get());
     }
 
+    @Test public void productsStreamHandlesLargeBodyWithoutRepeatingRequests() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {
+            calls.incrementAndGet();
+            if (chain.request().url().encodedPath().endsWith("execute.getStickerProducts"))
+                return response(chain, "{\"response\":false,\"execute_errors\":[{\"error_code\":13}]}");
+            return streamedResponse(chain, 4L * 1024 * 1024 + 128);
+        }).build();
+        repository = new VkStickerRepository(client, HttpUrl.get("https://synthetic.invalid/"), session::get);
+        Result<List<StickerPack>> result = new Result<>(); repository.load(result); await(result);
+        assertNull(result.error); assertEquals(1, result.value.size());
+        assertEquals(42, result.value.get(0).stickers.get(0).id); assertEquals(2, calls.get());
+    }
+
+    @Test public void productsStreamStopsOversizeResponseWithoutRetry() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {
+            calls.incrementAndGet();
+            if (chain.request().url().encodedPath().endsWith("execute.getStickerProducts"))
+                return response(chain, "{\"error\":{\"error_code\":13}}");
+            return streamedResponse(chain, StickerProductsReader.MAX_BYTES + 1024);
+        }).build();
+        repository = new VkStickerRepository(client, HttpUrl.get("https://synthetic.invalid/"), session::get);
+        Result<List<StickerPack>> result = new Result<>(); repository.load(result); await(result);
+        assertEquals(StickerError.UNAVAILABLE, result.error);
+        assertEquals(StickerDiagnostic.Endpoint.PRODUCTS, result.diagnostic.endpoint);
+        assertEquals(StickerDiagnostic.Stage.BODY_LIMIT, result.diagnostic.stage);
+        assertEquals(2, calls.get());
+    }
+
+    @Test public void productsStreamRejectsOversizePackWithLimitDiagnostic() throws Exception {
+        StringBuilder payload = new StringBuilder("{\"response\":{\"items\":[{\"id\":7,\"stickers\":[");
+        for (int i = 1; i <= 1001; i++) {
+            if (i > 1) payload.append(',');
+            payload.append("{\"sticker_id\":").append(i).append('}');
+        }
+        payload.append("]}]}}");
+        AtomicInteger calls = new AtomicInteger();
+        OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {
+            calls.incrementAndGet();
+            return response(chain, chain.request().url().encodedPath().endsWith("execute.getStickerProducts")
+                    ? "{\"error\":{\"error_code\":13}}" : payload.toString());
+        }).build();
+        repository = new VkStickerRepository(client, HttpUrl.get("https://synthetic.invalid/"), session::get);
+        Result<List<StickerPack>> result = new Result<>(); repository.load(result); await(result);
+        assertEquals(StickerError.UNAVAILABLE, result.error);
+        assertEquals(StickerDiagnostic.Endpoint.PRODUCTS, result.diagnostic.endpoint);
+        assertEquals(StickerDiagnostic.Stage.BODY_LIMIT, result.diagnostic.stage);
+        assertEquals(2, calls.get());
+    }
+
+    @Test public void malformedProductsStreamReportsFormatRatherThanNetwork() throws Exception {
+        AtomicInteger calls = new AtomicInteger();
+        OkHttpClient client = new OkHttpClient.Builder().addInterceptor(chain -> {
+            calls.incrementAndGet();
+            return response(chain, chain.request().url().encodedPath().endsWith("execute.getStickerProducts")
+                    ? "{\"error\":{\"error_code\":13}}" : "{\"response\":{\"items\":[");
+        }).build();
+        repository = new VkStickerRepository(client, HttpUrl.get("https://synthetic.invalid/"), session::get);
+        Result<List<StickerPack>> result = new Result<>(); repository.load(result); await(result);
+        assertEquals(StickerError.UNAVAILABLE, result.error);
+        assertEquals(StickerDiagnostic.Stage.RESPONSE_FORMAT, result.diagnostic.stage);
+        assertEquals(2, calls.get());
+    }
+
+    @Test public void productsStreamLimitsStringsNumbersAndNestingBeforeParsing() throws Exception {
+        StringBuilder payload = new StringBuilder("{\"response\":{\"ignored\":\"");
+        for (int i = 0; i <= StickerProductsReader.MAX_STRING_BYTES; i++) payload.append('x');
+        payload.append("\",\"items\":[]}}");
+        try { readProducts(payload.toString()); fail("Oversized string must stop"); }
+        catch (StickerProductsReader.BodyLimitException expected) { }
+        payload = new StringBuilder("{\"response\":{\"ignored\":");
+        for (int i = 0; i <= StickerProductsReader.MAX_STRING_BYTES; i++) payload.append('1');
+        payload.append(",\"items\":[]}}");
+        try { readProducts(payload.toString()); fail("Oversized number must stop"); }
+        catch (StickerProductsReader.BodyLimitException expected) { }
+        payload = new StringBuilder("{\"response\":{\"ignored\":");
+        for (int i = 0; i < 129; i++) payload.append('[');
+        for (int i = 0; i < 129; i++) payload.append(']');
+        payload.append(",\"items\":[]}}");
+        try { readProducts(payload.toString()); fail("Excessive nesting must stop"); }
+        catch (StickerProductsReader.BodyLimitException expected) { }
+        StickerProductsReader.Result normal = readProducts("{\"response\":{\"ignored\":\"escaped \\\" quote and \\\\ slash\",\"items\":[]}}");
+        assertNull(normal.errorCode); assertTrue(normal.packs.isEmpty());
+    }
+
+    private static StickerProductsReader.Result readProducts(String body) throws Exception {
+        return StickerProductsReader.read(new java.io.ByteArrayInputStream(body.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    }
+
+    private static Response streamedResponse(okhttp3.Interceptor.Chain chain, long padding) {
+        byte[] prefix = "{\"response\":{\"ignored\":[".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        byte[] suffix = "\"\"],\"items\":[{\"id\":7,\"stickers\":[{\"sticker_id\":42}]}]}}".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        final long blockSize = 65539, blockCount = (padding + 65535) / 65536, paddedLength = blockCount * blockSize;
+        java.io.InputStream body = new java.io.InputStream() {
+            long position;
+            @Override public int read() {
+                if (position < prefix.length) return prefix[(int) position++] & 255;
+                long offset = position++ - prefix.length;
+                if (offset < paddedLength) {
+                    int within = (int) (offset % blockSize);
+                    return within == 0 || within == 65537 ? '"' : within == 65538 ? ',' : 'x';
+                }
+                offset -= paddedLength;
+                return offset < suffix.length ? suffix[(int) offset] & 255 : -1;
+            }
+        };
+        ResponseBody source = new ResponseBody() {
+            final okio.BufferedSource stream = okio.Okio.buffer(okio.Okio.source(body));
+            @Override public MediaType contentType() { return MediaType.get("application/json"); }
+            @Override public long contentLength() { return -1; }
+            @Override public okio.BufferedSource source() { return stream; }
+        };
+        return new Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("Synthetic").body(source).build();
+    }
+
     private static Response response(okhttp3.Interceptor.Chain chain, String body) {
         return new Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("Synthetic")
                 .body(ResponseBody.create(MediaType.get("application/json"), body)).build();
