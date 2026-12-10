@@ -50,6 +50,7 @@ public final class AudioOfflineCache {
     private static final OkHttpClient HTTP = new OkHttpClient.Builder()
             .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build();
     @Nullable private static Job job;
+    @Nullable private static BatchReservation batchReservation;
     private static int transfers;
     private static boolean cleaning, retirementQueued;
     private static long retirementEvents;
@@ -58,6 +59,8 @@ public final class AudioOfflineCache {
     private static final Map<String, Integer> transferTracks = new HashMap<>();
     interface AccountCleaner { boolean delete(Context context, String accountHash); }
     interface ChildCleaner { boolean delete(File child); }
+    interface RepositoryFactory { VkAudioRepository create(Context context); }
+    private static volatile RepositoryFactory repositoryFactory = VkAudioRepository::create;
     private static volatile AccountCleaner accountCleaner = AudioCacheTreeCleaner::deleteAccount;
     private static volatile ChildCleaner childCleaner = AudioCacheTreeCleaner::deleteChild;
     static void setAccountCleanerForTests(@Nullable AccountCleaner value) {
@@ -65,6 +68,9 @@ public final class AudioOfflineCache {
     }
     static void setChildCleanerForTests(@Nullable ChildCleaner value) {
         childCleaner = value == null ? AudioCacheTreeCleaner::deleteChild : value;
+    }
+    static void setRepositoryFactoryForTests(@Nullable RepositoryFactory value) {
+        repositoryFactory = value == null ? VkAudioRepository::create : value;
     }
     private AudioOfflineCache() {}
 
@@ -77,63 +83,142 @@ public final class AudioOfflineCache {
     private static Failure fail(String reason) { return new Failure(reason); }
 
     public interface Callback { void onComplete(boolean success, String error); }
+    public enum FailureReason { NONE, BUSY, STORAGE_FULL, RATE_LIMITED, AUTH, ACCESS, NETWORK, CANCELLED, UNAVAILABLE, INVALID, OTHER }
+    /** Structured failure for queues; the original callback remains supported. */
+    public interface DetailedCallback extends Callback {
+        void onComplete(boolean success, FailureReason reason, String message);
+        @Override default void onComplete(boolean success, String message) {
+            onComplete(success, success ? FailureReason.NONE : FailureReason.OTHER, message);
+        }
+    }
+    /** Cancellation is scoped to the exact job accepted by this call. */
+    public interface DownloadRequest { void cancel(); }
+    /** Exclusive write reservation for one batch; does not block cached playback. */
+    public static final class BatchReservation implements AutoCloseable {
+        private final android.app.Application app;
+        private final String accountHash;
+        private final long generation;
+        private boolean closed;
+        private BatchReservation(android.app.Application app, String accountHash, long generation) {
+            this.app = app; this.accountHash = accountHash; this.generation = generation;
+        }
+        @Override public void close() {
+            boolean released = false;
+            synchronized (LOCK) {
+                if (!closed) {
+                    closed = true;
+                    if (batchReservation == this) { batchReservation = null; released = true; }
+                }
+            }
+            if (released) resumeRetired(app);
+        }
+    }
     public enum ClearResult { CLEARED, BUSY, SESSION_CHANGED, FAILED }
     public interface ClearCallback { void onComplete(ClearResult result); }
 
     public static void download(Context context, MediaItem item, Callback callback) {
+        startDownload(context, item, callback);
+    }
+
+    /** Reserve the cache between tracks without blocking playback leases. */
+    @Nullable public static BatchReservation reserveBatch(Context context, long expectedGeneration) {
+        android.app.Application app = (android.app.Application) context.getApplicationContext();
+        synchronized (Session.class) {
+            Session.Snapshot snapshot = Session.snapshot(app);
+            if (snapshot.generation != expectedGeneration || snapshot.userId == null || snapshot.userId.isEmpty()
+                    || snapshot.token == null || snapshot.token.isEmpty()) return null;
+            String accountHash = hash(snapshot.userId);
+            synchronized (LOCK) {
+                if (batchReservation != null || job != null || transfers != 0 || cleaning
+                        || Session.audioCleanupPending(app, accountHash)) return null;
+                batchReservation = new BatchReservation(app, accountHash, snapshot.generation);
+                return batchReservation;
+            }
+        }
+    }
+
+    /** Returns an identity-bound cancel handle, or null after reporting a synchronous refusal. */
+    @Nullable public static DownloadRequest startDownload(Context context, MediaItem item, Callback callback) {
+        return startDownload(context, item, callback, null);
+    }
+
+    /** If a batch owns the cache, only that exact reservation may start its next job. */
+    @Nullable public static DownloadRequest startDownload(Context context, MediaItem item, Callback callback,
+                                                          @Nullable BatchReservation owner) {
         android.app.Application app = (android.app.Application) context.getApplicationContext();
         Job next;
         synchronized (Session.class) {
             Session.Snapshot snapshot = Session.snapshot(app);
             String account = snapshot.userId, token = snapshot.token;
             if (!VkAudioIds.isVk(item) || account == null || account.isEmpty() || token == null || token.isEmpty()) {
-                callback.onComplete(false, "Требуется действующая сессия и запись VK"); return;
+                FailureReason reason = account == null || account.isEmpty() || token == null || token.isEmpty()
+                        ? FailureReason.AUTH : FailureReason.INVALID;
+                complete(callback, false, reason, "Требуется действующая сессия и запись VK"); return null;
+            }
+            if (owner != null && owner.generation != snapshot.generation) {
+                complete(callback, false, FailureReason.AUTH, "Требуется действующая сессия и запись VK"); return null;
             }
             next = new Job(app, item, account, token, snapshot.generation, callback);
             synchronized (LOCK) {
-                if (job != null || transfers != 0 || cleaning || trackLeaseCount(hash(account), item.mediaId) != 0
+                if (batchReservation != owner || job != null || transfers != 0 || cleaning || trackLeaseCount(hash(account), item.mediaId) != 0
                         || Session.audioCleanupPending(app, hash(account))) {
                     boolean pending = Session.audioCleanupPending(app, hash(account));
                     if (pending) resumeRetired(app);
                     Log.w("VKTea", "audio offline save refused: job=" + (job != null) + " transfers=" + transfers
                             + " cleaning=" + cleaning + " trackLeases=" + trackLeaseCount(hash(account), item.mediaId)
                             + " cleanup=" + pending);
-                    callback.onComplete(false, "Дождитесь завершения работы с хранилищем"); return;
+                    complete(callback, false, FailureReason.BUSY, "Дождитесь завершения работы с хранилищем"); return null;
                 }
                 job = next;
+                progress = new Progress(0, -1, 0, 0);
             }
         }
+        DownloadRequest handle = () -> {
+            synchronized (LOCK) { if (job == next) cancelJob(next); }
+        };
         synchronized (Session.class) {
-        if (!active(next)) { finish(next, false, "Загрузка отменена"); return; }
-        next.repository = VkAudioRepository.create(app);
-        next.request = next.repository.getById(Collections.singletonList(AudioSources.apiId(app, item.mediaId)),
-                new VkAudioRepository.Callback<List<VkAudioTrack>>() {
-                    @Override public void onSuccess(List<VkAudioTrack> tracks) {
-                        if (!active(next)) { finish(next, false, "Загрузка отменена"); return; }
-                        VkAudioTrack selected = null;
-                        for (VkAudioTrack track : tracks) if (item.mediaId.equals(track.mediaId())) { selected = track; break; }
-                        if (selected == null || !selected.hasPlayableUrl()) {
-                            Log.w("VKTea", "audio offline save: track unavailable, tracks=" + tracks.size()
-                                    + " available=" + (selected != null && selected.available)
-                                    + " url=" + (selected != null && !selected.url.isEmpty()));
-                            finish(next, false, "Аудиозапись недоступна"); return;
-                        }
-                        String url = selected.url;
-                        synchronized (LOCK) {
-                            if (!active(next) || cleaning) { finish(next, false, "Загрузка отменена"); return; }
-                            transfers++;
-                            String key = entryKey(hash(next.account), next.item.mediaId);
-                            transferTracks.put(key, transferTracks.containsKey(key) ? transferTracks.get(key) + 1 : 1);
-                            WORKER.execute(() -> transfer(next, url));
-                        }
-                    }
-                    @Override public void onError(VkAudioError error) {
-                        Log.w("VKTea", "audio offline save: audio.getById failed " + (error == null ? "unknown"
-                                : error.kind + " api=" + error.apiCode + " http=" + error.httpStatus));
-                        finish(next, false, "Не удалось получить аудиозапись (" + (error == null ? "unknown" : error.kind) + ")");
-                    }
-                });
+            if (!active(next)) { finish(next, false, FailureReason.CANCELLED, "Загрузка отменена"); return handle; }
+            try {
+                next.repository = repositoryFactory.create(app);
+                next.request = next.repository.getById(Collections.singletonList(AudioSources.apiId(app, item.mediaId)),
+                        new VkAudioRepository.Callback<List<VkAudioTrack>>() {
+                            @Override public void onSuccess(List<VkAudioTrack> tracks) {
+                                if (!active(next)) { finish(next, false, FailureReason.CANCELLED, "Загрузка отменена"); return; }
+                                VkAudioTrack selected = null;
+                                for (VkAudioTrack track : tracks) if (item.mediaId.equals(track.mediaId())) { selected = track; break; }
+                                if (selected == null || !selected.hasPlayableUrl()) {
+                                    Log.w("VKTea", "audio offline save: track unavailable, tracks=" + tracks.size()
+                                            + " available=" + (selected != null && selected.available)
+                                            + " url=" + (selected != null && !selected.url.isEmpty()));
+                                    finish(next, false, FailureReason.UNAVAILABLE, "Аудиозапись недоступна"); return;
+                                }
+                                String url = selected.url;
+                                synchronized (LOCK) {
+                                    if (!active(next) || cleaning) { finish(next, false, FailureReason.CANCELLED, "Загрузка отменена"); return; }
+                                    transfers++;
+                                    next.transferActive = true;
+                                    String key = entryKey(hash(next.account), next.item.mediaId);
+                                    transferTracks.put(key, transferTracks.containsKey(key) ? transferTracks.get(key) + 1 : 1);
+                                    WORKER.execute(() -> transfer(next, url));
+                                }
+                            }
+                            @Override public void onError(VkAudioError error) {
+                                Log.w("VKTea", "audio offline save: audio.getById failed " + (error == null ? "unknown"
+                                        : error.kind + " api=" + error.apiCode + " http=" + error.httpStatus));
+                                FailureReason reason = error != null && (error.kind == VkAudioError.Kind.RATE_LIMITED || error.httpStatus == 429)
+                                        ? FailureReason.RATE_LIMITED : error != null && (error.kind == VkAudioError.Kind.AUTH_REQUIRED || error.httpStatus == 401)
+                                        ? FailureReason.AUTH : error != null && (error.kind == VkAudioError.Kind.ACCESS_DENIED || error.httpStatus == 403)
+                                        ? FailureReason.ACCESS : error != null && error.kind == VkAudioError.Kind.NETWORK
+                                        ? FailureReason.NETWORK : FailureReason.OTHER;
+                                finish(next, false, reason, "Не удалось получить аудиозапись (" + (error == null ? "unknown" : error.kind) + ")");
+                            }
+                        });
+            } catch (RuntimeException ignored) {
+                // A failed factory or synchronous lookup must not keep the global job reserved.
+                finish(next, false, FailureReason.OTHER, "Не удалось получить аудиозапись");
+            }
         }
+        return handle;
     }
 
     private static void transfer(Job task, String url) {
@@ -141,7 +226,7 @@ public final class AudioOfflineCache {
         File hlsTemp = null;
         HlsOfflineDownloader downloader = null;
         try {
-            if (!active(task)) { finish(task, false, "Загрузка отменена"); return; }
+            if (!active(task)) { finish(task, false, FailureReason.CANCELLED, "Загрузка отменена"); return; }
             File dir = directory(task.app, task.account);
             if (!dir.exists() && !dir.mkdirs()) throw fail("storage dir");
             // Restore an interrupted replacement before discarding unfinished work.
@@ -181,14 +266,13 @@ public final class AudioOfflineCache {
                         File target = hlsDirectory(dir, task.item.mediaId);
                         long existing = treeBytes(target) + (audioFile(dir, task.item.mediaId).isFile() ? audioFile(dir, task.item.mediaId).length() : 0);
                         if (usedBytes(dir) - existing + treeBytes(hlsTemp) > MAX_TOTAL) {
-                            finish(task, false, "Офлайн-хранилище заполнено (512 МБ)"); return;
+                            finish(task, false, FailureReason.STORAGE_FULL, "Офлайн-хранилище заполнено (512 МБ)"); return;
                         }
                         File metaTemp = writeMetadata(dir, task.item);
-                        try { publish(dir, task.item.mediaId, hlsTemp, metaTemp, true); }
+                        try { publishAndFinish(task, dir, hlsTemp, metaTemp, true); }
                         finally { metaTemp.delete(); }
                     }
                     Log.i("VKTea", "audio offline save: hls ok [" + downloader.summary() + "]");
-                    finish(task, true, "Сохранено для прослушивания офлайн");
                     return;
                 }
                 long declared = response.body().contentLength();
@@ -220,34 +304,58 @@ public final class AudioOfflineCache {
                     File audio = audioFile(dir, task.item.mediaId);
                     long existing = (audio.isFile() ? audio.length() : 0) + treeBytes(hlsDirectory(dir, task.item.mediaId));
                     if (usedBytes(dir) - existing + total > MAX_TOTAL) {
-                        finish(task, false, "Офлайн-хранилище заполнено (512 МБ)"); return;
+                        finish(task, false, FailureReason.STORAGE_FULL, "Офлайн-хранилище заполнено (512 МБ)"); return;
                     }
                     File metaTemp = writeMetadata(dir, task.item);
-                    try { publish(dir, task.item.mediaId, temp, metaTemp, false); }
+                    try { publishAndFinish(task, dir, temp, metaTemp, false); }
                     finally { metaTemp.delete(); }
                 }
                 Log.i("VKTea", "audio offline save: file ok bytes=" + total);
-                finish(task, true, "Сохранено для прослушивания офлайн");
             }
         } catch (Exception failure) {
             String reason = describe(failure);
-            if (CANCELLED.equals(reason)) finish(task, false, "Загрузка отменена");
+            if (CANCELLED.equals(reason)) finish(task, false, FailureReason.CANCELLED, "Загрузка отменена");
             else {
                 // HLS summary carries tag and attribute names only.
                 Log.w("VKTea", "audio offline save failed: " + reason + (downloader == null ? "" : " [" + downloader.summary() + "]"));
-                finish(task, false, userReason(reason));
+                finish(task, false, classifyTransferFailure(failure, reason), userReason(reason));
             }
         }
         finally {
-            if (temp != null) temp.delete(); if (hlsTemp != null) deleteTree(hlsTemp);
-            synchronized (LOCK) {
-                transfers--;
-                String key = entryKey(hash(task.account), task.item.mediaId);
-                Integer count = transferTracks.get(key);
-                if (count == null || count <= 1) transferTracks.remove(key); else transferTracks.put(key, count - 1);
+            try {
+                if (temp != null) temp.delete(); if (hlsTemp != null) deleteTree(hlsTemp);
+            } finally {
+                releaseTransfer(task);
+                resumeRetired(task.app);
             }
-            resumeRetired(task.app);
         }
+    }
+
+    /** Publish and commit the successful outcome under the same lock as cancellation. */
+    private static void publishAndFinish(Job task, File dir, File payload, File metadata, boolean hls) throws Exception {
+        synchronized (LOCK) {
+            publish(dir, task.item.mediaId, payload, metadata, hls);
+            finish(task, true, "Сохранено для прослушивания офлайн");
+        }
+    }
+
+    /** A completion callback can start the next download; release the old transfer first. */
+    private static void releaseTransfer(Job task) {
+        String message;
+        boolean success;
+        FailureReason reason;
+        synchronized (LOCK) {
+            transfers--;
+            String key = entryKey(hash(task.account), task.item.mediaId);
+            Integer count = transferTracks.get(key);
+            if (count == null || count <= 1) transferTracks.remove(key); else transferTracks.put(key, count - 1);
+            task.transferActive = false;
+            message = task.deferredMessage;
+            success = task.deferredSuccess;
+            reason = task.deferredReason;
+            task.deferredMessage = null;
+        }
+        if (message != null) dispatchCompletion(task, success, reason, message);
     }
 
     /** Restore the previous complete entry if either publication rename fails. */
@@ -448,7 +556,7 @@ public final class AudioOfflineCache {
             }
             String accountHash = hash(account);
             synchronized (LOCK) {
-                if (cleaning || job != null || transfers != 0 || leaseCount(accountHash) != 0
+                if (batchReservation != null || cleaning || job != null || transfers != 0 || leaseCount(accountHash) != 0
                         || Session.audioCleanupPending(app, accountHash)) {
                     if (Session.audioCleanupPending(app, accountHash)) resumeRetired(app);
                     MAIN.post(() -> callback.onComplete(ClearResult.BUSY)); return;
@@ -491,7 +599,8 @@ public final class AudioOfflineCache {
                 for (String accountHash : Session.pendingAudioCleanups(app)) {
                     if (Session.storageUnavailable()) break;
                     synchronized (LOCK) {
-                        if (cleaning || transfers != 0 || leaseCount(accountHash) != 0) continue;
+                        if (cleaning || transfers != 0 || leaseCount(accountHash) != 0
+                                || batchReservation != null && accountHash.equals(batchReservation.accountHash)) continue;
                         cleaning = true;
                     }
                     boolean deleted = false;
@@ -522,7 +631,7 @@ public final class AudioOfflineCache {
                 if (expectedGeneration != Session.generation() || account == null || VkAudioIds.apiId(id) == null) {
                     MAIN.post(() -> callback.onComplete(ClearResult.SESSION_CHANGED)); return;
                 }
-                if (cleaning || job != null || transfers != 0 || trackLeaseCount(hash(account), id) != 0
+                if (batchReservation != null || cleaning || job != null || transfers != 0 || trackLeaseCount(hash(account), id) != 0
                         || Session.audioCleanupPending(app, hash(account))) {
                     if (Session.audioCleanupPending(app, hash(account))) resumeRetired(app);
                     MAIN.post(() -> callback.onComplete(ClearResult.BUSY)); return;
@@ -564,7 +673,7 @@ public final class AudioOfflineCache {
     @androidx.annotation.VisibleForTesting
     static void clearAll(Context context) {
         synchronized (LOCK) {
-            if (job != null || transfers != 0 || cleaning || !leases.isEmpty()) return;
+            if (batchReservation != null || job != null || transfers != 0 || cleaning || !leases.isEmpty()) return;
             cleaning = true;
         }
         try {
@@ -582,7 +691,7 @@ public final class AudioOfflineCache {
         task.cancelled = true;
         if (task.request != null) task.request.cancel();
         if (task.call != null) task.call.cancel();
-        finish(task, false, "Загрузка отменена");
+        finish(task, false, FailureReason.CANCELLED, "Загрузка отменена");
     }
     private static boolean active(Job task) {
         synchronized (LOCK) { return job == task && !task.cancelled && task.account.equals(Session.getUserId(task.app))
@@ -590,15 +699,32 @@ public final class AudioOfflineCache {
                 && !Session.audioCleanupPending(task.app, hash(task.account)); }
     }
     private static void finish(Job task, boolean success, String message) {
+        finish(task, success, success ? FailureReason.NONE : FailureReason.OTHER, message);
+    }
+    private static void finish(Job task, boolean success, FailureReason reason, String message) {
         synchronized (LOCK) {
             if (job != task) return;
             job = null;
             progress = null;
-            if (task.repository != null) task.repository.close();
+            if (task.repository != null) try { task.repository.close(); }
+            catch (RuntimeException ignored) { /* Completion must still release the caller. */ }
+            if (task.transferActive) {
+                task.deferredSuccess = success;
+                task.deferredReason = reason;
+                task.deferredMessage = message;
+                return;
+            }
         }
+        dispatchCompletion(task, success, reason, message);
+    }
+    private static void dispatchCompletion(Job task, boolean success, FailureReason reason, String message) {
         MAIN.post(() -> {
-            if (task.generation == Session.generation()) task.callback.onComplete(success, message);
+            if (task.generation == Session.generation()) complete(task.callback, success, reason, message);
         });
+    }
+    private static void complete(Callback callback, boolean success, FailureReason reason, String message) {
+        if (callback instanceof DetailedCallback) ((DetailedCallback) callback).onComplete(success, reason, message);
+        else callback.onComplete(success, message);
     }
     @Nullable private static String authorizedAccount(Context c) {
         String id = Session.getUserId(c); return Session.isAuthorized(c) && id != null && !id.isEmpty() ? id : null;
@@ -656,6 +782,21 @@ public final class AudioOfflineCache {
         if (reason.equals("hls exceeds limit")) return "Файл превышает 128 МБ";
         return "Не удалось скачать аудиозапись";
     }
+    private static boolean isNetworkFailure(Throwable failure) {
+        for (int i = 0; failure != null && i < 4; i++, failure = failure.getCause()) {
+            if (failure instanceof java.net.SocketException || failure instanceof java.net.UnknownHostException
+                    || failure instanceof java.io.InterruptedIOException || failure instanceof javax.net.ssl.SSLException) return true;
+        }
+        return false;
+    }
+    static FailureReason classifyTransferFailure(Exception failure, String reason) {
+        String lower = reason.toLowerCase(Locale.ROOT);
+        return lower.contains("enospc") || lower.contains("no space left on device")
+                ? FailureReason.STORAGE_FULL : reason.startsWith("http 429 ") ? FailureReason.RATE_LIMITED
+                : reason.startsWith("http 401 ") ? FailureReason.AUTH
+                : reason.startsWith("http 403 ") ? FailureReason.UNAVAILABLE
+                : isNetworkFailure(failure) ? FailureReason.NETWORK : FailureReason.OTHER;
+    }
     /** Message without query strings: signed CDN links never reach the log or the toast. */
     private static String describe(Exception failure) {
         String reason = failure.getMessage();
@@ -698,8 +839,11 @@ public final class AudioOfflineCache {
     private static final class Job {
         final android.app.Application app; final MediaItem item; final String account, token; final long generation; final Callback callback;
         boolean cancelled; @Nullable VkAudioRepository repository; @Nullable VkAudioRepository.Request request; @Nullable Call call;
+        // Guarded by LOCK. A transfer may finish or be cancelled before its worker has cleaned up.
+        boolean transferActive, deferredSuccess; @Nullable String deferredMessage;
+        FailureReason deferredReason = FailureReason.OTHER;
         volatile long bytes, expected = -1; volatile int objects, objectTotal;
-        Job(android.app.Application app, MediaItem item, String account, String token, long generation, Callback callback) { this.app = app; this.item = item; this.account = account; this.token = token; this.generation = generation; this.callback = callback; progress = new Progress(0, -1, 0, 0); }
+        Job(android.app.Application app, MediaItem item, String account, String token, long generation, Callback callback) { this.app = app; this.item = item; this.account = account; this.token = token; this.generation = generation; this.callback = callback; }
         void report() { progress = new Progress(bytes, expected, objects, objectTotal); }
     }
 }

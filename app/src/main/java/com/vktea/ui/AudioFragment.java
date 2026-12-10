@@ -78,6 +78,8 @@ public class AudioFragment extends Fragment {
     private static final int MENU_OFFLINE_STORAGE = 9;
     private static final int MENU_CLEAR_AUDIO_STATUS = 10;
     private static final int MENU_LOCAL_DOCUMENT = 11;
+    private static final int MENU_BATCH_SELECT = 12;
+    private static final int MENU_BATCH_PROGRESS = 13;
 
     /** In-memory only: a process restart must not revive an old account's picker result. */
     public static final class LocalPickerState extends ViewModel {
@@ -139,6 +141,8 @@ public class AudioFragment extends Fragment {
     private View loadMore;
     private AlertDialog searchDialog;
     private AlertDialog playlistDialog;
+    private AlertDialog batchSelectionDialog;
+    private AlertDialog batchProgressDialog;
     private final Runnable artistSessionUpdates = this::clearStaleArtistSearch;
 
     /** One in-memory handoff; neither query nor token is placed in fragment arguments. */
@@ -330,6 +334,10 @@ public class AudioFragment extends Fragment {
         menu.getMenu().add(0, MENU_PLAYLISTS, 1, R.string.audio_playlists);
         menu.getMenu().add(0, MENU_OFFLINE, 2, R.string.audio_offline_library);
         menu.getMenu().add(0, MENU_OFFLINE_STORAGE, 3, R.string.audio_storage_menu);
+        menu.getMenu().add(0, MENU_BATCH_SELECT, 3, R.string.audio_batch_select_menu)
+                .setEnabled(!offlineMode && libraryState != null && !libraryState.items.isEmpty());
+        menu.getMenu().add(0, MENU_BATCH_PROGRESS, 3, R.string.audio_batch_progress_menu)
+                .setEnabled(com.vktea.audio.AudioBatchDownload.state().total > 0);
         menu.getMenu().add(0, MENU_LOCAL_DOCUMENT, 4, R.string.audio_local_add);
         menu.getMenu().add(0, MENU_CLEAR_AUDIO_STATUS, 4, R.string.audio_broadcast_clear_status)
                 .setEnabled(AudioUi.canClearBroadcastStatus());
@@ -359,6 +367,10 @@ public class AudioFragment extends Fragment {
                 showPlaylists(null);
             } else if (item.getItemId() == MENU_OFFLINE_STORAGE) {
                 com.vktea.audio.AudioCacheManagerDialog.show(requireActivity());
+            } else if (item.getItemId() == MENU_BATCH_SELECT) {
+                showBatchSelection(menuSession);
+            } else if (item.getItemId() == MENU_BATCH_PROGRESS) {
+                showBatchProgress(menuSession);
             } else if (item.getItemId() == MENU_LOCAL_DOCUMENT) {
                 chooseLocalDocument(menuSession);
             } else if (item.getItemId() == MENU_CLEAR_AUDIO_STATUS) {
@@ -389,6 +401,50 @@ public class AudioFragment extends Fragment {
             return true;
         });
         menu.show();
+    }
+
+    /** The picker is a snapshot of visible, already loaded VK tracks, never the full library. */
+    private void showBatchSelection(long expectedGeneration) {
+        if (!isAdded() || getView() == null || queueAdapter == null || offlineMode || libraryState == null) return;
+        final List<VkAudioTrack> visible = new ArrayList<>();
+        synchronized (Session.class) {
+            if (expectedGeneration != Session.generation() || !Session.isAuthorized(requireContext())
+                    || catalog.getItemsSessionGeneration() != expectedGeneration) {
+                showTrackSessionChanged(); return;
+            }
+            for (int position = 0; position < queueAdapter.getItemCount(); position++) {
+                int index = queueAdapter.libraryIndexAt(position);
+                if (index >= 0 && index < libraryState.items.size()) {
+                    VkAudioTrack track = libraryState.items.get(index);
+                    if (track != null && track.available) visible.add(track);
+                }
+            }
+        }
+        if (batchSelectionDialog != null && batchSelectionDialog.isShowing()) return;
+        batchSelectionDialog = AudioBatchDialog.showSelection(audioTheme(), visible,
+                libraryState.hasMore, expectedGeneration, selected -> {
+                    Context application;
+                    List<MediaItem> items = new ArrayList<>();
+                    synchronized (Session.class) {
+                        if (!isAdded() || getView() == null || expectedGeneration != Session.generation()
+                                || !Session.isAuthorized(requireContext()) || offlineMode
+                                || catalog.getItemsSessionGeneration() != expectedGeneration
+                                || !catalog.getCurrentState().items.containsAll(selected)) {
+                            return com.vktea.audio.AudioBatchDownload.StartResult.AUTH;
+                        }
+                        application = requireContext().getApplicationContext();
+                        AudioSources.rememberTracks(application, selected);
+                        for (VkAudioTrack track : selected) items.add(track.toMediaItem());
+                    }
+                    // start() rechecks expectedGeneration under Session.class; UI listeners are notified outside it.
+                    return com.vktea.audio.AudioBatchDownload.start(application, items, expectedGeneration);
+                }, () -> showBatchProgress(expectedGeneration));
+    }
+
+    private void showBatchProgress(long expectedGeneration) {
+        if (!isAdded() || getView() == null || expectedGeneration != Session.generation()) return;
+        if (batchProgressDialog != null && batchProgressDialog.isShowing()) return;
+        batchProgressDialog = AudioBatchDialog.showProgress(audioTheme(), expectedGeneration);
     }
 
     private void chooseLocalDocument(long expectedSession) {
@@ -652,6 +708,10 @@ public class AudioFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        if (batchSelectionDialog != null) batchSelectionDialog.dismiss();
+        batchSelectionDialog = null;
+        if (batchProgressDialog != null) batchProgressDialog.dismiss();
+        batchProgressDialog = null;
         if (searchDialog != null) searchDialog.dismiss();
         searchDialog = null;
         if (playlistDialog != null) playlistDialog.dismiss();

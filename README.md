@@ -160,6 +160,7 @@ git push origin v0.5.0
 - [`docs/bug-reports.md`](docs/bug-reports.md) - отчёты об ошибках: состав, очистка данных, отчёт о сбое
 - [`docs/audio-broadcast.md`](docs/audio-broadcast.md) - трансляция трека в статус
 - [`docs/audio-cache-cleanup.md`](docs/audio-cache-cleanup.md) - очистка кеша и хранилища аудио
+- [`docs/audio-batch-saving.md`](docs/audio-batch-saving.md) - пакетное сохранение выбранных аудиозаписей
 - [`docs/audio-widget.md`](docs/audio-widget.md) - виджет плеера на главном экране
 - [`docs/fave-removal.md`](docs/fave-removal.md) - удаление из закладок
 - [`docs/friend-requests.md`](docs/friend-requests.md) - заявки в друзья
