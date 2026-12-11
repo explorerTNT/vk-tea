@@ -9,6 +9,15 @@ import com.vktea.R;
 public class TeaActivity extends AppCompatActivity {
     private long paletteRevision;
     private boolean refreshing;
+    private boolean mediaViewerStarted;
+    private final android.content.SharedPreferences.OnSharedPreferenceChangeListener appearanceListener =
+            (preferences, key) -> {
+                if (AppearanceSettings.isRevisionKey(key)) getWindow().getDecorView().post(this::refreshIfNeeded);
+            };
+    private final android.view.ViewTreeObserver.OnGlobalFocusChangeListener focusListener =
+            (oldFocus, newFocus) -> {
+                if (!(newFocus instanceof android.widget.EditText)) refreshIfNeeded();
+            };
 
     @Override protected void attachBaseContext(Context base) {
         boolean viewer = this instanceof com.vktea.feed.PhotoViewerActivity
@@ -35,7 +44,8 @@ public class TeaActivity extends AppCompatActivity {
             });
         }
         paletteRevision = AppearanceSettings.paletteRevision(this);
-        CoffeePalette palette = AppearanceSettings.isStyleB(this) ? null : AppearanceSettings.getPalette(this);
+        CoffeePalette palette = AppearanceSettings.isStyleB(this) || AppearanceSettings.hasCoverPalette(this)
+                ? null : AppearanceSettings.getPalette(this);
         // A translucent sheet must preserve the window beneath it. For ordinary screens,
         // the window was created before the palette overlay was applied, so update it
         // explicitly even when only DayNight (rather than a custom palette) is selected.
@@ -50,9 +60,40 @@ public class TeaActivity extends AppCompatActivity {
 
     @Override protected void onStart() {
         super.onStart();
-        if (!refreshing && paletteRevision != AppearanceSettings.paletteRevision(this)) {
-            refreshing = true;
-            recreate();
+        // Recreating an active fullscreen viewer can interrupt playback or gestures.
+        if (isMediaViewer()) {
+            mediaViewerStarted = true;
+            AppearanceSettings.enterMediaViewer();
+            return;
         }
+        AppearanceSettings.appearancePreferences(this).registerOnSharedPreferenceChangeListener(appearanceListener);
+        getWindow().getDecorView().getViewTreeObserver().addOnGlobalFocusChangeListener(focusListener);
+        refreshIfNeeded();
+    }
+
+    @Override protected void onStop() {
+        if (isMediaViewer()) {
+            if (mediaViewerStarted) { mediaViewerStarted = false; AppearanceSettings.leaveMediaViewer(this); }
+            super.onStop();
+            return;
+        }
+        AppearanceSettings.appearancePreferences(this).unregisterOnSharedPreferenceChangeListener(appearanceListener);
+        android.view.ViewTreeObserver observer = getWindow().getDecorView().getViewTreeObserver();
+        if (observer.isAlive()) observer.removeOnGlobalFocusChangeListener(focusListener);
+        super.onStop();
+    }
+
+    private boolean isMediaViewer() {
+        return this instanceof com.vktea.feed.PhotoViewerActivity
+                || this instanceof com.vktea.feed.VideoPlayerActivity;
+    }
+
+    private void refreshIfNeeded() {
+        if (refreshing || isFinishing() || isDestroyed()
+                || paletteRevision == AppearanceSettings.paletteRevision(this)) return;
+        // Never interrupt a text draft just because the next track started.
+        if (getCurrentFocus() instanceof android.widget.EditText) return;
+        refreshing = true;
+        recreate();
     }
 }

@@ -23,6 +23,11 @@ public final class AppearanceSettings {
     private static final String PREFS = "appearance";
     private static final String KEY_MODE = "theme_mode";
     private static final String KEY_STYLE_B = "style_b";
+    public static final String KEY_COVER_THEME = "cover_theme";
+    private static volatile CoffeePalette coverPalette;
+    private static int activeMediaViewers;
+    private static boolean coverUpdateDeferred;
+    private static CoffeePalette deferredCoverPalette;
     private static final String PALETTE_ID = "palette_id";
     private static final String PALETTE_NAME = "palette_name";
     private static final String REVISION = "palette_revision";
@@ -46,6 +51,75 @@ public final class AppearanceSettings {
         refresh(activity);
     }
 
+    /** Cover theme is opt-in. The derived colors are held only in this process. */
+    public static boolean isCoverThemeEnabled(Context context) {
+        try { return supportsCustomPalettes() && prefs(context).getBoolean(KEY_COVER_THEME, false); }
+        catch (ClassCastException malformedPreference) { return false; }
+    }
+
+    public static boolean canUseCoverTheme(Context context) {
+        if (!supportsCustomPalettes()) return false;
+        try {
+            ColorResourcesOverride override = ColorResourcesOverride.getInstance();
+            if (override == null) return false;
+            CoffeePalette probePalette = CoffeePalette.builtIns().get(0);
+            Context probe = override.wrapContextIfPossible(context, TeaColors.resourceOverrides(probePalette));
+            return probe != context && resourcesMatch(probe, probePalette);
+        } catch (RuntimeException failure) { return false; }
+    }
+
+    public static void setCoverThemeEnabled(Activity activity, boolean enabled) {
+        if (enabled && !canUseCoverTheme(activity)) throw new UnsupportedOperationException("Color override unavailable");
+        SharedPreferences p = prefs(activity);
+        if (isCoverThemeEnabled(activity) == enabled) return;
+        if (!enabled) coverPalette = null;
+        p.edit().putBoolean(KEY_COVER_THEME, enabled).putLong(REVISION, p.getLong(REVISION, 0) + 1).apply();
+        apply(activity);
+        refresh(activity);
+    }
+
+    public static void publishCoverPalette(Context context, CoffeePalette next) {
+        if (!isCoverThemeEnabled(context)) next = null;
+        if (activeMediaViewers > 0) {
+            deferredCoverPalette = next;
+            coverUpdateDeferred = true;
+            return;
+        }
+        if (next != null && (!next.hasReadableChrome() || !next.hasReadableContent() || !canUseCoverTheme(context))) next = null;
+        CoffeePalette previous = coverPalette;
+        if (previous == next || (previous != null && next != null && previous.colors.equals(next.colors))) return;
+        coverPalette = next;
+        SharedPreferences p = prefs(context);
+        p.edit().putLong(REVISION, p.getLong(REVISION, 0) + 1).apply();
+        apply(context);
+    }
+
+    static void enterMediaViewer() { activeMediaViewers++; }
+
+    static void leaveMediaViewer(Context context) {
+        if (activeMediaViewers > 0) activeMediaViewers--;
+        if (activeMediaViewers == 0 && coverUpdateDeferred) {
+            // Avoid recreating a viewer that is still in its onStop callback. If
+            // another viewer opens first, retain the most recent pending cover.
+            Context app = context.getApplicationContext();
+            new android.os.Handler(android.os.Looper.getMainLooper()).post(() -> {
+                if (activeMediaViewers != 0 || !coverUpdateDeferred) return;
+                CoffeePalette next = deferredCoverPalette;
+                deferredCoverPalette = null;
+                coverUpdateDeferred = false;
+                publishCoverPalette(app, next);
+            });
+        }
+    }
+
+    private static CoffeePalette effectiveCover(Context context) {
+        return isCoverThemeEnabled(context) ? coverPalette : null;
+    }
+
+    static boolean hasCoverPalette(Context context) { return effectiveCover(context) != null; }
+    static boolean isRevisionKey(String key) { return REVISION.equals(key); }
+    static SharedPreferences appearancePreferences(Context context) { return prefs(context); }
+
     public static String getMode(Context context) {
         SharedPreferences appearance = prefs(context);
         if (!appearance.contains(KEY_MODE)) {
@@ -68,7 +142,7 @@ public final class AppearanceSettings {
 
     public static void apply(Context context) {
         String mode = getMode(context);
-        AppCompatDelegate.setDefaultNightMode(isStyleB(context) || DARK.equals(mode) ? AppCompatDelegate.MODE_NIGHT_YES
+        AppCompatDelegate.setDefaultNightMode(effectiveCover(context) != null || isStyleB(context) || DARK.equals(mode) ? AppCompatDelegate.MODE_NIGHT_YES
                 : LIGHT.equals(mode) ? AppCompatDelegate.MODE_NIGHT_NO : AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM);
     }
 
@@ -144,6 +218,13 @@ public final class AppearanceSettings {
 
     /** Give each activity isolated resources so clearing a palette cannot retain old loaders. */
     static Context wrapBaseContext(Context base) {
+        CoffeePalette cover = effectiveCover(base);
+        if (cover != null && supportsCustomPalettes()) {
+            try {
+                ColorResourcesOverride override = ColorResourcesOverride.getInstance();
+                if (override != null) return override.wrapContextIfPossible(base, TeaColors.resourceOverrides(cover));
+            } catch (RuntimeException ignored) { /* Fall back to the saved appearance. */ }
+        }
         if (isStyleB(base)) return base;
         CoffeePalette palette = getPalette(base);
         if (palette == null || isBuiltIn(palette.id) || !supportsCustomPalettes()) return base;
@@ -172,7 +253,7 @@ public final class AppearanceSettings {
         // its background, including the fallback path, before exposing PIN controls.
         activity.getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(
                 TeaColors.get(activity, R.color.page_background)));
-        CoffeePalette palette = applied && !isStyleB(activity) ? getPalette(activity) : null;
+        CoffeePalette palette = applied && !isStyleB(activity) && !hasCoverPalette(activity) ? getPalette(activity) : null;
         activity.getWindow().setStatusBarColor(palette == null
                 ? TeaColors.get(activity, R.color.brand_bar) : palette.colors.get("statusbar"));
     }
@@ -183,6 +264,26 @@ public final class AppearanceSettings {
     }
 
     private static boolean applyPalette(Activity activity, boolean commitCustomPalette) {
+        CoffeePalette cover = effectiveCover(activity);
+        if (cover != null) {
+            ColorResourcesOverride override = ColorResourcesOverride.getInstance();
+            boolean applied = false;
+            try {
+                applied = override != null && override.applyIfPossible(activity, TeaColors.resourceOverrides(cover))
+                        && resourcesMatch(activity, cover);
+            } catch (RuntimeException ignored) { /* Keep the manually selected theme on failure. */ }
+            if (applied) {
+                activity.getTheme().applyStyle(R.style.TeaPaletteDefault, true);
+                if (isStyleB(activity)) activity.getTheme().applyStyle(R.style.TeaPaletteStyleB, true);
+                activity.getTheme().applyStyle(R.style.TeaPaletteCustom, true);
+                android.util.TypedValue translucent = new android.util.TypedValue();
+                boolean isTranslucent = activity.getTheme().resolveAttribute(
+                        android.R.attr.windowIsTranslucent, translucent, true) && translucent.data != 0;
+                if (!isTranslucent) activity.getWindow().setBackgroundDrawable(
+                        new android.graphics.drawable.ColorDrawable(cover.colors.get("root_background")));
+                return true;
+            }
+        }
         if (isStyleB(activity)) {
             activity.getTheme().applyStyle(R.style.TeaPaletteDefault, true);
             activity.getTheme().applyStyle(R.style.TeaPaletteStyleB, true);

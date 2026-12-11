@@ -1,5 +1,7 @@
 <resources>
 
+    <string name="feed_b_story_description">История: %1$s</string>
+    <string name="feed_b_story_unknown">История</string>
     <string name="section_news">Новости</string>
     <string name="section_feedback">Ответы</string>
     <string name="favorites">Избранное</string>
@@ -95,6 +97,9 @@
     <string name="proxy_note">Прокси применяется к запросам входа и API. Используйте при блокировках провайдера.</string>
     <string name="sort_interesting">Сначала интересные</string>
     <string name="sort_recent">Сначала свежие</string>
+    <string name="settings_cover_theme">Цвета по обложке</string>
+    <string name="settings_cover_theme_summary">Временная палитра по обложке текущего трека; без неё сохраняется выбранная тема</string>
+    <string name="settings_cover_theme_unavailable">Недоступно на этом устройстве: требуется поддержка динамической палитры</string>
     <string name="settings_style_b">Стиль B</string>
     <string name="settings_style_b_summary">Тёмное оформление с фиолетовыми акцентами</string>
     <string name="settings_dark_theme">Тёмная тема</string>

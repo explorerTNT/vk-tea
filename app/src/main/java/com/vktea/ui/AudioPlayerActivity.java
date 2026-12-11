@@ -60,12 +60,19 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable downloadTick = new Runnable() {
         @Override public void run() {
-            com.vktea.audio.AudioOfflineCache.Progress progress = com.vktea.audio.AudioOfflineCache.progress();
             if (downloadProgress == null) return;
-            if (progress == null) {
+            MediaItem item = currentItem();
+            com.vktea.audio.AudioBatchDownload.EntryStatus status = item == null ? null
+                    : com.vktea.audio.AudioBatchDownload.status(item.mediaId);
+            boolean running = item != null && com.vktea.audio.AudioOfflineCache.isDownloading(item.mediaId);
+            boolean waiting = status == com.vktea.audio.AudioBatchDownload.EntryStatus.WAITING;
+            boolean pending = status == com.vktea.audio.AudioBatchDownload.EntryStatus.DOWNLOADING;
+            com.vktea.audio.AudioOfflineCache.Progress progress = running
+                    ? com.vktea.audio.AudioOfflineCache.progress() : null;
+            if (!running && !waiting && !pending) {
                 downloadProgress.setVisibility(View.GONE);
             } else {
-                int permille = progress.permille();
+                int permille = progress == null ? -1 : progress.permille();
                 downloadProgress.setIndeterminate(permille < 0);
                 if (permille >= 0) downloadProgress.setProgress(permille);
                 downloadProgress.setVisibility(View.VISIBLE);
@@ -98,6 +105,7 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
     @Nullable private byte[] artworkData;
     @Nullable private Uri artworkUri;
     private int artworkGeneration;
+    private final Runnable currentArtworkListener = () -> { if (this.started) updateArtwork(currentItem()); };
     private boolean started;
     private boolean connectionFailed;
     private boolean draggingSeek;
@@ -128,6 +136,7 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
     private ImageButton download;
     private ProgressBar downloadProgress;
     private ImageButton menu;
+    private long playbackSessionGeneration;
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -137,6 +146,7 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
             finish();
             return;
         }
+        playbackSessionGeneration = Session.generation();
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
         styleB = AppearanceSettings.isStyleB(this);
@@ -237,7 +247,14 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
         });
         download.setOnClickListener(view -> {
             MediaItem item = currentItem();
-            if (item != null) AudioUi.manageOffline(this, item);
+            if (item != null) AudioUi.manageOffline(this, item, playbackSessionGeneration);
+        });
+        download.setOnLongClickListener(view -> {
+            if (com.vktea.pin.PinGuard.isLocked(this)) return true;
+            if (com.vktea.audio.AudioBatchDownload.state().total == 0) {
+                android.widget.Toast.makeText(this, R.string.audio_offline_queue_empty, android.widget.Toast.LENGTH_SHORT).show();
+            } else AudioBatchDialog.showProgress(this, Session.generation());
+            return true;
         });
         shuffle.setOnClickListener(view -> {
             if (hasCommand(Player.COMMAND_SET_SHUFFLE_MODE)) {
@@ -292,6 +309,7 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
         super.onStart();
         if (root == null || isFinishing()) return;
         started = true;
+        com.vktea.audio.CurrentAudioArtwork.addListener(currentArtworkListener);
         handler.post(downloadTick);
         connectionFailed = false;
         ListenableFuture<MediaController> pending = connectController(
@@ -334,6 +352,7 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
     @Override
     protected void onStop() {
         started = false;
+        com.vktea.audio.CurrentAudioArtwork.removeListener(currentArtworkListener);
         if (root != null) root.resetGesture();
         handler.removeCallbacks(progressTick);
         handler.removeCallbacks(downloadTick);
@@ -400,7 +419,10 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
         tint(save, saved);
         enable(menu, hasItem);
         enable(download, hasItem && (AudioUi.canManageOffline(item) || AudioUi.canExport(item)));
-        download.setContentDescription(getString(AudioUi.offlineActionLabel(this, item)));
+        String downloadDescription = getString(AudioUi.offlineActionLabel(this, item));
+        if (com.vktea.audio.AudioBatchDownload.state().total > 0)
+            downloadDescription += ". " + getString(R.string.audio_offline_queue_hint);
+        download.setContentDescription(downloadDescription);
         enable(shuffle, hasItem && hasCommand(Player.COMMAND_SET_SHUFFLE_MODE));
         boolean shuffled = controller != null && controller.getShuffleModeEnabled();
         shuffle.setSelected(shuffled);
@@ -538,11 +560,15 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
     private void updateArtwork(@Nullable MediaItem item) {
         MediaMetadata metadata = item == null ? MediaMetadata.EMPTY : item.mediaMetadata;
         String mediaId = item == null ? "" : item.mediaId;
-        if (mediaId.equals(artworkMediaId) && Arrays.equals(artworkData, metadata.artworkData)
+        byte[] selectedData = metadata.artworkData;
+        if ((selectedData == null || selectedData.length == 0)
+                && (metadata.artworkUri == null || !"content".equals(metadata.artworkUri.getScheme())))
+            selectedData = com.vktea.audio.CurrentAudioArtwork.get(mediaId);
+        if (mediaId.equals(artworkMediaId) && Arrays.equals(artworkData, selectedData)
                 && java.util.Objects.equals(artworkUri, metadata.artworkUri)) return;
         cancelArtwork();
         artworkMediaId = mediaId;
-        artworkData = metadata.artworkData;
+        artworkData = selectedData;
         artworkUri = metadata.artworkUri;
         artwork.setImageDrawable(null);
         artwork.setVisibility(View.GONE);

@@ -31,17 +31,59 @@ public class StyleBAppearanceTest {
     }
 
     @Test public void actionButtonHasDistinctDisabledAndKeyboardFocusStates() {
-        android.graphics.drawable.Drawable background = androidx.core.content.ContextCompat.getDrawable(app, R.drawable.style_b_auth_button).mutate();
-        assertTrue(background instanceof android.graphics.drawable.RippleDrawable);
-        android.graphics.drawable.Drawable content = ((android.graphics.drawable.RippleDrawable) background).getDrawable(0);
-        assertTrue(content instanceof android.graphics.drawable.StateListDrawable);
-        android.graphics.drawable.StateListDrawable states = (android.graphics.drawable.StateListDrawable) content;
-        states.setState(new int[]{android.R.attr.state_enabled});
-        android.graphics.drawable.Drawable normal = states.getCurrent();
-        states.setState(new int[]{android.R.attr.state_enabled, android.R.attr.state_focused});
-        assertNotSame(normal, states.getCurrent());
-        states.setState(new int[]{});
-        assertNotSame(normal, states.getCurrent());
+        app.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().putBoolean("style_b", true).commit();
+        try (org.robolectric.android.controller.ActivityController<TeaActivity> controller =
+                     Robolectric.buildActivity(TeaActivity.class).setup()) {
+            android.graphics.drawable.Drawable background = androidx.core.content.ContextCompat.getDrawable(
+                    controller.get(), R.drawable.style_b_auth_button).mutate();
+            assertTrue(background instanceof android.graphics.drawable.RippleDrawable);
+            android.graphics.drawable.Drawable content = ((android.graphics.drawable.RippleDrawable) background).getDrawable(0);
+            assertTrue(content instanceof android.graphics.drawable.StateListDrawable);
+            android.graphics.drawable.StateListDrawable states = (android.graphics.drawable.StateListDrawable) content;
+            states.setState(new int[]{android.R.attr.state_enabled});
+            android.graphics.drawable.Drawable normal = states.getCurrent();
+            states.setState(new int[]{android.R.attr.state_enabled, android.R.attr.state_focused});
+            assertNotSame(normal, states.getCurrent());
+            states.setState(new int[]{});
+            assertNotSame(normal, states.getCurrent());
+        }
+    }
+
+    @Test @Config(sdk = 30) public void coverThemeDefaultsOffAndMalformedValueIsSafe() {
+        assertFalse(AppearanceSettings.isCoverThemeEnabled(app));
+        app.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().putString("cover_theme", "invalid").commit();
+        assertFalse(AppearanceSettings.isCoverThemeEnabled(app));
+    }
+
+    @Test @Config(sdk = 30) public void coverColorsDoNotOverwriteSavedManualAppearance() {
+        app.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit()
+                .putBoolean("cover_theme", true).putString("theme_mode", "dark")
+                .putString("palette_id", "amoled").commit();
+        CoffeePalette cover = CoffeePalette.builtIns().get(0);
+        try {
+            AppearanceSettings.publishCoverPalette(app, cover);
+            assertEquals("amoled", AppearanceSettings.getPalette(app).id);
+            assertEquals(AppearanceSettings.DARK, AppearanceSettings.getMode(app));
+            AppearanceSettings.publishCoverPalette(app, null);
+            assertEquals("amoled", AppearanceSettings.getPalette(app).id);
+            assertEquals(AppearanceSettings.DARK, AppearanceSettings.getMode(app));
+            assertFalse(AppearanceSettings.hasCoverPalette(app));
+        } finally { AppearanceSettings.publishCoverPalette(app, null); }
+    }
+
+    @Test @Config(sdk = 30) public void coverChangeWaitsWhileFullscreenViewerIsActive() {
+        app.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().putBoolean("cover_theme", true).commit();
+        long before = AppearanceSettings.paletteRevision(app);
+        AppearanceSettings.enterMediaViewer();
+        try {
+            AppearanceSettings.publishCoverPalette(app, CoffeePalette.builtIns().get(0));
+            assertEquals(before, AppearanceSettings.paletteRevision(app));
+            assertFalse(AppearanceSettings.hasCoverPalette(app));
+        } finally {
+            AppearanceSettings.leaveMediaViewer(app);
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle();
+            AppearanceSettings.publishCoverPalette(app, null);
+        }
     }
 
     @Test public void styleBIsOptInAndPreservesPreviousModeAndPalette() {

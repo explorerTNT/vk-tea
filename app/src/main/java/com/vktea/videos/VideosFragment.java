@@ -236,7 +236,9 @@ public class VideosFragment extends Fragment {
                 startActivity(new android.content.Intent(requireContext(), VideoPlayerActivity.class)
                         .putExtra("owner_id", video.ownerId)
                         .putExtra("video_id", video.id)
-                        .putExtra("access_key", video.accessKey));
+                        .putExtra("access_key", video.accessKey)
+                        .putExtra(VideoPlayerActivity.EXTRA_TITLE, video.title)
+                        .putExtra(VideoPlayerActivity.EXTRA_VIEWS, (long) video.views));
             });
         }
 

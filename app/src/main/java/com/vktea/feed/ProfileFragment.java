@@ -381,6 +381,11 @@ public class ProfileFragment extends Fragment {
                 h.reposts.setText(post.reposts > 0 ? FeedAdapter.formatCount(post.reposts) : "");
                 h.reposts.setEnabled(PostSharing.attachment(post).hasIdentity());
                 h.reposts.setOnClickListener(v -> PostSharing.open(v.getContext(), post));
+                boolean hasPhotos = PostPhotoBatchUi.hasPhotos(post);
+                long boundSession = com.vktea.auth.Session.generation();
+                h.options.setContentDescription(hasPhotos ? getString(R.string.post_photo_actions) : null);
+                h.options.setOnClickListener(hasPhotos
+                        ? view -> PostPhotoBatchUi.showOnly(view, post, boundSession) : null);
             }
         }
 
@@ -722,6 +727,7 @@ public class ProfileFragment extends Fragment {
         final TextView repostName;
         final TextView repostTime;
         final TextView repostText;
+        final View options;
 
         PostHolder(@NonNull View itemView) {
             super(itemView);
@@ -738,6 +744,7 @@ public class ProfileFragment extends Fragment {
             repostName = itemView.findViewById(R.id.repost_name);
             repostTime = itemView.findViewById(R.id.repost_time);
             repostText = itemView.findViewById(R.id.repost_text);
+            options = itemView.findViewById(R.id.post_options);
         }
     }
 }

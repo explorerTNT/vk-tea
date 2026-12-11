@@ -39,6 +39,7 @@ public class AudioOfflineCompletionTest {
 
     @Before public void setup() {
         context = RuntimeEnvironment.getApplication();
+        com.vktea.pin.PinGuard.unlock();
         context.getSharedPreferences("session", Context.MODE_PRIVATE).edit().clear().commit();
         Session.save(context, "synthetic-token", ACCOUNT);
         AudioOfflineCache.setRepositoryFactoryForTests(ignored -> repository);
@@ -105,6 +106,41 @@ public class AudioOfflineCompletionTest {
 
     @Test public void publishedHlsAudioWinsOverCancellationBeforeCleanup() throws Exception {
         assertPublicationWinsLateCancel(true);
+    }
+
+    @Test public void pinEpochChangePreventsPublicationOfPendingAudio() throws Exception {
+        Object job = syntheticTransfer((success, message) -> { });
+        java.io.File dir = java.nio.file.Files.createTempDirectory(context.getCacheDir().toPath(), "synthetic-pin-publish-").toFile();
+        java.io.File payload = new java.io.File(dir, "payload.part");
+        java.io.File metadata = new java.io.File(dir, "metadata.part");
+        java.nio.file.Files.write(payload.toPath(), new byte[]{1});
+        java.nio.file.Files.write(metadata.toPath(), new byte[]{2});
+        try {
+            Method lock = com.vktea.pin.PinGuard.class.getDeclaredMethod("lockNow"); lock.setAccessible(true); lock.invoke(null);
+            com.vktea.pin.PinGuard.unlock(); // Epoch remains changed even after unlocking.
+            Method publish = AudioOfflineCache.class.getDeclaredMethod("publishAndFinish", job.getClass(),
+                    java.io.File.class, java.io.File.class, java.io.File.class, boolean.class);
+            publish.setAccessible(true);
+            try { publish.invoke(null, job, dir, payload, metadata, false); fail("stale PIN epoch must reject publication"); }
+            catch (java.lang.reflect.InvocationTargetException expected) { assertNotNull(expected.getCause()); }
+            assertTrue(payload.isFile());
+            assertEquals(0, dir.listFiles((parent, name) -> name.endsWith(".audio")).length);
+        } finally { resetSyntheticTransfer(); deleteTestTree(dir); }
+    }
+
+    @Test public void progressBelongsToActiveJobAndIsHiddenAfterPinEpochChanges() throws Exception {
+        Object job = syntheticTransfer((success, message) -> { });
+        try {
+            Field bytes = job.getClass().getDeclaredField("bytes"); bytes.setAccessible(true); bytes.setLong(job, 50);
+            Field total = job.getClass().getDeclaredField("expected"); total.setAccessible(true); total.setLong(job, 100);
+            Method report = job.getClass().getDeclaredMethod("report"); report.setAccessible(true); report.invoke(job);
+            assertNotNull(AudioOfflineCache.progress());
+            assertEquals(500, AudioOfflineCache.progress().permille());
+            Method lock = com.vktea.pin.PinGuard.class.getDeclaredMethod("lockNow"); lock.setAccessible(true); lock.invoke(null);
+            com.vktea.pin.PinGuard.unlock();
+            report.invoke(job);
+            assertNull(AudioOfflineCache.progress());
+        } finally { resetSyntheticTransfer(); }
     }
 
     private void assertPublicationWinsLateCancel(boolean hls) throws Exception {

@@ -566,8 +566,12 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
             holder.reposts.setOnClickListener(view -> PostSharing.open(view.getContext(), post));
             holder.views.setText(post.views > 0 ? FeedAdapter.formatCount(post.views) : "");
             holder.showComments.setVisibility(View.GONE);
-            holder.options.setOnClickListener(null);
-            holder.options.setVisibility(View.INVISIBLE);
+            boolean hasPhotos = PostPhotoBatchUi.hasPhotos(post);
+            long boundSession = com.vktea.auth.Session.generation();
+            holder.options.setVisibility(hasPhotos ? View.VISIBLE : View.INVISIBLE);
+            holder.options.setContentDescription(hasPhotos ? getString(R.string.post_photo_actions) : null);
+            holder.options.setOnClickListener(hasPhotos
+                    ? view -> PostPhotoBatchUi.showOnly(view, post, boundSession) : null);
         }
 
         @Override

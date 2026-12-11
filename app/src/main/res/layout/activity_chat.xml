@@ -269,4 +269,9 @@
             android:src="@drawable/ic_menu_send"
             app:tint="?attr/teaVkBlue" />
     </LinearLayout>
+    <FrameLayout
+        android:id="@+id/chat_sticker_panel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:visibility="gone" />
 </LinearLayout>

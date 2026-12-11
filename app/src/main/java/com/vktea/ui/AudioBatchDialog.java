@@ -73,7 +73,11 @@ final class AudioBatchDialog {
         Runnable changed = () -> {
             if (generation != Session.generation() && dialog.isShowing()) dialog.dismiss();
         };
-        dialog.setOnDismissListener(ignored -> Session.removeChangeListener(changed));
+        Runnable locked = () -> { if (dialog.isShowing()) dialog.dismiss(); };
+        dialog.setOnDismissListener(ignored -> {
+            Session.removeChangeListener(changed);
+            com.vktea.pin.PinGuard.removeLockListener(locked);
+        });
         dialog.setOnShowListener(ignored -> {
             Button start = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
             Runnable render = () -> {
@@ -94,14 +98,16 @@ final class AudioBatchDialog {
                 render.run();
             });
             start.setOnClickListener(v -> {
-                if (generation != Session.generation() || !Session.isAuthorized(context)) {
+                if (generation != Session.generation() || !Session.isAuthorized(context)
+                        || com.vktea.pin.PinGuard.isLocked(context)) {
                     info.setText(R.string.audio_batch_unavailable); start.setEnabled(false); return;
                 }
                 List<VkAudioTrack> selected = new ArrayList<>();
                 for (int i = 0; i < tracks.size(); i++) if (list.isItemChecked(i)) selected.add(tracks.get(i));
                 if (selected.isEmpty() || selected.size() > MAX_SELECTION) { render.run(); return; }
                 AudioBatchDownload.StartResult result = starter.start(selected);
-                if (result == AudioBatchDownload.StartResult.STARTED) {
+                if (result == AudioBatchDownload.StartResult.STARTED || result == AudioBatchDownload.StartResult.QUEUED
+                        || result == AudioBatchDownload.StartResult.DUPLICATE) {
                     dialog.dismiss(); onStarted.run();
                 } else {
                     info.setText(result == AudioBatchDownload.StartResult.BUSY ? R.string.audio_batch_busy
@@ -110,10 +116,14 @@ final class AudioBatchDialog {
                 }
             });
             render.run();
-            if (generation != Session.generation() || !Session.isAuthorized(context)) dialog.dismiss();
+            if (generation != Session.generation() || !Session.isAuthorized(context)
+                    || com.vktea.pin.PinGuard.isLocked(context)) dialog.dismiss();
         });
         Session.addChangeListener(changed);
-        try { dialog.show(); } catch (RuntimeException error) { Session.removeChangeListener(changed); throw error; }
+        com.vktea.pin.PinGuard.addLockListener(locked);
+        try { dialog.show(); } catch (RuntimeException error) {
+            Session.removeChangeListener(changed); com.vktea.pin.PinGuard.removeLockListener(locked); throw error;
+        }
         return dialog;
     }
 
@@ -161,18 +171,23 @@ final class AudioBatchDialog {
             if (cancel != null) cancel.setEnabled(state.running);
         };
         Runnable changed = () -> { if (generation != Session.generation() && dialog.isShowing()) dialog.dismiss(); };
+        Runnable locked = () -> { if (dialog.isShowing()) dialog.dismiss(); };
         dialog.setOnDismissListener(ignored -> {
             Session.removeChangeListener(changed);
+            com.vktea.pin.PinGuard.removeLockListener(locked);
             source.removeListener(listener);
         });
         dialog.setOnShowListener(ignored -> {
-            if (generation != Session.generation() || !Session.isAuthorized(context)) { dialog.dismiss(); return; }
+            if (generation != Session.generation() || !Session.isAuthorized(context)
+                    || com.vktea.pin.PinGuard.isLocked(context)) { dialog.dismiss(); return; }
             dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(v -> source.cancel(context, generation));
             source.observe(listener);
         });
         Session.addChangeListener(changed);
+        com.vktea.pin.PinGuard.addLockListener(locked);
         try { dialog.show(); } catch (RuntimeException error) {
-            Session.removeChangeListener(changed); source.removeListener(listener); throw error;
+            Session.removeChangeListener(changed); com.vktea.pin.PinGuard.removeLockListener(locked);
+            source.removeListener(listener); throw error;
         }
         return dialog;
     }

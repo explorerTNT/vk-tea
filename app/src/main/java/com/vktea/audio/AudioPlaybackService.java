@@ -40,6 +40,8 @@ public class AudioPlaybackService extends MediaSessionService {
     @Nullable private AudioSleepTimer sleepTimer;
     @Nullable private AudioHttpRecovery httpRecovery;
     @Nullable private AudioBroadcastController audioBroadcast;
+    @Nullable private CoverThemeController coverTheme;
+    @Nullable private VkArtworkLoader vkArtworkLoader;
     @Nullable private String accountId;
     private final Handler checkpointHandler = new Handler(Looper.getMainLooper());
     private final Runnable checkpoint = new Runnable() {
@@ -61,6 +63,10 @@ public class AudioPlaybackService extends MediaSessionService {
             if (player != null) reportLocalPlaybackError(player, error);
         }
         @Override public void onEvents(Player player, Player.Events events) {
+            if (coverTheme != null && (events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION)
+                    || events.contains(Player.EVENT_MEDIA_METADATA_CHANGED))) coverTheme.update();
+            if (vkArtworkLoader != null && events.contains(Player.EVENT_MEDIA_ITEM_TRANSITION))
+                vkArtworkLoader.select(player.getCurrentMediaItem());
             persistQueue();
             if (sessionAvailable()) AudioWidgetProvider.publish(AudioPlaybackService.this,
                     AudioPlaybackService.this, accountId, player);
@@ -78,6 +84,7 @@ public class AudioPlaybackService extends MediaSessionService {
                 audioBroadcast.close();
                 audioBroadcast = new AudioBroadcastController(this, player);
             }
+            if (vkArtworkLoader != null) vkArtworkLoader.select(player.getCurrentMediaItem());
             AudioWidgetProvider.publish(this, this, accountId, player);
         }
     };
@@ -157,7 +164,11 @@ public class AudioPlaybackService extends MediaSessionService {
         reportRestoredQueue(restored);
         // Prepare without playing so external transport controls can resume after restoration.
         if (player.getMediaItemCount() > 0) player.prepare();
+        coverTheme = new CoverThemeController(this, player);
+        vkArtworkLoader = new VkArtworkLoader(this, audioRepository, this::sessionAvailable, this::acceptCoverArtwork);
         player.addListener(queueListener);
+        coverTheme.update();
+        vkArtworkLoader.select(player.getCurrentMediaItem());
         AudioWidgetProvider.publish(this, this, accountId, player);
         checkpointHandler.postDelayed(checkpoint, 5000);
         Intent openPlayer = new Intent(this, AudioPlayerActivity.class)
@@ -249,12 +260,21 @@ public class AudioPlaybackService extends MediaSessionService {
         }
     }
 
+    /** Main-thread handoff from the optional trusted VK artwork loader. */
+    public void acceptCoverArtwork(String mediaId, @Nullable byte[] bytes) {
+        if (coverTheme != null && sessionAvailable()) coverTheme.acceptVkArtwork(mediaId, bytes);
+    }
+
     private void stopPlayback() {
         if (stopping) {
             return;
         }
         persistQueue();
         stopping = true;
+        AudioArtworkSources.clear();
+        CurrentAudioArtwork.clear();
+        if (vkArtworkLoader != null) { vkArtworkLoader.close(); vkArtworkLoader = null; }
+        if (coverTheme != null) { coverTheme.close(); coverTheme = null; }
         AudioWidgetProvider.clearFromService(this, this);
         checkpointHandler.removeCallbacks(checkpoint);
         if (sleepTimer != null) {

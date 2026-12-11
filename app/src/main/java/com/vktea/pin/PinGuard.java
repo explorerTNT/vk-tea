@@ -105,6 +105,15 @@ public final class PinGuard implements Application.ActivityLifecycleCallbacks {
         if (epoch != LOCK_EPOCH.get() || isLocked(context)) return false;
         return epoch == LOCK_EPOCH.get();
     }
+    @FunctionalInterface public interface GuardedOperation { void run() throws Exception; }
+    /** Serialize a final private-data commit against a concurrent lock event. */
+    public static boolean commitIfAllowed(Context context, long epoch, GuardedOperation action) throws Exception {
+        synchronized (LOCK_EVENT) {
+            if (!operationAllowed(context, epoch)) return false;
+            action.run();
+            return true;
+        }
+    }
     private static void lockNow() {
         boolean notify;
         synchronized (LOCK_EVENT) {

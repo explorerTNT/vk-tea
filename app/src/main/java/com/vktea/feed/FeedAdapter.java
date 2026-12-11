@@ -201,7 +201,9 @@ public class FeedAdapter extends RecyclerView.Adapter<FeedAdapter.PostViewHolder
         holder.reposts.setEnabled(PostSharing.attachment(post).hasIdentity());
         holder.reposts.setOnClickListener(v -> PostSharing.open(v.getContext(), post));
         holder.itemView.setOnClickListener(v -> PostActivity.start(v.getContext(), post));
-        holder.options.setOnClickListener(v -> showPostMenu(v, post, holder.getAdapterPosition()));
+        long boundSession = com.vktea.auth.Session.generation();
+        holder.options.setContentDescription(holder.options.getContext().getString(R.string.post_photo_actions));
+        holder.options.setOnClickListener(v -> showPostMenu(v, post, holder.getAdapterPosition(), boundSession));
         if (post.comments > 0) {
             holder.showComments.setVisibility(View.VISIBLE);
             holder.showComments.setText(String.format(
@@ -239,7 +241,7 @@ public class FeedAdapter extends RecyclerView.Adapter<FeedAdapter.PostViewHolder
         anchor.startAnimation(sa);
     }
 
-    private void showPostMenu(View anchor, Post post, int position) {
+    private void showPostMenu(View anchor, Post post, int position, long boundSession) {
         android.widget.PopupMenu pm = new android.widget.PopupMenu(anchor.getContext(), anchor);
         java.util.List<String> acts = new ArrayList<>();
         android.content.Context ctx = anchor.getContext();
@@ -262,8 +264,14 @@ public class FeedAdapter extends RecyclerView.Adapter<FeedAdapter.PostViewHolder
             pm.getMenu().add(0, acts.size(), 0, R.string.menu_report);
             acts.add("report");
         }
+        if (PostPhotoBatchUi.hasPhotos(post)) {
+            pm.getMenu().add(0, acts.size(), 0, R.string.post_photos_save_all);
+            acts.add("save_photos");
+        }
         pm.setOnMenuItemClickListener(item -> {
-            performPostAction(ctx, acts.get(item.getItemId()), post, position);
+            String action = acts.get(item.getItemId());
+            if ("save_photos".equals(action)) PostPhotoBatchUi.start(ctx, post, boundSession);
+            else performPostAction(ctx, action, post, position);
             return true;
         });
         pm.show();

@@ -13,6 +13,7 @@ import android.widget.PopupMenu;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AlertDialog;
+import androidx.annotation.Nullable;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.Player;
 
@@ -99,30 +100,52 @@ public final class AudioUi {
 
     public static int offlineActionLabel(Context context, MediaItem item) {
         if (!canManageOffline(item)) return R.string.audio_player_download;
+        AudioBatchDownload.EntryStatus queued = AudioBatchDownload.status(item.mediaId);
+        if (queued == AudioBatchDownload.EntryStatus.WAITING) return R.string.audio_offline_remove_queued;
+        if (queued == AudioBatchDownload.EntryStatus.DOWNLOADING) return R.string.audio_offline_cancel;
         if (AudioOfflineCache.isDownloading(item.mediaId)) return R.string.audio_offline_cancel;
         return AudioOfflineCache.isSaved(context, item.mediaId)
                 ? R.string.audio_offline_remove : R.string.audio_offline_download;
     }
 
     public static void manageOffline(Activity activity, MediaItem item) {
-        manageOffline(activity, item, null);
+        manageOffline(activity, item, null, Session.generation());
     }
 
-    private static void manageOffline(Activity activity, MediaItem item, Runnable onChanged) {
+    public static void manageOffline(Activity activity, MediaItem item, long expectedGeneration) {
+        manageOffline(activity, item, null, expectedGeneration);
+    }
+
+    private static void manageOffline(Activity activity, MediaItem item, @Nullable Runnable onChanged,
+                                      long expectedGeneration) {
+        if (expectedGeneration != Session.generation() || !Session.isAuthorized(activity)) {
+            Toast.makeText(activity, R.string.audio_search_session_changed, Toast.LENGTH_SHORT).show();
+            return;
+        }
         if (!canManageOffline(item)) {
             export(activity, item);
             return;
         }
         Context application = activity.getApplicationContext();
+        if (com.vktea.pin.PinGuard.isLocked(application)) {
+            Toast.makeText(application, R.string.pin_result_cancelled, Toast.LENGTH_SHORT).show();
+            return;
+        }
         String id = item.mediaId;
-        if (AudioOfflineCache.isDownloading(id)) {
-            AudioOfflineCache.cancel(id);
+        AudioBatchDownload.EntryStatus queued = AudioBatchDownload.status(id);
+        if (queued == AudioBatchDownload.EntryStatus.WAITING || queued == AudioBatchDownload.EntryStatus.DOWNLOADING) {
+            AudioBatchDownload.cancelItem(id, expectedGeneration);
+        } else if (AudioOfflineCache.isDownloading(id)) {
+            AudioOfflineCache.cancel(id, expectedGeneration);
         } else if (AudioOfflineCache.isSaved(application, id)) {
-            long removalSession = Session.generation();
+            long removalSession = expectedGeneration;
+            long removalPinEpoch = com.vktea.pin.PinGuard.operationEpoch();
             new AlertDialog.Builder(activity).setMessage(R.string.audio_offline_remove_confirm)
                     .setPositiveButton(R.string.audio_offline_remove, (dialog, which) -> {
+                        if (!com.vktea.pin.PinGuard.operationAllowed(application, removalPinEpoch)) return;
                         AudioOfflineCache.remove(application, id, removalSession, result -> {
-                            if (removalSession != Session.generation()) return;
+                            if (removalSession != Session.generation()
+                                    || !com.vktea.pin.PinGuard.operationAllowed(application, removalPinEpoch)) return;
                             boolean removed = result == AudioOfflineCache.ClearResult.CLEARED;
                             Toast.makeText(application, removed ? R.string.audio_offline_removed : R.string.audio_offline_remove_unavailable,
                                     Toast.LENGTH_SHORT).show();
@@ -130,12 +153,44 @@ public final class AudioUi {
                         });
                     }).setNegativeButton(android.R.string.cancel, null).show();
         } else {
-            AudioOfflineCache.download(application, item, (success, error) -> {
-                    Toast.makeText(application, success ? application.getString(R.string.audio_offline_saved)
-                            : error, Toast.LENGTH_LONG).show();
-                    if (success && onChanged != null) onChanged.run();
-            });
+            AudioBatchDownload.StartResult result = AudioBatchDownload.start(application,
+                    java.util.Collections.singletonList(item), expectedGeneration);
+            if (result == AudioBatchDownload.StartResult.STARTED || result == AudioBatchDownload.StartResult.QUEUED) {
+                Toast.makeText(application, R.string.audio_offline_queued, Toast.LENGTH_SHORT).show();
+                observeOfflineCompletion(application, id, expectedGeneration, onChanged);
+            } else {
+                int message = result == AudioBatchDownload.StartResult.DUPLICATE ? R.string.audio_offline_already_queued
+                        : result == AudioBatchDownload.StartResult.TOO_MANY ? R.string.audio_offline_queue_full
+                        : result == AudioBatchDownload.StartResult.BUSY ? R.string.audio_batch_busy : R.string.audio_batch_unavailable;
+                Toast.makeText(application, message, Toast.LENGTH_LONG).show();
+            }
         }
+    }
+
+    private static void observeOfflineCompletion(Context application, String id, long generation, @Nullable Runnable onChanged) {
+        AudioBatchDownload.Listener[] observer = new AudioBatchDownload.Listener[1];
+        observer[0] = state -> {
+            if (generation != Session.generation() || com.vktea.pin.PinGuard.isLocked(application)) {
+                AudioBatchDownload.removeListener(observer[0]); return;
+            }
+            AudioBatchDownload.Entry entry = null;
+            for (int i = state.entries.size() - 1; i >= 0; i--) {
+                if (state.entries.get(i).mediaId.equals(id)) { entry = state.entries.get(i); break; }
+            }
+            if (entry == null) { AudioBatchDownload.removeListener(observer[0]); return; }
+            if (entry.status == AudioBatchDownload.EntryStatus.SAVED
+                    || entry.status == AudioBatchDownload.EntryStatus.ALREADY_SAVED) {
+                AudioBatchDownload.removeListener(observer[0]);
+                Toast.makeText(application, R.string.audio_offline_saved, Toast.LENGTH_SHORT).show();
+                if (onChanged != null) onChanged.run();
+            } else if (entry.status == AudioBatchDownload.EntryStatus.FAILED
+                    || entry.status == AudioBatchDownload.EntryStatus.CANCELLED) {
+                AudioBatchDownload.removeListener(observer[0]);
+                if (entry.status == AudioBatchDownload.EntryStatus.FAILED)
+                    Toast.makeText(application, entry.error, Toast.LENGTH_LONG).show();
+            }
+        };
+        AudioBatchDownload.observe(observer[0]);
     }
 
     public static boolean isSaved(Context context, MediaItem item) {
@@ -256,7 +311,7 @@ public final class AudioUi {
         popup.setOnMenuItemClickListener(action -> {
             switch (action.getItemId()) {
                 case 1: toggleSaved(activity, selected); return true;
-                case 2: manageOffline(activity, selected, onChanged); return true;
+                case 2: manageOffline(activity, selected, onChanged, menuSessionGeneration); return true;
                 case 3:
                     if (player == null || !VkAudioIds.isVk(selected)) return false;
                     if (Session.generation() != menuSessionGeneration) {

@@ -53,7 +53,9 @@ public final class StyleBPreviewActivity extends TeaActivity {
         getDelegate().setLocalNightMode(AppCompatDelegate.MODE_NIGHT_YES);
         super.onCreate(state);
         if (!AppearanceSettings.isStyleB(this)) throw new IllegalStateException("Style B context was lost");
-        if ("player".equals(getIntent().getStringExtra("preview"))) showPlayer();
+        String preview = getIntent().getStringExtra("preview");
+        if ("player".equals(preview)) showPlayer();
+        else if ("video".equals(preview)) showVideo();
         else showDialogs();
     }
 
@@ -128,6 +130,19 @@ public final class StyleBPreviewActivity extends TeaActivity {
                 ((TextView) v).setText("Очередь · QA"));
         // XML-only preview: the production Activity and MediaSession are deliberately not started.
         setContentView(player);
+    }
+
+    private void showVideo() {
+        releaseMini();
+        View page = getLayoutInflater().inflate(R.layout.activity_video_player_style_b, null, false);
+        ((TextView) page.findViewById(R.id.video_b_title)).setText("Утро в горах. Поход, день 2");
+        TextView meta = page.findViewById(R.id.video_b_meta);
+        meta.setText("12,4K просмотров · 3 дня назад"); meta.setVisibility(View.VISIBLE);
+        TextView description = page.findViewById(R.id.video_b_description);
+        description.setText("Продолжаем наш поход. Делимся маршрутом и впечатлениями.");
+        description.setVisibility(View.VISIBLE);
+        // Layout preview only: no video source, account or network is used.
+        setContentView(page);
     }
 
     private void releaseMini() {

@@ -39,6 +39,7 @@ public class AudioBatchDownloadTest {
 
     @Before public void setup() {
         app = RuntimeEnvironment.getApplication();
+        com.vktea.pin.PinGuard.unlock();
         Session.save(app, "synthetic-token", "41");
         main = new Manual(); checker = new Manual(); backend = new FakeBackend();
         engine = new AudioBatchDownload.Engine(backend, checker, main);
@@ -71,6 +72,42 @@ public class AudioBatchDownloadTest {
         assertEquals(1, state.saved); assertEquals(1, state.alreadySaved); assertEquals(1, state.failed);
         assertEquals(1, backend.reservationClosed);
         assertEquals("Аудиозапись недоступна", state.entries.get(2).error);
+    }
+
+    @Test public void activeQueueAppendsDistinctTracksAndCancelsOnlySelectedItem() {
+        long session = Session.generation();
+        assertEquals(AudioBatchDownload.StartResult.STARTED, engine.start(app, Arrays.asList(item(1)), session));
+        main.one(); checker.one(); main.one();
+        assertEquals(AudioBatchDownload.StartResult.QUEUED, engine.start(app, Arrays.asList(item(2), item(3), item(2)), session));
+        assertEquals(AudioBatchDownload.StartResult.DUPLICATE, engine.start(app, Arrays.asList(item(1), item(2)), session));
+        assertEquals(1, backend.started.size());
+        engine.cancelItem("vk-audio:1_2", session);
+        assertEquals(AudioBatchDownload.EntryStatus.CANCELLED, engine.state().entries.get(1).status);
+        assertEquals(AudioBatchDownload.StartResult.QUEUED, engine.start(app, Arrays.asList(item(2)), session));
+        engine.cancelItem("vk-audio:1_1", session);
+        assertEquals(1, backend.cancelCalls);
+        backend.complete(false, AudioOfflineCache.FailureReason.CANCELLED);
+        main.one(); main.one(); checker.one(); main.one();
+        assertEquals(2, backend.started.size());
+        assertEquals("vk-audio:1_3", backend.started.get(1).mediaId);
+        assertTrue(engine.state().running);
+    }
+
+    @Test public void pinEpochInvalidatesQueueAndLateResultCannotContinue() throws Exception {
+        engine.start(app, Arrays.asList(item(1), item(2)), Session.generation());
+        main.one(); checker.one(); main.one();
+        java.lang.reflect.Method lock = com.vktea.pin.PinGuard.class.getDeclaredMethod("lockNow");
+        lock.setAccessible(true);
+        lock.invoke(null);
+        engine.pinStateChanged();
+        assertEquals(0, engine.state().total);
+        assertEquals(1, backend.cancelCalls);
+        assertEquals(1, backend.reservationClosed);
+        backend.complete(true, AudioOfflineCache.FailureReason.NONE);
+        main.one();
+        assertEquals(1, backend.started.size());
+        assertEquals(0, engine.state().total);
+        com.vktea.pin.PinGuard.unlock();
     }
 
     @Test public void synchronousBusyStopsTheQueueWithoutCancellingForeignJob() {

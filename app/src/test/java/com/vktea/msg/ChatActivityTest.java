@@ -14,6 +14,7 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.lifecycle.ViewModelProvider;
 
 import com.vktea.R;
 import com.vktea.api.VKApi;
@@ -268,6 +269,106 @@ public class ChatActivityTest {
             assertTrue(stickers.isEnabled());
         } finally {
             prefs.edit().putBoolean("style_b", old).commit();
+        }
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    @Test public void styleBInlineStickersSwitchAndRestoreWithoutResendingOrLosingDraft() {
+        android.content.Context context = RuntimeEnvironment.getApplication();
+        android.content.SharedPreferences prefs = context.getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE);
+        boolean old = prefs.getBoolean("style_b", false);
+        prefs.edit().putBoolean("style_b", true).commit();
+        Session.save(context, "synthetic-inline-token", "12");
+        InlineStickerPanel.repository = new InlineStickerRepository();
+        try {
+            open(42);
+            activity.useInlineStickers = true;
+            EditText input = activity.findViewById(R.id.chat_input);
+            input.setText("Synthetic draft");
+            View toggle = activity.findViewById(R.id.chat_stickers);
+            toggle.performClick();
+            assertEquals(View.VISIBLE, activity.findViewById(R.id.chat_sticker_panel).getVisibility());
+            StickerPanelFragment panel = (StickerPanelFragment) activity.getSupportFragmentManager()
+                    .findFragmentByTag(StickerPanelFragment.TAG);
+            assertNotNull(panel);
+            assertFalse(panel.getShowsDialog());
+            assertNull(panel.getDialog());
+            assertEquals(1, InlineStickerPanel.repository.loads);
+            input.performClick();
+            assertEquals(View.GONE, activity.findViewById(R.id.chat_sticker_panel).getVisibility());
+            toggle.performClick();
+            attach("attachReply", syntheticMessage(15, "Reply"));
+            assertEquals(View.GONE, activity.findViewById(R.id.chat_sticker_panel).getVisibility());
+            assertFalse(toggle.isEnabled());
+            activity.findViewById(R.id.chat_context_cancel).performClick();
+            toggle.performClick();
+            StickerItem sticker = new StickerItem(17, "");
+            InlineStickerPanel.repository.load.success(java.util.Arrays.asList(
+                    new StickerPack(9, "Synthetic", Collections.singletonList(sticker)),
+                    new StickerPack(10, "Another", Collections.singletonList(new StickerItem(18, "")))));
+            panel.focusTarget(10, 18);
+            assertEquals(1, (int) ReflectionHelpers.getField(panel, "selected"));
+            panel.focusTarget(9, 17);
+            assertEquals(0, (int) ReflectionHelpers.getField(panel, "selected"));
+            StickerPanelViewModel model = new ViewModelProvider(panel, panel.stickerModelFactory())
+                    .get(StickerPanelViewModel.class);
+            RecyclerView.Adapter stickers = ReflectionHelpers.getField(panel, "adapter");
+            RecyclerView parent = new RecyclerView(activity);
+            RecyclerView.ViewHolder row = stickers.onCreateViewHolder(parent, 0);
+            stickers.onBindViewHolder(row, 0);
+            row.itemView.performClick();
+            assertEquals(1, InlineStickerPanel.repository.sends);
+            assertTrue(model.state().getValue().sending);
+            toggle.performClick();
+            assertEquals(View.GONE, activity.findViewById(R.id.chat_sticker_panel).getVisibility());
+            toggle.performClick();
+            assertEquals(1, InlineStickerPanel.repository.loads);
+            assertEquals(1, InlineStickerPanel.repository.sends);
+            assertEquals("Synthetic draft", input.getText().toString());
+
+            controller.recreate();
+            activity = controller.get();
+            assertEquals(View.VISIBLE, activity.findViewById(R.id.chat_sticker_panel).getVisibility());
+            assertEquals(1, InlineStickerPanel.repository.loads);
+            assertEquals(1, InlineStickerPanel.repository.sends);
+            assertEquals("Synthetic draft", ((EditText) activity.findViewById(R.id.chat_input)).getText().toString());
+            activity.getOnBackPressedDispatcher().onBackPressed();
+            assertEquals(View.GONE, activity.findViewById(R.id.chat_sticker_panel).getVisibility());
+            assertFalse(activity.isFinishing());
+            InlineStickerPanel.repository.send.success(101L);
+            assertEquals(1, InlineStickerPanel.repository.sends);
+        } finally {
+            prefs.edit().putBoolean("style_b", old).commit();
+            Session.clear(context);
+        }
+    }
+
+    @Test @Config(sdk = 35)
+    public void styleBInlinePanelYieldsWhenKeyboardAppears() {
+        android.content.Context context = RuntimeEnvironment.getApplication();
+        android.content.SharedPreferences prefs = context.getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE);
+        boolean old = prefs.getBoolean("style_b", false);
+        prefs.edit().putBoolean("style_b", true).commit();
+        Session.save(context, "synthetic-inline-ime-token", "12");
+        InlineStickerPanel.repository = new InlineStickerRepository();
+        try {
+            open(42);
+            activity.useInlineStickers = true;
+            activity.findViewById(R.id.chat_stickers).performClick();
+            View root = activity.findViewById(R.id.chat_root);
+            ViewCompat.dispatchApplyWindowInsets(root, new WindowInsetsCompat.Builder()
+                    .setInsets(WindowInsetsCompat.Type.systemBars(), Insets.of(0, 0, 0, 24))
+                    .setVisible(WindowInsetsCompat.Type.ime(), false).build());
+            assertEquals(View.VISIBLE, activity.findViewById(R.id.chat_sticker_panel).getVisibility());
+            ViewCompat.dispatchApplyWindowInsets(root, new WindowInsetsCompat.Builder()
+                    .setInsets(WindowInsetsCompat.Type.systemBars(), Insets.of(0, 0, 0, 24))
+                    .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, 300))
+                    .setVisible(WindowInsetsCompat.Type.ime(), true).build());
+            assertEquals(View.GONE, activity.findViewById(R.id.chat_sticker_panel).getVisibility());
+            assertEquals(300, root.getPaddingBottom());
+        } finally {
+            prefs.edit().putBoolean("style_b", old).commit();
+            Session.clear(context);
         }
     }
 
@@ -599,9 +700,22 @@ public class ChatActivityTest {
         int stickerPanelCalls;
         int stickerPackCalls;
         long openedStickerPackId, openedStickerId;
-        @Override protected void openStickerPanel() { stickerPanelCalls++; }
+        boolean useInlineStickers;
+        @Override protected void openStickerPanel() {
+            stickerPanelCalls++;
+            if (useInlineStickers) super.openStickerPanel();
+        }
         @Override protected void openStickerPack(long packId, long stickerId) {
             stickerPackCalls++; openedStickerPackId = packId; openedStickerId = stickerId;
+            if (useInlineStickers) super.openStickerPack(packId, stickerId);
+        }
+        @Override protected StickerPanelFragment createInlineStickerPanel(long packId, long stickerId) {
+            if (!useInlineStickers) return super.createInlineStickerPanel(packId, stickerId);
+            InlineStickerPanel panel = new InlineStickerPanel();
+            android.os.Bundle args = new android.os.Bundle();
+            args.putLong("peer", 42); args.putLong("target_pack", packId); args.putLong("target_sticker", stickerId);
+            panel.setArguments(args);
+            return panel;
         }
         @Override protected void subscribeLiveUpdates() { }
         @Override protected void unsubscribeLiveUpdates() { }
@@ -636,5 +750,25 @@ public class ChatActivityTest {
         @Override MessageForwarder createMessageForwarder() { return syntheticForwarder == null ? super.createMessageForwarder() : syntheticForwarder; }
         @Override protected void requestSend(String text, long replyTo, java.util.List<Long> forwardIds, VKApi.Callback callback) { requestSendCalls++; requestText = text; requestForwardIds = new java.util.ArrayList<>(forwardIds); sending = callback; if (useRealTransport) super.requestSend(text, replyTo, forwardIds, callback); }
         @Override protected void requestEdit(long target, String text, MessageForwarder.Callback callback) { editCalls++; editing = callback; }
+    }
+
+    public static class InlineStickerPanel extends StickerPanelFragment {
+        static InlineStickerRepository repository;
+        @androidx.annotation.NonNull @Override ViewModelProvider.Factory stickerModelFactory() {
+            return new ViewModelProvider.Factory() {
+                @androidx.annotation.NonNull @Override public <T extends androidx.lifecycle.ViewModel> T create(
+                        @androidx.annotation.NonNull Class<T> type) {
+                    return type.cast(new StickerPanelViewModel(RuntimeEnvironment.getApplication(), repository));
+                }
+            };
+        }
+    }
+    private static class InlineStickerRepository implements StickerRepository {
+        int loads, sends;
+        Callback<java.util.List<StickerPack>> load;
+        Callback<Long> send;
+        @Override public Request load(Callback<java.util.List<StickerPack>> callback) { loads++; load = callback; return () -> { }; }
+        @Override public Request send(long peerId, long stickerId, int randomId, Callback<Long> callback) { sends++; send = callback; return () -> { }; }
+        @Override public void close() { }
     }
 }

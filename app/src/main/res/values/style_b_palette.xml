@@ -1,6 +1,8 @@
 <resources>
     <!-- Style B is a separate, opt-in design; these semantic colors work on Android 7+. -->
     <style name="TeaPaletteStyleB">
+        <item name="teaStyleAccentStart">#C997FF</item>
+        <item name="teaStyleAccentEnd">#9654EC</item>
         <item name="teaVkBlue">#C69AFF</item>
         <item name="teaBrandBar">#17131D</item>
         <item name="teaSurface">#241F2A</item>

@@ -22,6 +22,7 @@ import com.google.common.util.concurrent.ListenableFuture;
 import com.vktea.R;
 import com.vktea.audio.AudioPlayback;
 import com.vktea.audio.AudioUi;
+import com.vktea.audio.CurrentAudioArtwork;
 
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
@@ -44,6 +45,7 @@ public class AudioMiniPlayerView extends FrameLayout {
     private boolean started;
     private ListenableFuture<MediaController> future;
     private MediaController controller;
+    private final Runnable artworkListener = () -> { if (started) render(controller); };
     private final Player.Listener listener = new Player.Listener() {
         @Override public void onEvents(Player player, Player.Events events) { render(player); }
     };
@@ -70,6 +72,7 @@ public class AudioMiniPlayerView extends FrameLayout {
     public void start() {
         if (started) return;
         started = true;
+        CurrentAudioArtwork.addListener(artworkListener);
         if (progress != null) handler.post(progressTick);
         ListenableFuture<MediaController> pending = AudioPlayback.connect(getContext(), new MediaController.Listener() {
             @Override public void onDisconnected(MediaController disconnected) {
@@ -98,6 +101,7 @@ public class AudioMiniPlayerView extends FrameLayout {
 
     public void stop() {
         started = false;
+        CurrentAudioArtwork.removeListener(artworkListener);
         handler.removeCallbacks(progressTick);
         if (controller != null) controller.removeListener(listener);
         controller = null;

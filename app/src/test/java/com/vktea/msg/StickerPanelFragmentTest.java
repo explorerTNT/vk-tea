@@ -49,6 +49,8 @@ public class StickerPanelFragmentTest {
         TestPanel panel = new TestPanel();
         Bundle args = new Bundle(); args.putLong("peer", 42); panel.setArguments(args);
         panel.showNow(activity.get().getSupportFragmentManager(), "synthetic-panel");
+        assertTrue(panel.getShowsDialog());
+        assertNotNull(panel.getDialog());
         shadowOf(Looper.getMainLooper()).idle();
         assertEquals(1, repo.loads);
         repo.loadCallback.success(Arrays.asList(new StickerPack(1, "Synthetic", Arrays.asList(ITEM))));

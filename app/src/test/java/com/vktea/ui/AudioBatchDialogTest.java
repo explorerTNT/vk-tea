@@ -45,6 +45,7 @@ public class AudioBatchDialogTest {
 
     @Before public void setup() {
         Context context = RuntimeEnvironment.getApplication();
+        com.vktea.pin.PinGuard.unlock();
         Session.save(context, "synthetic-batch-ui-token", "100");
         generation = Session.generation();
         owner = Robolectric.buildActivity(AppCompatActivity.class).setup();
@@ -80,6 +81,17 @@ public class AudioBatchDialogTest {
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
         assertNotNull(chosen.get()); assertEquals(1, chosen.get().size());
         assertEquals(3, chosen.get().get(0).id); assertEquals(1, started.get());
+    }
+
+    @Test public void appendingSelectedTracksOpensProgressWithoutRestartingDialog() {
+        AtomicInteger opened = new AtomicInteger();
+        dialog = AudioBatchDialog.showSelection(activity, Arrays.asList(track(1, true)), false, generation,
+                rows -> AudioBatchDownload.StartResult.QUEUED, opened::incrementAndGet);
+        shadowOf(Looper.getMainLooper()).idle();
+        choose(dialog.findViewById(R.id.audio_batch_select_list), 0, true);
+        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        assertEquals(1, opened.get());
+        assertFalse(dialog.isShowing());
     }
 
     @Test public void selectAllPastTheLimitCannotStartUntilReduced() {

@@ -8,6 +8,7 @@ import androidx.annotation.Nullable;
 
 import com.bumptech.glide.Glide;
 import com.vktea.R;
+import com.vktea.audio.CurrentAudioArtwork;
 
 /** Use only embedded or explicitly granted local cover art; never fetch URLs from metadata. */
 final class AudioStyleBArtwork {
@@ -22,6 +23,7 @@ final class AudioStyleBArtwork {
             Uri uri = item.mediaMetadata.artworkUri;
             if (data != null && data.length > 0 && data.length <= MAX_BYTES) source = data;
             else if (uri != null && "content".equals(uri.getScheme())) source = uri;
+            else source = CurrentAudioArtwork.get(item.mediaId);
         }
         Glide.with(view.getContext().getApplicationContext()).load(source)
                 .placeholder(R.drawable.audio_mini_placeholder)

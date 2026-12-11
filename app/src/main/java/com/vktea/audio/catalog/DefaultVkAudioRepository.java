@@ -568,9 +568,16 @@ final class DefaultVkAudioRepository implements VkAudioRepository {
             boolean available = row.optInt("content_restricted", 0) == 0
                     && !row.optBoolean("is_restricted", false)
                     && row.optBoolean("is_available", true);
+            JSONObject album = row.optJSONObject("album");
+            JSONObject thumb = album == null ? null : album.optJSONObject("thumb");
+            String artwork = "";
+            if (thumb != null) for (String key : new String[]{"photo_600", "photo_300", "photo_270", "photo_135"}) {
+                String candidate = thumb.optString(key, "");
+                if (com.vktea.audio.AudioArtworkSources.safeUrl(candidate)) { artwork = candidate; break; }
+            }
             tracks.add(new VkAudioTrack(id, owner, row.optString("artist", ""), row.optString("title", ""),
                     row.optLong("duration", 0), row.optString("url", ""), row.optString("access_key", ""),
-                    available, row.optLong("lyrics_id", 0)));
+                    available, row.optLong("lyrics_id", 0), artwork));
         }
         return tracks;
     }

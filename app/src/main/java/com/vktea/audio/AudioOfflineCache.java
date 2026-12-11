@@ -14,6 +14,7 @@ import androidx.media3.common.util.UnstableApi;
 
 import com.vktea.api.VKApi;
 import com.vktea.auth.Session;
+import com.vktea.pin.PinGuard;
 import com.vktea.audio.catalog.VkAudioError;
 import com.vktea.audio.catalog.VkAudioRepository;
 import com.vktea.audio.catalog.VkAudioTrack;
@@ -98,9 +99,10 @@ public final class AudioOfflineCache {
         private final android.app.Application app;
         private final String accountHash;
         private final long generation;
+        private final long pinEpoch;
         private boolean closed;
-        private BatchReservation(android.app.Application app, String accountHash, long generation) {
-            this.app = app; this.accountHash = accountHash; this.generation = generation;
+        private BatchReservation(android.app.Application app, String accountHash, long generation, long pinEpoch) {
+            this.app = app; this.accountHash = accountHash; this.generation = generation; this.pinEpoch = pinEpoch;
         }
         @Override public void close() {
             boolean released = false;
@@ -123,15 +125,17 @@ public final class AudioOfflineCache {
     /** Reserve the cache between tracks without blocking playback leases. */
     @Nullable public static BatchReservation reserveBatch(Context context, long expectedGeneration) {
         android.app.Application app = (android.app.Application) context.getApplicationContext();
+        long pinEpoch = PinGuard.operationEpoch();
         synchronized (Session.class) {
             Session.Snapshot snapshot = Session.snapshot(app);
             if (snapshot.generation != expectedGeneration || snapshot.userId == null || snapshot.userId.isEmpty()
-                    || snapshot.token == null || snapshot.token.isEmpty()) return null;
+                    || snapshot.token == null || snapshot.token.isEmpty() || !PinGuard.operationAllowed(app, pinEpoch)) return null;
             String accountHash = hash(snapshot.userId);
             synchronized (LOCK) {
                 if (batchReservation != null || job != null || transfers != 0 || cleaning
                         || Session.audioCleanupPending(app, accountHash)) return null;
-                batchReservation = new BatchReservation(app, accountHash, snapshot.generation);
+                if (!PinGuard.operationAllowed(app, pinEpoch)) return null;
+                batchReservation = new BatchReservation(app, accountHash, snapshot.generation, pinEpoch);
                 return batchReservation;
             }
         }
@@ -146,19 +150,22 @@ public final class AudioOfflineCache {
     @Nullable public static DownloadRequest startDownload(Context context, MediaItem item, Callback callback,
                                                           @Nullable BatchReservation owner) {
         android.app.Application app = (android.app.Application) context.getApplicationContext();
+        long pinEpoch = PinGuard.operationEpoch();
         Job next;
         synchronized (Session.class) {
             Session.Snapshot snapshot = Session.snapshot(app);
             String account = snapshot.userId, token = snapshot.token;
-            if (!VkAudioIds.isVk(item) || account == null || account.isEmpty() || token == null || token.isEmpty()) {
+            if (!VkAudioIds.isVk(item) || account == null || account.isEmpty() || token == null || token.isEmpty()
+                    || !PinGuard.operationAllowed(app, pinEpoch)) {
                 FailureReason reason = account == null || account.isEmpty() || token == null || token.isEmpty()
+                        || !PinGuard.operationAllowed(app, pinEpoch)
                         ? FailureReason.AUTH : FailureReason.INVALID;
                 complete(callback, false, reason, "Требуется действующая сессия и запись VK"); return null;
             }
-            if (owner != null && owner.generation != snapshot.generation) {
+            if (owner != null && (owner.generation != snapshot.generation || owner.pinEpoch != pinEpoch)) {
                 complete(callback, false, FailureReason.AUTH, "Требуется действующая сессия и запись VK"); return null;
             }
-            next = new Job(app, item, account, token, snapshot.generation, callback);
+            next = new Job(app, item, account, token, snapshot.generation, pinEpoch, callback);
             synchronized (LOCK) {
                 if (batchReservation != owner || job != null || transfers != 0 || cleaning || trackLeaseCount(hash(account), item.mediaId) != 0
                         || Session.audioCleanupPending(app, hash(account))) {
@@ -261,7 +268,7 @@ public final class AudioOfflineCache {
                     catch (Failure reason) { throw reason; }
                     catch (IOException reason) { throw fail("HLS " + describe(reason)); }
                     if (treeBytes(hlsTemp) > MAX_TRACK) throw fail("hls exceeds limit");
-                    synchronized (LOCK) {
+                    synchronized (Session.class) { synchronized (LOCK) {
                         if (!active(task)) throw fail(CANCELLED);
                         File target = hlsDirectory(dir, task.item.mediaId);
                         long existing = treeBytes(target) + (audioFile(dir, task.item.mediaId).isFile() ? audioFile(dir, task.item.mediaId).length() : 0);
@@ -271,12 +278,15 @@ public final class AudioOfflineCache {
                         File metaTemp = writeMetadata(dir, task.item);
                         try { publishAndFinish(task, dir, hlsTemp, metaTemp, true); }
                         finally { metaTemp.delete(); }
-                    }
+                    } }
                     Log.i("VKTea", "audio offline save: hls ok [" + downloader.summary() + "]");
                     return;
                 }
                 long declared = response.body().contentLength();
                 if (declared > MAX_TRACK) { finish(task, false, "Файл превышает 128 МБ"); return; }
+                task.expected = declared;
+                task.bytes = 0;
+                task.report();
                 long total = 0;
                 try (InputStream in = response.body().byteStream(); FileOutputStream out = new FileOutputStream(temp)) {
                     byte[] header = new byte[16];
@@ -288,18 +298,21 @@ public final class AudioOfflineCache {
                     }
                     out.write(header, 0, headerLength);
                     total = headerLength;
+                    task.bytes = total;
                     byte[] buffer = new byte[32768]; int n;
                     while ((n = in.read(buffer)) != -1) {
                         if (!active(task)) throw fail(CANCELLED);
                         total += n;
                         if (total > MAX_TRACK) { finish(task, false, "Файл превышает 128 МБ"); return; }
                         out.write(buffer, 0, n);
+                        task.bytes = total;
+                        if ((total & 0x7FFFF) < n) task.report();
                     }
                     out.getFD().sync();
                 }
                 if (total == 0) throw fail("empty file");
                 if (declared >= 0 && declared != total) throw fail("length " + total + "/" + declared);
-                synchronized (LOCK) {
+                synchronized (Session.class) { synchronized (LOCK) {
                     if (!active(task)) throw fail(CANCELLED);
                     File audio = audioFile(dir, task.item.mediaId);
                     long existing = (audio.isFile() ? audio.length() : 0) + treeBytes(hlsDirectory(dir, task.item.mediaId));
@@ -309,7 +322,7 @@ public final class AudioOfflineCache {
                     File metaTemp = writeMetadata(dir, task.item);
                     try { publishAndFinish(task, dir, temp, metaTemp, false); }
                     finally { metaTemp.delete(); }
-                }
+                } }
                 Log.i("VKTea", "audio offline save: file ok bytes=" + total);
             }
         } catch (Exception failure) {
@@ -334,8 +347,10 @@ public final class AudioOfflineCache {
     /** Publish and commit the successful outcome under the same lock as cancellation. */
     private static void publishAndFinish(Job task, File dir, File payload, File metadata, boolean hls) throws Exception {
         synchronized (LOCK) {
-            publish(dir, task.item.mediaId, payload, metadata, hls);
-            finish(task, true, "Сохранено для прослушивания офлайн");
+            if (!PinGuard.commitIfAllowed(task.app, task.pinEpoch, () -> {
+                publish(dir, task.item.mediaId, payload, metadata, hls);
+                finish(task, true, "Сохранено для прослушивания офлайн");
+            })) throw fail(CANCELLED);
         }
     }
 
@@ -621,14 +636,24 @@ public final class AudioOfflineCache {
     public static boolean isSaved(Context context, String id) { return findFile(context, id) != null; }
     public static boolean isDownloading(String id) { synchronized (LOCK) { return job != null && job.item.mediaId.equals(id); } }
     public static void cancel(String id) { synchronized (LOCK) { if (job != null && job.item.mediaId.equals(id)) cancelJob(job); } }
+    public static void cancel(String id, long expectedGeneration) {
+        synchronized (Session.class) {
+            if (expectedGeneration != Session.generation()) return;
+            synchronized (LOCK) {
+                if (job != null && job.generation == expectedGeneration && job.item.mediaId.equals(id)) cancelJob(job);
+            }
+        }
+    }
     public static void cancelAll() { synchronized (LOCK) { if (job != null) cancelJob(job); } }
     public static void remove(Context context, String id, long expectedGeneration, ClearCallback callback) {
         Context app = context.getApplicationContext();
+        long pinEpoch = PinGuard.operationEpoch();
         String account;
         synchronized (Session.class) {
             account = authorizedAccount(app);
             synchronized (LOCK) {
-                if (expectedGeneration != Session.generation() || account == null || VkAudioIds.apiId(id) == null) {
+                if (expectedGeneration != Session.generation() || account == null || VkAudioIds.apiId(id) == null
+                        || !PinGuard.operationAllowed(app, pinEpoch)) {
                     MAIN.post(() -> callback.onComplete(ClearResult.SESSION_CHANGED)); return;
                 }
                 if (batchReservation != null || cleaning || job != null || transfers != 0 || trackLeaseCount(hash(account), id) != 0
@@ -640,32 +665,32 @@ public final class AudioOfflineCache {
             }
         }
         WORKER.execute(() -> {
-            boolean valid;
-            synchronized (Session.class) {
-                valid = expectedGeneration == Session.generation() && account.equals(authorizedAccount(app))
-                        && !Session.audioCleanupPending(app, hash(account));
-            }
-            boolean deleted = false;
+            boolean[] valid = {false}, deleted = {false};
             try {
-                if (valid) {
-                    File dir = directory(app, account);
-                    // Do not guess which side of an interrupted replacement is authoritative.
-                    if (!new File(metadataFile(dir, id).getPath() + ".backup.part").exists()
-                            && !new File(audioFile(dir, id).getPath() + ".backup.part").exists()
-                            && !new File(hlsDirectory(dir, id).getPath() + ".backup.part").exists()
-                            && AudioCacheTreeCleaner.validateChild(audioFile(dir, id))
-                            && AudioCacheTreeCleaner.validateChild(hlsDirectory(dir, id))
-                            && AudioCacheTreeCleaner.validateChild(metadataFile(dir, id))) {
-                        deleted = AudioCacheTreeCleaner.deleteChild(audioFile(dir, id))
-                                && AudioCacheTreeCleaner.deleteChild(hlsDirectory(dir, id))
-                                && AudioCacheTreeCleaner.deleteChild(metadataFile(dir, id));
-                    }
+                synchronized (Session.class) {
+                    valid[0] = expectedGeneration == Session.generation() && account.equals(authorizedAccount(app))
+                            && !Session.audioCleanupPending(app, hash(account));
+                    if (valid[0]) valid[0] = PinGuard.commitIfAllowed(app, pinEpoch, () -> {
+                        File dir = directory(app, account);
+                        // Do not guess which side of an interrupted replacement is authoritative.
+                        if (!new File(metadataFile(dir, id).getPath() + ".backup.part").exists()
+                                && !new File(audioFile(dir, id).getPath() + ".backup.part").exists()
+                                && !new File(hlsDirectory(dir, id).getPath() + ".backup.part").exists()
+                                && AudioCacheTreeCleaner.validateChild(audioFile(dir, id))
+                                && AudioCacheTreeCleaner.validateChild(hlsDirectory(dir, id))
+                                && AudioCacheTreeCleaner.validateChild(metadataFile(dir, id))) {
+                            deleted[0] = AudioCacheTreeCleaner.deleteChild(audioFile(dir, id))
+                                    && AudioCacheTreeCleaner.deleteChild(hlsDirectory(dir, id))
+                                    && AudioCacheTreeCleaner.deleteChild(metadataFile(dir, id));
+                        }
+                    });
                 }
-            } catch (RuntimeException ignored) { /* Fail closed. */ }
+            } catch (Exception ignored) { /* Fail closed. */ }
             finally { synchronized (LOCK) { cleaning = false; } }
-            ClearResult result = !valid || expectedGeneration != Session.generation()
-                    ? ClearResult.SESSION_CHANGED : deleted ? ClearResult.CLEARED : ClearResult.FAILED;
-            MAIN.post(() -> callback.onComplete(expectedGeneration == Session.generation() ? result : ClearResult.SESSION_CHANGED));
+            ClearResult result = !valid[0] || expectedGeneration != Session.generation()
+                    ? ClearResult.SESSION_CHANGED : deleted[0] ? ClearResult.CLEARED : ClearResult.FAILED;
+            MAIN.post(() -> callback.onComplete(expectedGeneration == Session.generation()
+                    && PinGuard.operationAllowed(app, pinEpoch) ? result : ClearResult.SESSION_CHANGED));
             resumeRetired(app);
         });
     }
@@ -696,6 +721,7 @@ public final class AudioOfflineCache {
     private static boolean active(Job task) {
         synchronized (LOCK) { return job == task && !task.cancelled && task.account.equals(Session.getUserId(task.app))
                 && task.token.equals(Session.getToken(task.app)) && task.generation == Session.generation()
+                && PinGuard.operationAllowed(task.app, task.pinEpoch)
                 && !Session.audioCleanupPending(task.app, hash(task.account)); }
     }
     private static void finish(Job task, boolean success, String message) {
@@ -719,7 +745,8 @@ public final class AudioOfflineCache {
     }
     private static void dispatchCompletion(Job task, boolean success, FailureReason reason, String message) {
         MAIN.post(() -> {
-            if (task.generation == Session.generation()) complete(task.callback, success, reason, message);
+            if (task.generation == Session.generation() && PinGuard.operationAllowed(task.app, task.pinEpoch))
+                complete(task.callback, success, reason, message);
         });
     }
     private static void complete(Callback callback, boolean success, FailureReason reason, String message) {
@@ -827,7 +854,11 @@ public final class AudioOfflineCache {
     }
     private static volatile Progress progress;
     /** Snapshot of the running save, null when idle. */
-    @Nullable public static Progress progress() { return progress; }
+    @Nullable public static Progress progress() {
+        synchronized (LOCK) {
+            return job != null && PinGuard.operationAllowed(job.app, job.pinEpoch) ? progress : null;
+        }
+    }
     private static int streamObjects(File playlist) {
         int count = 0;
         try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.InputStreamReader(new java.io.FileInputStream(playlist), StandardCharsets.UTF_8))) {
@@ -837,13 +868,20 @@ public final class AudioOfflineCache {
         return count;
     }
     private static final class Job {
-        final android.app.Application app; final MediaItem item; final String account, token; final long generation; final Callback callback;
+        final android.app.Application app; final MediaItem item; final String account, token; final long generation, pinEpoch; final Callback callback;
         boolean cancelled; @Nullable VkAudioRepository repository; @Nullable VkAudioRepository.Request request; @Nullable Call call;
         // Guarded by LOCK. A transfer may finish or be cancelled before its worker has cleaned up.
         boolean transferActive, deferredSuccess; @Nullable String deferredMessage;
         FailureReason deferredReason = FailureReason.OTHER;
         volatile long bytes, expected = -1; volatile int objects, objectTotal;
-        Job(android.app.Application app, MediaItem item, String account, String token, long generation, Callback callback) { this.app = app; this.item = item; this.account = account; this.token = token; this.generation = generation; this.callback = callback; }
-        void report() { progress = new Progress(bytes, expected, objects, objectTotal); }
+        @androidx.annotation.VisibleForTesting
+        Job(android.app.Application app, MediaItem item, String account, String token, long generation, Callback callback) {
+            this(app, item, account, token, generation, PinGuard.operationEpoch(), callback);
+        }
+        Job(android.app.Application app, MediaItem item, String account, String token, long generation, long pinEpoch, Callback callback) { this.app = app; this.item = item; this.account = account; this.token = token; this.generation = generation; this.pinEpoch = pinEpoch; this.callback = callback; }
+        void report() { synchronized (LOCK) {
+            if (job == this && !cancelled && PinGuard.operationAllowed(app, pinEpoch))
+                progress = new Progress(bytes, expected, objects, objectTotal);
+        } }
     }
 }

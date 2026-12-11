@@ -73,7 +73,7 @@ public final class PhotoExports {
         try {
             check.check();
             File directory = new File(context.getCacheDir(), "photo-share");
-            if (!directory.isDirectory() && !directory.mkdirs()) throw failure();
+            if (!directory.isDirectory() && !directory.mkdirs() && !directory.isDirectory()) throw failure();
             purgeExpired(directory);
             partial = File.createTempFile("photo-", ".part", directory);
             try (InputStream input = open(context, source); OutputStream output = new FileOutputStream(partial)) {

@@ -90,7 +90,7 @@ public class SettingsFragment extends Fragment {
             StyleBCards.card((View) view.findViewById(R.id.settings_style_b_switch).getParent(), false, 12, 4);
             for (int id : new int[]{R.id.settings_header, R.id.settings_logout,
                     R.id.settings_hide_read_receipts, R.id.settings_hide_typing,
-                    R.id.settings_message_notifications, R.id.settings_dark_theme_row,
+                    R.id.settings_message_notifications, R.id.settings_cover_theme_row, R.id.settings_dark_theme_row,
                     R.id.settings_app_icon, R.id.settings_theme_catalog, R.id.settings_menu_order,
                     R.id.settings_pin_entry, R.id.settings_clear_cache, R.id.settings_report,
                     R.id.settings_check_updates}) {
@@ -151,6 +151,19 @@ public class SettingsFragment extends Fragment {
         styleBSwitch.setChecked(styleB);
         styleBSwitch.setOnCheckedChangeListener((button, checked) ->
                 AppearanceSettings.setStyleB(requireActivity(), checked));
+        SwitchCompat coverSwitch = view.findViewById(R.id.settings_cover_theme_switch);
+        boolean coverAvailable = AppearanceSettings.canUseCoverTheme(requireActivity());
+        coverSwitch.setChecked(AppearanceSettings.isCoverThemeEnabled(requireContext()));
+        coverSwitch.setEnabled(coverAvailable);
+        if (!coverAvailable) ((TextView) view.findViewById(R.id.settings_cover_theme_summary))
+                .setText(R.string.settings_cover_theme_unavailable);
+        coverSwitch.setOnCheckedChangeListener((button, checked) -> {
+            try { AppearanceSettings.setCoverThemeEnabled(requireActivity(), checked); }
+            catch (UnsupportedOperationException unavailable) {
+                button.setChecked(false);
+                Toast.makeText(requireContext(), R.string.settings_cover_theme_unavailable, Toast.LENGTH_LONG).show();
+            }
+        });
         // Style B owns its dark palette; retain the user's previous choice for switching back.
         view.findViewById(R.id.settings_dark_theme_row).setAlpha(styleB ? 0.5f : 1f);
         view.findViewById(R.id.settings_theme_catalog).setEnabled(!styleB);

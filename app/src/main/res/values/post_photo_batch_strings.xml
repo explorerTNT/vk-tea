@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="post_photo_actions">Действия с записью</string>
+    <string name="post_photos_save_all">Сохранить все фотографии</string>
+    <string name="post_photos_queued">Сохранение фотографий добавлено в очередь</string>
+    <string name="post_photos_queue_full">Очередь сохранения заполнена. Повторите позже</string>
+    <string name="post_photos_incomplete">Не удалось подтвердить полный список фото. Сохранено: %1$d из %2$d доступных. Не удалось: %3$d</string>
+    <string name="post_photos_failed_to_start">Не удалось начать сохранение фотографий</string>
+    <string name="post_photos_unsupported">Пакетное сохранение доступно на Android 10 и новее</string>
+    <string name="post_photos_result">Сохранено фотографий: %1$d из %2$d. Не удалось: %3$d</string>
+    <string name="post_photos_cancelled">Сохранение остановлено. Сохранено: %1$d из %2$d. Не удалось: %3$d</string>
+    <string name="post_photos_no_photos">В записи нет доступных фотографий</string>
+</resources>

@@ -11,6 +11,7 @@ import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 
 import com.vktea.auth.Session;
+import com.vktea.pin.PinGuard;
 
 import java.util.ArrayList;
 import java.util.Collections;
@@ -25,7 +26,7 @@ import java.util.concurrent.Executors;
 @androidx.annotation.OptIn(markerClass = androidx.media3.common.util.UnstableApi.class)
 public final class AudioBatchDownload {
     public static final int MAX_ITEMS = 200;
-    public enum StartResult { STARTED, BUSY, EMPTY, TOO_MANY, AUTH }
+    public enum StartResult { STARTED, QUEUED, DUPLICATE, BUSY, EMPTY, TOO_MANY, AUTH }
     public enum EntryStatus { WAITING, DOWNLOADING, SAVED, ALREADY_SAVED, FAILED, CANCELLED }
     public interface Listener { void onChanged(State state); }
 
@@ -93,20 +94,33 @@ public final class AudioBatchDownload {
         }
     };
     private static final Engine ENGINE = new Engine(OFFLINE, CHECKER, MAIN::post);
-    static { Session.addChangeListener(ENGINE::sessionChanged); }
+    private static final Runnable PIN_CHANGED = ENGINE::pinStateChanged;
+    static { Session.addChangeListener(ENGINE::sessionChanged); PinGuard.addLockListener(PIN_CHANGED); PinGuard.addUnlockListener(PIN_CHANGED); }
     private AudioBatchDownload() { }
 
     @MainThread public static StartResult start(Context context, List<MediaItem> items) {
         return start(context, items, Session.generation());
     }
     @MainThread public static StartResult start(Context context, List<MediaItem> items, long expectedGeneration) {
+        PinGuard.addLockListener(PIN_CHANGED);
+        PinGuard.addUnlockListener(PIN_CHANGED);
         return ENGINE.start(context, items, expectedGeneration);
     }
     @MainThread public static void cancel(Context context) { cancel(context, Session.generation()); }
     @MainThread public static void cancel(Context context, long expectedGeneration) {
         ENGINE.cancel(expectedGeneration);
     }
+    @MainThread public static void cancelItem(String mediaId, long expectedGeneration) {
+        ENGINE.cancelItem(mediaId, expectedGeneration);
+    }
     @MainThread public static State state() { return ENGINE.state(); }
+    @Nullable @MainThread public static EntryStatus status(String mediaId) {
+        List<Entry> values = state().entries;
+        for (int i = values.size() - 1; i >= 0; i--) {
+            if (values.get(i).mediaId.equals(mediaId)) return values.get(i).status;
+        }
+        return null;
+    }
     @MainThread public static void observe(Listener listener) { ENGINE.observe(listener); }
     @MainThread public static void removeListener(Listener listener) { ENGINE.removeListener(listener); }
 
@@ -119,8 +133,11 @@ public final class AudioBatchDownload {
         private final List<Entry> entries = new ArrayList<>();
         // Only the process Application is retained while a batch is running, never an Activity.
         private android.app.Application app;
+        private android.app.Application guardApp;
         private long generation = Long.MIN_VALUE, run;
         private boolean running, cancelRequested;
+        private boolean cancelCurrentRequested;
+        private long pinEpoch;
         private int current = -1;
         private Handle active;
         private Reservation reservation;
@@ -131,13 +148,14 @@ public final class AudioBatchDownload {
 
         StartResult start(Context context, List<MediaItem> requested, long expectedGeneration) {
             if (invalidateIfStale()) publish();
-            if (running) return StartResult.BUSY;
             Context applicationContext = context.getApplicationContext();
             if (!(applicationContext instanceof android.app.Application)) return StartResult.AUTH;
             android.app.Application application = (android.app.Application) applicationContext;
+            long requestedPinEpoch = PinGuard.operationEpoch();
             Session.Snapshot snapshot = Session.snapshot(application);
             if (snapshot.generation != expectedGeneration || snapshot.token == null || snapshot.token.isEmpty()
-                    || snapshot.userId == null || snapshot.userId.isEmpty()) return StartResult.AUTH;
+                    || snapshot.userId == null || snapshot.userId.isEmpty()
+                    || !PinGuard.operationAllowed(application, requestedPinEpoch)) return StartResult.AUTH;
             LinkedHashMap<String, MediaItem> unique = new LinkedHashMap<>();
             if (requested != null) for (MediaItem item : requested) {
                 if (!VkAudioIds.isVk(item)) continue;
@@ -145,15 +163,37 @@ public final class AudioBatchDownload {
                 if (unique.size() > MAX_ITEMS) return StartResult.TOO_MANY;
             }
             if (unique.isEmpty()) return StartResult.EMPTY;
+            if (running) {
+                if (cancelRequested) return StartResult.BUSY;
+                synchronized (Session.class) {
+                    if (generation != expectedGeneration || generation != Session.generation()
+                            || !PinGuard.operationAllowed(application, requestedPinEpoch)) return StartResult.AUTH;
+                    for (Entry entry : entries) {
+                        if (entry.status != EntryStatus.FAILED && entry.status != EntryStatus.CANCELLED)
+                            unique.remove(entry.mediaId);
+                    }
+                    if (unique.isEmpty()) return StartResult.DUPLICATE;
+                    if (entries.size() + unique.size() > MAX_ITEMS) return StartResult.TOO_MANY;
+                    for (MediaItem item : unique.values()) {
+                        items.add(item);
+                        entries.add(new Entry(item.mediaId, AudioUi.title(app, item), AudioUi.artist(app, item), EntryStatus.WAITING, ""));
+                    }
+                }
+                publish();
+                return StartResult.QUEUED;
+            }
             // Session mutations acquire this monitor too; do not install a queue for an old account.
             synchronized (Session.class) {
                 Session.Snapshot now = Session.snapshot(application);
                 if (now.generation != expectedGeneration || now.token == null || now.token.isEmpty()
-                        || now.userId == null || now.userId.isEmpty()) return StartResult.AUTH;
+                        || now.userId == null || now.userId.isEmpty()
+                        || !PinGuard.operationAllowed(application, requestedPinEpoch)) return StartResult.AUTH;
                 Reservation acquired = backend.reserve(application, expectedGeneration);
                 if (acquired == null) return StartResult.BUSY;
+                if (!PinGuard.operationAllowed(application, requestedPinEpoch)) { acquired.close(); return StartResult.AUTH; }
                 run++; generation = expectedGeneration; app = application; current = -1;
-                active = null; reservation = acquired; running = true; cancelRequested = false;
+                active = null; reservation = acquired; running = true; cancelRequested = false; cancelCurrentRequested = false;
+                guardApp = application; pinEpoch = requestedPinEpoch;
                 items.clear(); entries.clear();
                 for (MediaItem item : unique.values()) {
                     items.add(item);
@@ -193,29 +233,69 @@ public final class AudioBatchDownload {
         }
 
         void cancel(long expectedGeneration) {
-            if (invalidateIfStale()) publish();
-            if (!running || expectedGeneration != generation || generation != Session.generation()) return;
-            cancelRequested = true;
-            for (int i = 0; i < entries.size(); i++) if (entries.get(i).status == EntryStatus.WAITING)
-                replace(i, EntryStatus.CANCELLED, "");
-            if (active != null) {
-                active.cancel();
-            } else {
-                if (current >= 0 && entries.get(current).status == EntryStatus.DOWNLOADING)
-                    replace(current, EntryStatus.CANCELLED, "");
-                current = -1; running = false; items.clear(); app = null; releaseReservation();
+            boolean changed = false;
+            synchronized (Session.class) {
+                if (invalidateIfStale()) changed = true;
+                else if (running && expectedGeneration == generation && generation == Session.generation()
+                        && (guardApp == null || PinGuard.operationAllowed(guardApp, pinEpoch))) {
+                    cancelRequested = true;
+                    for (int i = 0; i < entries.size(); i++) if (entries.get(i).status == EntryStatus.WAITING)
+                        replace(i, EntryStatus.CANCELLED, "");
+                    if (active != null) {
+                        active.cancel();
+                    } else {
+                        if (current >= 0 && entries.get(current).status == EntryStatus.DOWNLOADING)
+                            replace(current, EntryStatus.CANCELLED, "");
+                        current = -1; running = false; items.clear(); app = null; releaseReservation();
+                    }
+                    changed = true;
+                }
             }
-            publish();
+            if (changed) publish();
         }
 
         void sessionChanged() { if (invalidateIfStale()) publish(); }
 
+        void pinStateChanged() { if (invalidateIfStale()) publish(); }
+
+        void cancelItem(String mediaId, long expectedGeneration) {
+            boolean changed = false, advanceQueue = false;
+            synchronized (Session.class) {
+                if (invalidateIfStale()) changed = true;
+                else if (running && !cancelRequested && expectedGeneration == generation
+                        && expectedGeneration == Session.generation() && mediaId != null
+                        && (guardApp == null || PinGuard.operationAllowed(guardApp, pinEpoch))) {
+                    for (int i = 0; i < entries.size(); i++) {
+                        Entry entry = entries.get(i);
+                        if (!mediaId.equals(entry.mediaId)) continue;
+                        if (entry.status == EntryStatus.WAITING) {
+                            replace(i, EntryStatus.CANCELLED, ""); changed = true; break;
+                        }
+                        if (entry.status == EntryStatus.DOWNLOADING && i == current) {
+                            if (active == null) {
+                                replace(i, EntryStatus.CANCELLED, ""); current = -1; advanceQueue = true;
+                            } else {
+                                cancelCurrentRequested = true;
+                                active.cancel();
+                            }
+                            changed = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (changed) publish();
+            if (advanceQueue) main.execute(this::advance);
+        }
+
         private boolean invalidateIfStale() {
-            if (generation == Long.MIN_VALUE || generation == Session.generation()) return false;
+            if (generation == Long.MIN_VALUE) return false;
+            if (generation == Session.generation() && (guardApp == null
+                    || PinGuard.operationAllowed(guardApp, pinEpoch))) return false;
             run++;
             if (active != null) active.cancel();
-            active = null; current = -1; running = false; cancelRequested = false;
-            items.clear(); entries.clear(); app = null; generation = Long.MIN_VALUE; releaseReservation();
+            active = null; current = -1; running = false; cancelRequested = false; cancelCurrentRequested = false;
+            items.clear(); entries.clear(); app = null; guardApp = null; generation = Long.MIN_VALUE; releaseReservation();
             return true;
         }
 
@@ -276,6 +356,13 @@ public final class AudioBatchDownload {
                 replace(index, status, status == EntryStatus.FAILED ? error(outcome) : "");
                 current = -1; running = false; items.clear(); app = null; releaseReservation(); publish(); return;
             }
+            if (cancelCurrentRequested) {
+                cancelCurrentRequested = false;
+                EntryStatus status = success ? EntryStatus.SAVED
+                        : reason == AudioOfflineCache.FailureReason.CANCELLED ? EntryStatus.CANCELLED : EntryStatus.FAILED;
+                replace(index, status, status == EntryStatus.FAILED ? error(reason) : "");
+                current = -1; publish(); main.execute(this::advance); return;
+            }
             finishItem(index, success, reason == null ? AudioOfflineCache.FailureReason.OTHER : reason);
         }
 
@@ -319,7 +406,10 @@ public final class AudioBatchDownload {
             if (reservation == null) return;
             Reservation release = reservation; reservation = null; release.close();
         }
-        private State snapshot() { return new State(running, entries); }
+        private State snapshot() {
+            return guardApp != null && PinGuard.isLocked(guardApp)
+                    ? new State(false, Collections.emptyList()) : new State(running, entries);
+        }
         private void publish() {
             for (Listener listener : new ArrayList<>(listeners)) {
                 if (!listeners.contains(listener)) continue;

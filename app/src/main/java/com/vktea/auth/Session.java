@@ -32,6 +32,8 @@ public class Session {
         }
         boolean persisted = edit.commit();
         GENERATION.incrementAndGet();
+        com.vktea.audio.AudioArtworkSources.clear();
+        com.vktea.audio.CurrentAudioArtwork.clear();
         if (!persisted) failClosed(context);
         com.vktea.msg.MessageNotificationScheduler.sessionChanged(context);
         com.vktea.audio.AudioWidgetProvider.clear(context);
@@ -71,6 +73,8 @@ public class Session {
         }
         boolean persisted = edit.commit();
         GENERATION.incrementAndGet();
+        com.vktea.audio.AudioArtworkSources.clear();
+        com.vktea.audio.CurrentAudioArtwork.clear();
         if (!persisted) failClosed(context);
         com.vktea.msg.MessageNotificationScheduler.sessionChanged(context);
         com.vktea.audio.AudioWidgetProvider.clear(context);

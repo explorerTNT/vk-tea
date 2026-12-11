@@ -115,6 +115,8 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
     private int baseStatusVisibility = View.GONE;
     private boolean typingExpiryPosted;
     private boolean composerSilent;
+    private boolean inlineStickersVisible, waitingForImeToHide;
+    private androidx.activity.OnBackPressedCallback stickerBack;
     private final Runnable typingExpiry = this::expireTyping;
     private final MessageLongPoll.Listener liveUpdates = new MessageLongPoll.Listener() {
         @Override public void onMessagesChanged() { onLiveMessagesChanged(); }
@@ -291,6 +293,11 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
             Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars()
                     | WindowInsetsCompat.Type.displayCutout());
             Insets keyboard = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+            if (inlineStickersVisible) {
+                boolean imeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime());
+                if (!imeVisible) waitingForImeToHide = false;
+                else if (!waitingForImeToHide) setInlineStickersVisible(false);
+            }
             view.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keyboard.bottom));
             return WindowInsetsCompat.CONSUMED;
         });
@@ -383,6 +390,13 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
         View send = findViewById(R.id.chat_send);
         EditText input = findViewById(R.id.chat_input);
         inputView = input;
+        if (com.vktea.ui.AppearanceSettings.isStyleB(this)) {
+            stickerBack = new androidx.activity.OnBackPressedCallback(false) {
+                @Override public void handleOnBackPressed() { setInlineStickersVisible(false); }
+            };
+            getOnBackPressedDispatcher().addCallback(this, stickerBack);
+            input.setOnClickListener(v -> { if (inlineStickersVisible) setInlineStickersVisible(false); });
+        }
         contextBar = findViewById(R.id.chat_context_bar);
         contextIcon = findViewById(R.id.chat_context_icon);
         contextText = findViewById(R.id.chat_context_text);
@@ -393,10 +407,14 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
             fileSender.pickerRestoredWithoutResult();
         View attach = findViewById(R.id.chat_attach);
         attach.setEnabled(peerId != 0);
-        attach.setOnClickListener(v -> { if (synchronizeSession()) fileSender.choose(); });
+        attach.setOnClickListener(v -> {
+            if (synchronizeSession()) { setInlineStickersVisible(false); fileSender.choose(); }
+        });
         View voice = findViewById(R.id.chat_voice);
         voice.setEnabled(peerId != 0);
-        voice.setOnClickListener(v -> { if (synchronizeSession()) voiceRecorder.start(); });
+        voice.setOnClickListener(v -> {
+            if (synchronizeSession()) { setInlineStickersVisible(false); voiceRecorder.start(); }
+        });
         View stickers = findViewById(R.id.chat_stickers);
         stickers.setOnClickListener(v -> {
             if (synchronizeSession() && !composerHasContext() && !editInFlight)
@@ -426,6 +444,10 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
         } else {
             loadHistory();
             loadPinnedMessage();
+        }
+        if (savedInstanceState != null && savedInstanceState.getBoolean("inline_stickers_visible")
+                && com.vktea.ui.AppearanceSettings.isStyleB(this) && peerId != 0 && !sessionEnded) {
+            showInlineStickerPanel(0, 0);
         }
         ViewCompat.requestApplyInsets(root);
     }
@@ -466,9 +488,56 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
     // Factories let the isolated QA build use synthetic transports without altering user sessions.
     protected VoiceMessagePlayer createVoicePlayer() { return new VoiceMessagePlayer(this); }
     protected void prefetchStickers() { VkStickerRepository.preload(getApplicationContext()); }
-    protected void openStickerPanel() { StickerPanelFragment.show(getSupportFragmentManager(), peerId); }
+    protected void openStickerPanel() {
+        if (!com.vktea.ui.AppearanceSettings.isStyleB(this)) {
+            StickerPanelFragment.show(getSupportFragmentManager(), peerId);
+        } else if (inlineStickersVisible) {
+            setInlineStickersVisible(false);
+            inputView.requestFocus();
+            WindowCompat.getInsetsController(getWindow(), inputView).show(WindowInsetsCompat.Type.ime());
+        } else showInlineStickerPanel(0, 0);
+    }
     protected void openStickerPack(long packId, long stickerId) {
-        StickerPanelFragment.show(getSupportFragmentManager(), peerId, packId, stickerId);
+        if (com.vktea.ui.AppearanceSettings.isStyleB(this)) showInlineStickerPanel(packId, stickerId);
+        else StickerPanelFragment.show(getSupportFragmentManager(), peerId, packId, stickerId);
+    }
+
+    protected StickerPanelFragment createInlineStickerPanel(long packId, long stickerId) {
+        return StickerPanelFragment.create(peerId, packId, stickerId);
+    }
+
+    private void showInlineStickerPanel(long packId, long stickerId) {
+        androidx.fragment.app.FragmentManager manager = getSupportFragmentManager();
+        if (manager.isStateSaved() || peerId == 0 || sessionEnded) return;
+        androidx.fragment.app.Fragment found = manager.findFragmentByTag(StickerPanelFragment.TAG);
+        StickerPanelFragment panel;
+        if (found instanceof StickerPanelFragment && !((StickerPanelFragment) found).getShowsDialog()) {
+            panel = (StickerPanelFragment) found;
+            if (packId > 0 || stickerId > 0) panel.focusTarget(packId, stickerId);
+        } else {
+            if (found != null) manager.beginTransaction().remove(found).commitNow();
+            panel = createInlineStickerPanel(packId, stickerId);
+            manager.beginTransaction().add(R.id.chat_sticker_panel, panel, StickerPanelFragment.TAG).commitNow();
+        }
+        waitingForImeToHide = true;
+        WindowCompat.getInsetsController(getWindow(), findViewById(R.id.chat_root)).hide(WindowInsetsCompat.Type.ime());
+        setInlineStickersVisible(true);
+    }
+
+    private void setInlineStickersVisible(boolean visible) {
+        View panel = findViewById(R.id.chat_sticker_panel);
+        if (panel == null || !com.vktea.ui.AppearanceSettings.isStyleB(this)) return;
+        inlineStickersVisible = visible;
+        if (!visible) waitingForImeToHide = false;
+        android.widget.LinearLayout.LayoutParams params = (android.widget.LinearLayout.LayoutParams) panel.getLayoutParams();
+        params.height = visible ? Math.min(Math.round(300 * getResources().getDisplayMetrics().density),
+                Math.round(getResources().getDisplayMetrics().heightPixels * .38f)) : 0;
+        panel.setLayoutParams(params);
+        panel.setVisibility(visible ? View.VISIBLE : View.GONE);
+        ImageView toggle = findViewById(R.id.chat_stickers);
+        toggle.setImageResource(visible ? R.drawable.style_b_keyboard : R.drawable.ic_chat_sticker);
+        toggle.setContentDescription(getString(visible ? R.string.stickers_show_keyboard : R.string.chat_sticker_button));
+        if (stickerBack != null) stickerBack.setEnabled(visible);
     }
 
     private ChatMessagesAdapter.Callback chatCallback() {
@@ -759,6 +828,7 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
 
     @Override protected void onSaveInstanceState(Bundle state) {
         if (fileSender != null) state.putBoolean("pin_file_picker_pending", fileSender.pickerPending());
+        state.putBoolean("inline_stickers_visible", inlineStickersVisible);
         super.onSaveInstanceState(state);
     }
 
@@ -1381,7 +1451,13 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
             boolean available = peerId != 0 && !sessionEnded && !editInFlight && !composerHasContext();
             stickers.setEnabled(available);
             stickers.setAlpha(available ? 1f : .4f);
+            if (!available && inlineStickersVisible) setInlineStickersVisible(false);
         }
+    }
+
+    @Override public boolean canSendSticker() {
+        return synchronizeSession() && !composerHasContext() && !editInFlight
+                && !com.vktea.pin.PinGuard.isLocked(this);
     }
 
     @Override public void onStickerSent() {

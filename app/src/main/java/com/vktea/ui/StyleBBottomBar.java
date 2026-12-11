@@ -68,7 +68,10 @@ public final class StyleBBottomBar extends LinearLayout {
                 iconBox.addView(icon, iconPosition);
                 unreadBadge = new TextView(context);
                 unreadBadge.setBackgroundResource(R.drawable.bg_unread);
-                unreadBadge.setTextColor(0xFF1B1027);
+                int badgeColor = TeaColors.get(context, R.color.vk_blue);
+                unreadBadge.setTextColor(androidx.core.graphics.ColorUtils.calculateContrast(android.graphics.Color.BLACK, badgeColor)
+                        >= androidx.core.graphics.ColorUtils.calculateContrast(android.graphics.Color.WHITE, badgeColor)
+                        ? android.graphics.Color.BLACK : android.graphics.Color.WHITE);
                 unreadBadge.setTextSize(9);
                 unreadBadge.setGravity(Gravity.CENTER);
                 unreadBadge.setMinWidth(Math.round(16 * density));

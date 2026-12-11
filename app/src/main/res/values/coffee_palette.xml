@@ -32,7 +32,11 @@
     <attr name="teaButtonGrayPressed" format="color|reference" />
     <attr name="teaButtonGrayBackground" format="color|reference" />
     <attr name="teaButtonGrayText" format="color|reference" />
+    <attr name="teaStyleAccentStart" format="color|reference" />
+    <attr name="teaStyleAccentEnd" format="color|reference" />
     <style name="TeaPaletteDefault">
+        <item name="teaStyleAccentStart">@color/vk_blue</item>
+        <item name="teaStyleAccentEnd">@color/vk_blue</item>
         <item name="teaVkBlue">@color/vk_blue</item>
         <item name="teaBrandBar">@color/brand_bar</item>
         <item name="teaSurface">@color/surface</item>
@@ -113,6 +117,8 @@
         <item name="android:textColor">?attr/teaAlmostBlack</item>
     </style>
     <style name="TeaPaletteCustom">
+        <item name="teaStyleAccentStart">@color/tea_custom_vk_blue</item>
+        <item name="teaStyleAccentEnd">@color/tea_custom_vk_blue</item>
         <item name="teaVkBlue">@color/tea_custom_vk_blue</item>
         <item name="teaBrandBar">@color/tea_custom_brand_bar</item>
         <item name="teaSurface">@color/tea_custom_surface</item>

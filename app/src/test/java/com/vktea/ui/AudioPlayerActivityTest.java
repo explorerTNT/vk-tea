@@ -254,6 +254,17 @@ public class AudioPlayerActivityTest {
         assertEquals(1, TestAudioPlayerActivity.connectCalls.get());
     }
 
+    @Test public void downloadButtonRejectsTrackFromPreviousSession() throws Exception {
+        player.setMediaItems(Arrays.asList(track("vk-audio:1_1", "Synthetic title")));
+        launch();
+        await(() -> text(R.id.audio_player_title).equals("Synthetic title"));
+        Session.save(context, "new-synthetic-token", "2");
+        click(R.id.audio_player_download);
+        assertEquals(0, com.vktea.audio.AudioBatchDownload.state().total);
+        assertEquals(context.getString(R.string.audio_search_session_changed),
+                org.robolectric.shadows.ShadowToast.getTextOfLatestToast());
+    }
+
     @Test
     public void stopReleasesControllerButKeepsServicePlayerQueueAndPlaybackIntent() throws Exception {
         player.setMediaItem(track("first", "Synthetic title"));

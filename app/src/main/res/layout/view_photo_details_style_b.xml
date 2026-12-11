@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/viewer_b_details" android:layout_width="match_parent" android:layout_height="wrap_content"
-    android:background="@drawable/style_b_audio_card" android:gravity="center_vertical" android:orientation="horizontal"
+    android:background="@drawable/style_b_photo_details" android:gravity="center_vertical" android:orientation="horizontal"
     android:paddingStart="12dp" android:paddingTop="8dp" android:paddingEnd="12dp" android:paddingBottom="8dp"
     android:clickable="false" android:focusable="false" android:visibility="gone">
     <ImageView android:id="@+id/viewer_b_avatar" android:layout_width="40dp" android:layout_height="40dp"
