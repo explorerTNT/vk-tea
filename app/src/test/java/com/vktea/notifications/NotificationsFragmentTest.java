@@ -243,6 +243,16 @@ public class NotificationsFragmentTest {
         assertEquals(13, post.getLongExtra("target_comment_id", 0));
     }
 
+    @Test public void legacyPhotoCommentPassesPhotoIdentityAndCommentId() {
+        fragment().openEvent(new NotificationEvent("comment_photo", 1, "", "", "", "",
+                "https://vk.com/photo-7_42", "legacy_key", 13));
+        Intent photoIntent = shadowOf(host.get()).getNextStartedActivity();
+        assertEquals(13, photoIntent.getLongExtra(com.vktea.feed.PhotoDiscussionActivity.EXTRA_TARGET_COMMENT_ID, 0));
+        com.vktea.feed.ViewerPhoto photo = photoIntent.getParcelableExtra(com.vktea.feed.PhotoDiscussionActivity.EXTRA_PHOTO);
+        assertEquals(-7, photo.ownerId);
+        assertEquals(42, photo.id);
+        assertEquals("legacy_key", photo.accessKey);
+    }
     @Test public void legacyMediaKeyIsForwardedAndNeverBecomesAnUntrustedUrl() {
         fragment().openEvent(new NotificationEvent("comment_photo", 1, "", "", "", "",
                 "https://vk.com/photo-7_42", "legacy_key"));

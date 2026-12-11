@@ -77,6 +77,18 @@ public class NotificationsParserTest {
         assertEquals("", page.items.get(2).url);
     }
 
+    @Test public void legacyPhotoCommentsPreserveOnlyUngroupedCommentIds() throws Exception {
+        EventPage page = NotificationsParser.parse(new JSONObject("{\"response\":{\"items\":["
+                + "{\"type\":\"comment_photo\",\"feedback\":{\"id\":13},\"parent\":{\"owner_id\":-7,\"id\":8}},"
+                + "{\"type\":\"mention_comment_photo\",\"feedback\":{\"cid\":14},\"parent\":{\"owner_id\":-7,\"id\":8}},"
+                + "{\"type\":\"comment_photo\",\"feedback\":{\"id\":15,\"items\":[{\"id\":16}]},\"parent\":{\"owner_id\":-7,\"id\":8}},"
+                + "{\"type\":\"like_comment_photo\",\"feedback\":{\"id\":17},\"parent\":{\"owner_id\":-7,\"id\":8}}]}}"));
+        assertEquals(13, page.items.get(0).commentId);
+        assertEquals(14, page.items.get(1).commentId);
+        assertEquals(0, page.items.get(2).commentId);
+        assertEquals(0, page.items.get(3).commentId);
+        assertEquals("https://vk.com/photo-7_8", page.items.get(0).url);
+    }
     @Test public void photoParentIsNotReplacedByEmbeddedWallPost() throws Exception {
         EventPage page = NotificationsParser.parse(new JSONObject("{\"response\":{\"items\":["
                 + "{\"type\":\"comment_photo\",\"parent\":{\"owner_id\":-7,\"id\":8,"

@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="post_thread_partial">Показано ответов: %1$d из %2$d</string>
+</resources>

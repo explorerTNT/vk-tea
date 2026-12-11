@@ -5,6 +5,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -36,18 +37,22 @@ import java.util.List;
 /** Photo discussion only: photo IDs always refer to the photo entity, never its containing wall post. */
 public class PhotoDiscussionActivity extends com.vktea.ui.TeaActivity {
     public static final String EXTRA_PHOTO = "photo";
+    public static final String EXTRA_TARGET_COMMENT_ID = "target_comment_id";
     private PhotoSocialViewModel model;
     private EditText input;
     private View send, loading, retry;
     private TextView author, date, caption, status, title, like;
     private ImageView avatar;
     private LinearLayout photoContainer, rows;
-    private boolean requestedComments;
+    private boolean requestedComments, targetHandled;
+    private long targetCommentId;
     private String boundUrl, boundAvatar;
     private List<PhotoSocialRepository.Comment> boundComments;
 
-    public static void start(Context context, ViewerPhoto photo) {
-        Intent intent = new Intent(context, PhotoDiscussionActivity.class).putExtra(EXTRA_PHOTO, photo);
+    public static void start(Context context, ViewerPhoto photo) { start(context, photo, 0); }
+    public static void start(Context context, ViewerPhoto photo, long targetCommentId) {
+        Intent intent = new Intent(context, PhotoDiscussionActivity.class).putExtra(EXTRA_PHOTO, photo)
+                .putExtra(EXTRA_TARGET_COMMENT_ID, Math.max(0, targetCommentId));
         if (!(context instanceof Activity)) intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         context.startActivity(intent);
     }
@@ -55,6 +60,7 @@ public class PhotoDiscussionActivity extends com.vktea.ui.TeaActivity {
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
         ViewerPhoto photo = getIntent().getParcelableExtra(EXTRA_PHOTO);
+        targetCommentId = Math.max(0, getIntent().getLongExtra(EXTRA_TARGET_COMMENT_ID, 0));
         if (photo == null) { finish(); return; }
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_photo_discussion);
@@ -99,7 +105,7 @@ public class PhotoDiscussionActivity extends com.vktea.ui.TeaActivity {
         retry.setOnClickListener(view -> {
             if (requestedComments) model.loadComments(); else model.refresh();
         });
-        model.select(photo);
+        model.select(photo, targetCommentId);
         model.state().observe(this, this::render);
         model.ensureOwner();
         ViewCompat.requestApplyInsets(root);
@@ -146,10 +152,18 @@ public class PhotoDiscussionActivity extends com.vktea.ui.TeaActivity {
         send.setEnabled(canAct && photo.canComment && !state.commentDraft.trim().isEmpty());
         send.setAlpha(send.isEnabled() ? 1f : .4f);
         loading.setVisibility(state.loading || state.commentsLoading ? View.VISIBLE : View.GONE);
-        title.setText(state.commentsLoaded ? getString(R.string.photo_discussion_latest, state.comments.size(), state.commentsTotal)
+        title.setText(state.commentsLoaded ? getString(targetCommentId > 0 ? R.string.photo_discussion_loaded
+                : R.string.photo_discussion_latest, state.comments.size(), state.commentsTotal)
                 : getString(R.string.photo_discussion_comments));
+        boolean targetFound = false;
+        for (PhotoSocialRepository.Comment comment : state.comments) {
+            if (comment.id == targetCommentId && targetCommentId > 0) { targetFound = true; break; }
+        }
+        boolean targetMissing = targetCommentId > 0 && state.commentsLoaded && !state.commentsLoading
+                && state.error == null && !targetFound;
         status.setText(!photo.hasIdentity() ? getString(R.string.photo_discussion_unavailable)
                 : state.error != null ? getString(error(state.error))
+                : targetMissing ? getString(R.string.photo_discussion_target_missing)
                 : state.commentsLoaded && state.comments.isEmpty() ? getString(R.string.photo_social_empty) : "");
         status.setVisibility(status.length() == 0 ? View.GONE : View.VISIBLE);
         retry.setVisibility(state.error != null ? View.VISIBLE : View.GONE);
@@ -165,8 +179,14 @@ public class PhotoDiscussionActivity extends com.vktea.ui.TeaActivity {
                         R.attr.teaAlmostBlack, 0xff2e3033)); row.setTextIsSelectable(true);
                 int padding = Math.round(12 * getResources().getDisplayMetrics().density);
                 row.setPadding(0, padding, 0, padding); rows.addView(row);
+                if (targetCommentId > 0 && comment.id == targetCommentId) {
+                    int accent = com.google.android.material.color.MaterialColors.getColor(this, R.attr.teaVkBlue, 0xff5685a6);
+                    row.setBackgroundColor(androidx.core.graphics.ColorUtils.setAlphaComponent(accent, 45));
+                    if (!targetHandled) { targetHandled = true; reveal(row); }
+                }
             }
         }
+        if (targetMissing && !targetHandled) { targetHandled = true; reveal(status); }
         if (state.commentsOpen) requestedComments = true;
         if (!requestedComments && photo.hasIdentity() && !state.loading && !state.busy && state.error == null) {
             requestedComments = true;
@@ -177,6 +197,13 @@ public class PhotoDiscussionActivity extends com.vktea.ui.TeaActivity {
             if (state.event == PhotoSocialViewModel.Event.COMMENT_SENT)
                 Toast.makeText(this, R.string.photo_social_comment_sent, Toast.LENGTH_SHORT).show();
         }
+    }
+
+    private void reveal(View view) {
+        view.post(() -> {
+            if (!isFinishing() && view.isAttachedToWindow())
+                view.requestRectangleOnScreen(new Rect(0, 0, view.getWidth(), view.getHeight()), true);
+        });
     }
 
     private static int error(PhotoSocialError failure) {
