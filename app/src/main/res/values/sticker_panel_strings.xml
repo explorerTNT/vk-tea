@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <item name="sticker_pack_icon_binding" type="id" />
     <string name="stickers_title">Стикеры</string>
     <string name="stickers_choose">Выберите стикер для отправки</string>
     <string name="stickers_loading">Загрузка стикеров…</string>

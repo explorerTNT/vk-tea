@@ -83,6 +83,8 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
     private final Player.Listener playerListener = new Player.Listener() {
         @Override
         public void onEvents(Player player, Player.Events events) {
+            if (lyricsVisible && (player.getCurrentMediaItem() == null
+                    || !player.getCurrentMediaItem().mediaId.equals(lyricsMediaId))) setLyricsVisible(false);
             render();
         }
     };
@@ -110,6 +112,9 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
     private boolean draggingSeek;
     private int topInset;
     private boolean styleB;
+    private boolean lyricsVisible;
+    @Nullable private String lyricsMediaId;
+    @Nullable private Runnable cancelLyrics;
 
     private AudioPlayerLayout root;
     private FrameLayout cover;
@@ -133,6 +138,10 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
     private ImageButton download;
     private ProgressBar downloadProgress;
     private ImageButton menu;
+    @Nullable private View queueShortcut;
+    @Nullable private View tabs;
+    @Nullable private View lyricsPanel;
+    @Nullable private TextView lyricsContent, trackTab, lyricsTab;
     private long playbackSessionGeneration;
 
     @Override
@@ -172,6 +181,9 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
                 FrameLayout.LayoutParams menuParams = (FrameLayout.LayoutParams) menu.getLayoutParams();
                 menuParams.topMargin = bars.top + dp(4);
                 menu.setLayoutParams(menuParams);
+                FrameLayout.LayoutParams tabParams = (FrameLayout.LayoutParams) tabs.getLayoutParams();
+                tabParams.topMargin = bars.top + dp(4);
+                tabs.setLayoutParams(tabParams);
                 View artFrame = findViewById(R.id.audio_player_b_art_frame);
                 FrameLayout.LayoutParams artParams = (FrameLayout.LayoutParams) artFrame.getLayoutParams();
                 artParams.topMargin = bars.top + dp(60);
@@ -209,6 +221,15 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
         download = findViewById(R.id.audio_player_download);
         downloadProgress = findViewById(R.id.audio_player_download_progress);
         menu = findViewById(R.id.audio_player_menu);
+        if (styleB) {
+            queueShortcut = findViewById(R.id.audio_player_b_queue_shortcut);
+            tabs = findViewById(R.id.audio_player_b_tabs);
+            lyricsPanel = findViewById(R.id.audio_player_b_lyrics_panel);
+            lyricsContent = findViewById(R.id.audio_player_b_lyrics_content);
+            trackTab = findViewById(R.id.audio_player_b_track_tab);
+            lyricsTab = findViewById(R.id.audio_player_b_lyrics_tab);
+            trackTab.setSelected(true);
+        }
         root.bind(seek, body, this::finish);
         title.setSelected(true);
         artist.setSelected(true);
@@ -228,6 +249,11 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
         queue.setOnClickListener(view -> {
             if (controller != null) AudioUi.showQueue(this, controller);
         });
+        if (queueShortcut != null) queueShortcut.setOnClickListener(view -> {
+            if (controller != null) AudioUi.showQueue(this, controller);
+        });
+        if (trackTab != null) trackTab.setOnClickListener(view -> setLyricsVisible(false));
+        if (lyricsTab != null) lyricsTab.setOnClickListener(view -> setLyricsVisible(true));
         menu.setOnClickListener(view -> {
             if (controller != null) AudioUi.showActions(this, view, controller);
         });
@@ -333,6 +359,7 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
 
     @Override
     protected void onStop() {
+        setLyricsVisible(false);
         started = false;
         com.vktea.audio.CurrentAudioArtwork.removeListener(currentArtworkListener);
         if (root != null) root.resetGesture();
@@ -385,6 +412,13 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
             // Fade the pill, label and icon together, including the disabled state.
             findViewById(R.id.audio_player_b_queue_container).setAlpha(queue.isEnabled() ? 1f : 0.3f);
             queue.setAlpha(1f);
+            enable(queueShortcut, queue.isEnabled());
+            enable(lyricsTab, hasItem);
+            String queueLabel = controller != null && controller.getMediaItemCount() > 0
+                    ? getString(R.string.audio_player_b_queue_count, controller.getMediaItemCount())
+                    : getString(R.string.audio_player_b_queue_label);
+            if (!android.text.TextUtils.equals(((TextView) queue).getText(), queueLabel))
+                ((TextView) queue).setText(queueLabel);
         }
         enable(save, AudioUi.canToggleSaved(item));
         boolean saved = hasItem && AudioUi.isSaved(this, item);
@@ -411,6 +445,29 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
         repeat.setContentDescription(getString(repeatMode == Player.REPEAT_MODE_ONE
                 ? R.string.audio_player_repeat_one : repeatMode == Player.REPEAT_MODE_ALL
                 ? R.string.audio_player_repeat_all : R.string.audio_player_repeat_off));
+    }
+
+    /** Selecting lyrics makes one guarded request; returning to the track cancels it. */
+    private void setLyricsVisible(boolean visible) {
+        if (!styleB || lyricsPanel == null || lyricsContent == null || trackTab == null || lyricsTab == null) return;
+        if (visible && (lyricsVisible || controller == null || currentItem() == null)) return;
+        if (cancelLyrics != null) { cancelLyrics.run(); cancelLyrics = null; }
+        lyricsVisible = visible;
+        lyricsMediaId = visible && currentItem() != null ? currentItem().mediaId : null;
+        lyricsPanel.setVisibility(visible ? View.VISIBLE : View.GONE);
+        trackTab.setSelected(!visible);
+        lyricsTab.setSelected(visible);
+        trackTab.setBackgroundResource(visible ? android.R.color.transparent : R.drawable.audio_player_b_tab_selected);
+        lyricsTab.setBackgroundResource(visible ? R.drawable.audio_player_b_tab_selected : android.R.color.transparent);
+        trackTab.setTextColor(visible ? 0xFFF9F7FC : 0xFF17131E);
+        lyricsTab.setTextColor(visible ? 0xFF17131E : 0xFFF9F7FC);
+        trackTab.setContentDescription(getString(visible ? R.string.audio_player_b_track : R.string.audio_player_b_track_selected));
+        lyricsTab.setContentDescription(getString(visible ? R.string.audio_player_b_lyrics_selected : R.string.audio_lyrics));
+        if (visible) {
+            cancelLyrics = AudioUi.showLyricsInline(this, controller, lyricsContent, playbackSessionGeneration);
+        } else {
+            lyricsContent.setText("");
+        }
     }
 
     private void updateProgress() {
@@ -514,6 +571,7 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
         if (styleB) {
             // In portrait, reserve enough room for every control on short screens.
             // The square artwork then shrinks and stays centred inside that area.
+            if (landscape && lyricsVisible) setLyricsVisible(false);
             View frame = findViewById(R.id.audio_player_b_art_frame);
             FrameLayout.LayoutParams frameParams = (FrameLayout.LayoutParams) frame.getLayoutParams();
             int measuredCoverWidth = landscape ? coverWidth : width;
@@ -521,6 +579,8 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
             int horizontal = measuredCoverWidth - frameParams.getMarginStart() - frameParams.getMarginEnd();
             int vertical = measuredCoverHeight - frameParams.topMargin - frameParams.bottomMargin;
             int side = Math.max(1, Math.min(horizontal, vertical));
+            tabs.setVisibility(landscape ? View.GONE : View.VISIBLE);
+            queueShortcut.setVisibility(side < dp(164) ? View.GONE : View.VISIBLE);
             int gravity = android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL;
             if (frameParams.width != side || frameParams.height != side || frameParams.gravity != gravity) {
                 frameParams.width = side;

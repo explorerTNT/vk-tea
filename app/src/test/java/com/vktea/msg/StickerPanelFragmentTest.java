@@ -149,8 +149,9 @@ public class StickerPanelFragmentTest {
         assertEquals(499, (int) ReflectionHelpers.getField(panel, "selected"));
         RecyclerView.ViewHolder holder = adapter.onCreateViewHolder(strip, 0);
         adapter.onBindViewHolder(holder, 499);
-        android.widget.Button last = (android.widget.Button) holder.itemView;
-        assertEquals("Pack 500", last.getText().toString());
+        android.widget.ImageButton last = (android.widget.ImageButton) holder.itemView;
+        assertEquals("Pack 500", last.getContentDescription().toString());
+        assertNotNull("A pack without an icon shows the neutral placeholder", last.getDrawable());
         assertEquals(1f, last.getAlpha(), .001f);
         assertTrue(last.isEnabled());
         assertEquals(0, repo.sends);
@@ -162,6 +163,30 @@ public class StickerPanelFragmentTest {
         adapter.onBindViewHolder(holder, 499);
         assertFalse(last.isEnabled());
         assertEquals(499, (int) ReflectionHelpers.getField(panel, "selected"));
+    }
+
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    @Test public void packIconsRetainAccessibleTitleAndRejectRecycledOrOldSessionImages() {
+        TestPanel panel = new TestPanel();
+        Bundle args = new Bundle(); args.putLong("peer", 42); panel.setArguments(args);
+        panel.showNow(activity.get().getSupportFragmentManager(), "pack-icons");
+        repo.loadCallback.success(Arrays.asList(new StickerPack(1, "Synthetic pack", Arrays.asList(ITEM))));
+        RecyclerView strip = ReflectionHelpers.getField(panel, "packs");
+        RecyclerView.Adapter adapter = strip.getAdapter();
+        RecyclerView.ViewHolder holder = adapter.onCreateViewHolder(strip, 0);
+        adapter.onBindViewHolder(holder, 0);
+        android.widget.ImageButton image = (android.widget.ImageButton) holder.itemView;
+        assertEquals("Synthetic pack", image.getContentDescription().toString());
+        assertNotNull(image.getDrawable());
+        Object binding = image.getTag(com.vktea.R.id.sticker_pack_icon_binding);
+        android.graphics.drawable.ColorDrawable candidate = new android.graphics.drawable.ColorDrawable(0xffcc88ff);
+        assertTrue(StickerPanelFragment.applyPackIconIfCurrent(image, binding, candidate));
+        adapter.onViewRecycled(holder);
+        assertFalse(StickerPanelFragment.applyPackIconIfCurrent(image, binding, candidate));
+        adapter.onBindViewHolder(holder, 0);
+        Object oldSession = image.getTag(com.vktea.R.id.sticker_pack_icon_binding);
+        Session.save(RuntimeEnvironment.getApplication(), "other-synthetic-token", "13");
+        assertFalse(StickerPanelFragment.applyPackIconIfCurrent(image, oldSession, candidate));
     }
 
     public static class TestPanel extends StickerPanelFragment {

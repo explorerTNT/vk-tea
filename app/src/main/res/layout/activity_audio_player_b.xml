@@ -10,13 +10,29 @@
                 android:contentDescription="@null" android:importantForAccessibility="no" android:scaleType="centerCrop" android:visibility="gone" />
             <ImageView android:id="@+id/audio_player_cover_placeholder" android:layout_width="96dp" android:layout_height="96dp"
                 android:layout_gravity="center" android:contentDescription="@null" android:importantForAccessibility="no" android:src="@drawable/audio_player_placeholder" />
-            <FrameLayout android:layout_width="48dp" android:layout_height="48dp" android:layout_gravity="end|bottom" android:layout_marginEnd="8dp" android:layout_marginBottom="8dp">
+            <ScrollView android:id="@+id/audio_player_b_lyrics_panel" android:layout_width="match_parent" android:layout_height="match_parent"
+                android:background="?attr/teaSurface" android:fillViewport="true" android:clickable="true" android:focusable="true" android:visibility="gone">
+                <TextView android:id="@+id/audio_player_b_lyrics_content" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:paddingStart="16dp" android:paddingTop="16dp" android:paddingEnd="64dp" android:paddingBottom="16dp"
+                    android:textColor="?attr/teaAlmostBlack" android:textSize="16sp" android:lineSpacingExtra="4dp" />
+            </ScrollView>
+            <FrameLayout android:layout_width="48dp" android:layout_height="48dp" android:layout_gravity="end|top" android:layout_marginEnd="8dp" android:layout_marginTop="8dp">
                 <ImageButton android:id="@+id/audio_player_download" style="@style/audio_player_b_icon" android:layout_width="match_parent" android:layout_height="match_parent"
                     android:background="@drawable/audio_player_b_circle_dark" android:contentDescription="@string/audio_player_download" android:src="@drawable/audio_player_download" />
                 <ProgressBar android:id="@+id/audio_player_download_progress" style="?android:attr/progressBarStyleHorizontal"
                     android:layout_width="28dp" android:layout_height="3dp" android:layout_gravity="center_horizontal|bottom" android:layout_marginBottom="3dp"
                     android:max="1000" android:importantForAccessibility="no" android:visibility="gone" />
             </FrameLayout>
+            <ImageButton android:id="@+id/audio_player_b_queue_shortcut" style="@style/audio_player_b_icon"
+                android:layout_width="48dp" android:layout_height="48dp" android:layout_gravity="end|top"
+                android:layout_marginEnd="8dp" android:layout_marginTop="64dp"
+                android:background="@drawable/audio_player_b_circle_dark"
+                android:contentDescription="@string/audio_player_queue" android:src="@drawable/audio_player_queue" />
+            <ImageButton android:id="@+id/audio_player_save" style="@style/audio_player_b_icon"
+                android:layout_width="48dp" android:layout_height="48dp" android:layout_gravity="end|bottom"
+                android:layout_marginEnd="8dp" android:layout_marginBottom="8dp"
+                android:background="@drawable/audio_player_b_circle_dark"
+                android:contentDescription="@string/audio_player_save" android:src="@drawable/audio_player_b_heart" />
         </FrameLayout>
         <ImageButton android:id="@+id/audio_player_collapse" style="@style/audio_player_b_icon"
             android:layout_width="56dp" android:layout_height="56dp" android:layout_gravity="top|start"
@@ -24,6 +40,17 @@
         <ImageButton android:id="@+id/audio_player_menu" style="@style/audio_player_b_icon"
             android:layout_width="56dp" android:layout_height="56dp" android:layout_gravity="top|end"
             android:contentDescription="@string/audio_player_menu" android:src="@drawable/audio_player_menu" />
+        <LinearLayout android:id="@+id/audio_player_b_tabs" android:layout_width="176dp" android:layout_height="48dp"
+            android:layout_gravity="top|center_horizontal" android:gravity="center" android:orientation="horizontal"
+            android:background="@drawable/audio_player_b_pill">
+            <TextView android:id="@+id/audio_player_b_track_tab" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+                android:background="@drawable/audio_player_b_tab_selected" android:gravity="center" android:text="@string/audio_player_b_track"
+                android:textColor="#17131E" android:textSize="14sp" android:clickable="true" android:focusable="true" android:importantForAccessibility="yes" android:contentDescription="@string/audio_player_b_track_selected" />
+            <TextView android:id="@+id/audio_player_b_lyrics_tab" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+                android:background="?attr/selectableItemBackground" android:gravity="center" android:text="@string/audio_player_b_lyrics"
+                android:textColor="#F9F7FC" android:textSize="14sp" android:clickable="true" android:focusable="true"
+                android:contentDescription="@string/audio_lyrics" />
+        </LinearLayout>
     </FrameLayout>
     <androidx.core.widget.NestedScrollView android:id="@+id/audio_player_body_scroll" android:layout_width="match_parent" android:layout_height="0dp"
         android:layout_weight="1" android:fillViewport="true" android:overScrollMode="never" android:scrollbars="none">

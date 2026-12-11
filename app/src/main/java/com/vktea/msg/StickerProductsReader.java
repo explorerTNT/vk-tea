@@ -119,6 +119,7 @@ final class StickerProductsReader {
         switch (name) {
             case "product": case "id": case "title": case "active": case "purchased": case "stickers":
             case "sticker_id": case "is_allowed": case "images": case "images_with_background":
+            case "icon": case "photo_35": case "photo_70": case "photo_140": case "photo_296":
             case "url": case "width": case "height": return true;
             default: return false;
         }

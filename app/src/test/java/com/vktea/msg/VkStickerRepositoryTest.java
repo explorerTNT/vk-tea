@@ -38,6 +38,26 @@ public class VkStickerRepositoryTest {
     private VkStickerRepository repository;
     @After public void close() { if (repository != null) repository.close(); }
 
+    @Test public void packIconsUseTrustedVkFieldsInBothCatalogFormats() throws Exception {
+        JSONObject legacy = new JSONObject(CATALOG);
+        JSONObject product = legacy.getJSONObject("response").getJSONObject("stickers")
+                .getJSONArray("items").getJSONObject(0).getJSONObject("product");
+        product.put("photo_70", "https://sun9.userapi.com/synthetic-legacy.png");
+        assertEquals("https://sun9.userapi.com/synthetic-legacy.png", VkStickerRepository.parse(legacy).get(0).iconUrl);
+        product.put("icon", new JSONObject().put("images", new org.json.JSONArray()
+                .put(new JSONObject().put("url", "https://evil.example/x").put("width", 96).put("height", 96))
+                .put(new JSONObject().put("url", "https://sun1.userapi.com/synthetic-icon.png").put("width", 96).put("height", 96))));
+        assertEquals("https://sun1.userapi.com/synthetic-icon.png", VkStickerRepository.parse(legacy).get(0).iconUrl);
+        String streamed = "{\"response\":{\"items\":[{\"id\":7,\"title\":\"Synthetic\",\"icon\":{\"images\":[{\"url\":\"https://sun1.userapi.com/synthetic-icon.png\",\"width\":96,\"height\":96}]},\"stickers\":[{\"sticker_id\":42}]}]}}";
+        assertEquals("https://sun1.userapi.com/synthetic-icon.png", readProducts(streamed).packs.get(0).iconUrl);
+        product.remove("icon");
+        for (String invalid : new String[]{"http://vk.com/x", "https://vk.com.evil.example/x",
+                "https://u:p@vk.com/x", "https://vk.com:444/x", "https://vk.com/x#fragment"}) {
+            product.put("photo_70", invalid);
+            assertEquals("", VkStickerRepository.parse(legacy).get(0).iconUrl);
+        }
+    }
+
     @Test public void actualCatalogOnlyKeepsActivePurchasedAndValidIds() throws Exception {
         List<StickerPack> packs = VkStickerRepository.parse(new JSONObject(CATALOG));
         assertEquals(1, packs.size()); assertEquals(7, packs.get(0).id);

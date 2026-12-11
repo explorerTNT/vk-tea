@@ -130,6 +130,59 @@ public class AudioPlayerActivityTest {
     }
 
     @Test
+    public void styleBTextTabShowsAnHonestUnavailableStateForLocalAudioAndClearsOnReturn() throws Exception {
+        context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().putBoolean("style_b", true).commit();
+        player.setMediaItem(track("local-test", "Synthetic title"));
+        launch();
+        await(() -> text(R.id.audio_player_title).equals("Synthetic title"));
+        View panel = activity().findViewById(R.id.audio_player_b_lyrics_panel);
+        assertEquals(View.GONE, panel.getVisibility());
+        click(R.id.audio_player_b_lyrics_tab);
+        assertEquals(View.VISIBLE, panel.getVisibility());
+        assertEquals(context.getString(R.string.audio_lyrics_unavailable), text(R.id.audio_player_b_lyrics_content));
+        assertTrue(activity().findViewById(R.id.audio_player_b_lyrics_tab).isSelected());
+        click(R.id.audio_player_b_track_tab);
+        assertEquals(View.GONE, panel.getVisibility());
+        assertEquals("", text(R.id.audio_player_b_lyrics_content));
+        assertTrue(activity().findViewById(R.id.audio_player_b_track_tab).isSelected());
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-mdpi")
+    public void changingToLandscapeClosesTextWithoutLeavingAnInaccessibleTab() throws Exception {
+        context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().putBoolean("style_b", true).commit();
+        player.setMediaItem(track("local-test", "Synthetic title"));
+        launch();
+        await(() -> text(R.id.audio_player_title).equals("Synthetic title"));
+        View root = activity().findViewById(R.id.audio_player_root);
+        layout(root, dp(360), dp(800));
+        click(R.id.audio_player_b_lyrics_tab);
+        assertEquals(View.VISIBLE, activity().findViewById(R.id.audio_player_b_lyrics_panel).getVisibility());
+        layout(root, dp(800), dp(360));
+        assertEquals(View.GONE, activity().findViewById(R.id.audio_player_b_lyrics_panel).getVisibility());
+        assertEquals("", text(R.id.audio_player_b_lyrics_content));
+        assertEquals(View.GONE, activity().findViewById(R.id.audio_player_b_tabs).getVisibility());
+    }
+
+    @Test
+    @Config(qualifiers = "w360dp-h800dp-mdpi")
+    public void artworkQueueShortcutOpensTheSameQueueAndShowsItsCount() throws Exception {
+        context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().putBoolean("style_b", true).commit();
+        player.setMediaItems(Arrays.asList(track("first", "First"), track("second", "Second")));
+        launch();
+        await(() -> activity().findViewById(R.id.audio_player_queue).isEnabled());
+        layout(activity().findViewById(R.id.audio_player_root), dp(360), dp(800));
+        assertEquals(context.getString(R.string.audio_player_b_queue_count, 2), text(R.id.audio_player_queue));
+        View shortcut = activity().findViewById(R.id.audio_player_b_queue_shortcut);
+        assertEquals(View.VISIBLE, shortcut.getVisibility());
+        click(R.id.audio_player_b_queue_shortcut);
+        android.app.Dialog dialog = org.robolectric.shadows.ShadowAlertDialog.getLatestDialog();
+        assertNotNull(dialog);
+        assertTrue(dialog.isShowing());
+        dialog.dismiss();
+    }
+
+    @Test
     @Config(sdk = 35, qualifiers = "w320dp-h640dp-mdpi")
     public void styleBPortraitKeepsArtworkAndPlaybackControlsAlignedOnShortPhones() throws Exception {
         context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit()

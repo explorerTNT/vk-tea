@@ -503,13 +503,47 @@ final class VkStickerRepository implements StickerRepository {
                 stickerIds.add(id);
                 items.add(new StickerItem(id, imageUrl(sticker, id)));
             }
-            if (!items.isEmpty()) packs.add(new StickerPack(packId, product.optString("title", ""), items));
+            if (!items.isEmpty()) packs.add(new StickerPack(packId, product.optString("title", ""), items, packIconUrl(product)));
         }
         List<StickerPack> result() { return Collections.unmodifiableList(packs); }
     }
     private static boolean flag(JSONObject object, String key) {
         Object raw = object.opt(key);
         return raw instanceof Boolean ? (Boolean) raw : raw instanceof Number && ((Number) raw).intValue() == 1;
+    }
+    /** Read actual VK product icons; never infer or construct a thumbnail URL. */
+    static String packIconUrl(JSONObject product) {
+        if (product == null) return "";
+        Object raw = product.opt("icon");
+        JSONArray images = raw instanceof JSONArray ? (JSONArray) raw
+                : raw instanceof JSONObject ? ((JSONObject) raw).optJSONArray("images") : null;
+        String best = ""; int distance = Integer.MAX_VALUE;
+        if (images != null) for (int i = 0; i < Math.min(images.length(), 20); i++) {
+            JSONObject item = images.optJSONObject(i);
+            if (item == null) continue;
+            int width = item.optInt("width", 0), height = item.optInt("height", 0);
+            if (width <= 0 || height <= 0 || width > 4096 || height > 4096) continue;
+            String url = safePackIcon(item.optString("url", ""));
+            int candidate = Math.abs(width - 96);
+            if (!url.isEmpty() && candidate < distance) { best = url; distance = candidate; }
+        }
+        if (!best.isEmpty()) return best;
+        for (String key : new String[]{"photo_70", "photo_140", "photo_35", "photo_296"}) {
+            String url = safePackIcon(product.optString(key, ""));
+            if (!url.isEmpty()) return url;
+        }
+        return "";
+    }
+
+    private static String safePackIcon(String value) {
+        if (value == null || value.length() > 4096) return "";
+        HttpUrl url = HttpUrl.parse(value);
+        if (url == null || !url.isHttps() || url.port() != 443 || url.fragment() != null
+                || !url.username().isEmpty() || !url.password().isEmpty()) return "";
+        String host = url.host();
+        return host.equals("vk.com") || host.endsWith(".vk.com") || host.equals("vk.ru")
+                || host.endsWith(".vk.ru") || host.equals("userapi.com") || host.endsWith(".userapi.com")
+                ? url.toString() : "";
     }
     private static String imageUrl(JSONObject sticker, long id) {
         String best = ""; int distance = Integer.MAX_VALUE;

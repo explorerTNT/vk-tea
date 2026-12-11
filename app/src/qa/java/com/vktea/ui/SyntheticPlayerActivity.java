@@ -5,6 +5,11 @@ import android.content.ContextWrapper;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Bundle;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Shader;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.MediaMetadata;
 import androidx.media3.exoplayer.ExoPlayer;
@@ -14,6 +19,7 @@ import com.google.common.util.concurrent.ListenableFuture;
 import com.vktea.auth.Session;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
+import java.io.ByteArrayOutputStream;
 
 /** Real player screen attached to a local, never-prepared synthetic media item. */
 public final class SyntheticPlayerActivity extends AudioPlayerActivity {
@@ -40,7 +46,8 @@ public final class SyntheticPlayerActivity extends AudioPlayerActivity {
         player = new ExoPlayer.Builder(this).build();
         player.setMediaItem(new MediaItem.Builder().setMediaId("synthetic-qa")
                 .setUri(Uri.parse("asset:///synthetic-qa-not-opened"))
-                .setMediaMetadata(new MediaMetadata.Builder().setTitle("Golden Hour").setArtist("Luna Hayes").build())
+                .setMediaMetadata(new MediaMetadata.Builder().setTitle("Golden Hour").setArtist("Luna Hayes")
+                        .setArtworkData(syntheticArtwork(), MediaMetadata.PICTURE_TYPE_FRONT_COVER).build())
                 .build());
         session = new MediaSession.Builder(this, player).build();
         super.onCreate(state);
@@ -54,5 +61,21 @@ public final class SyntheticPlayerActivity extends AudioPlayerActivity {
         super.onDestroy();
         if (session != null) session.release();
         if (player != null) player.release();
+    }
+
+    /** Small generated fixture, not user content; no remote image is requested. */
+    private static byte[] syntheticArtwork() {
+        Bitmap bitmap = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+        Paint paint = new Paint();
+        paint.setShader(new LinearGradient(0, 0, 0, 256,
+                new int[]{0xff241a39, 0xffdb724c, 0xff21172a}, null, Shader.TileMode.CLAMP));
+        canvas.drawRect(0, 0, 256, 256, paint);
+        paint.setShader(null); paint.setColor(0xff211925);
+        for (int x = 0; x < 256; x += 24) canvas.drawRect(x, 180 - x % 45, x + 17, 256, paint);
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        bitmap.compress(Bitmap.CompressFormat.PNG, 100, output);
+        bitmap.recycle();
+        return output.toByteArray();
     }
 }

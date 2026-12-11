@@ -238,6 +238,19 @@ public final class AudioUi {
         showActions(activity, anchor, player, player.getCurrentMediaItemIndex());
     }
 
+    /** Loads the current song's lyrics into a player-owned view; invoke the result to cancel. */
+    public static Runnable showLyricsInline(Activity activity, Player player, android.widget.TextView target,
+                                             long expectedSession) {
+        synchronized (Session.class) {
+            MediaItem current = player == null ? null : player.getCurrentMediaItem();
+            if (current == null || !VkAudioIds.isVk(current)) {
+                target.setText(R.string.audio_lyrics_unavailable);
+                return () -> { };
+            }
+            return AudioLyricsDialog.showInline(activity, player, current, expectedSession, target);
+        }
+    }
+
     /** The server may retain a status from a previous process or another client. */
     public static boolean canClearBroadcastStatus() {
         AudioBroadcastController target = AudioBroadcastController.current();

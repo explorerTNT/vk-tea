@@ -48,6 +48,7 @@ public class AudioLyricsDialogTest {
 
     @Before public void setup() {
         context = RuntimeEnvironment.getApplication();
+        com.vktea.pin.PinGuard.unlock();
         context.getSharedPreferences("session", Context.MODE_PRIVATE).edit()
                 .putString("access_token", "synthetic-token").putString("user_id", "41").commit();
         controller = Robolectric.buildActivity(Host.class).setup();
@@ -58,6 +59,7 @@ public class AudioLyricsDialogTest {
     }
 
     @After public void cleanup() {
+        com.vktea.pin.PinGuard.unlock();
         if (player != null) player.release();
         controller.close();
         context.getSharedPreferences("session", Context.MODE_PRIVATE).edit().clear().commit();
@@ -132,6 +134,66 @@ public class AudioLyricsDialogTest {
         shadowOf(Looper.getMainLooper()).idle();
         assertTrue(repo.lyricsRequest.cancelled);
         assertTrue(repo.closed);
+    }
+
+    @Test public void inlineLyricsUsesTheSameTwoStageLoaderAndCancelsOnClose() {
+        TextView text = new TextView(controller.get());
+        Runnable cancel = AudioLyricsDialog.showInline(controller.get(), player, item,
+                Session.generation(), text, repo);
+        assertEquals(context.getString(R.string.audio_lyrics_loading), text.getText().toString());
+        repo.byId.onSuccess(Collections.singletonList(track(9, 73)));
+        assertEquals(73, repo.lyricsId);
+        cancel.run();
+        assertTrue(repo.lyricsRequest.cancelled);
+        assertTrue(repo.closed);
+        text.setText("");
+        repo.lyrics.onSuccess("Late synthetic lyrics");
+        assertEquals("", text.getText().toString());
+    }
+
+    @Test public void inlineSessionChangeClearsTextAndRejectsLateLyrics() {
+        TextView text = new TextView(controller.get());
+        AudioLyricsDialog.showInline(controller.get(), player, item, Session.generation(), text, repo);
+        repo.byId.onSuccess(Collections.singletonList(track(9, 73)));
+        repo.lyrics.onSuccess("Synthetic lyrics");
+        assertEquals("Synthetic lyrics", text.getText().toString());
+        Session.save(context, "new-synthetic-token", "41");
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals("", text.getText().toString());
+        assertTrue(repo.closed);
+        repo.lyrics.onSuccess("Stale synthetic lyrics");
+        assertEquals("", text.getText().toString());
+    }
+
+    @Test public void inlinePinLockClearsTextAndRejectsLateLyrics() throws Exception {
+        TextView text = new TextView(controller.get());
+        AudioLyricsDialog.showInline(controller.get(), player, item, Session.generation(), text, repo);
+        repo.byId.onSuccess(Collections.singletonList(track(9, 73)));
+        repo.lyrics.onSuccess("Synthetic lyrics");
+        java.lang.reflect.Method lock = com.vktea.pin.PinGuard.class.getDeclaredMethod("lockNow");
+        lock.setAccessible(true);
+        lock.invoke(null);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals("", text.getText().toString());
+        assertTrue(repo.closed);
+        repo.lyrics.onSuccess("Stale synthetic lyrics");
+        assertEquals("", text.getText().toString());
+        com.vktea.pin.PinGuard.unlock();
+    }
+
+    @Test public void inlinePinLockBeforeMetadataReturnsNeverRequestsLyrics() throws Exception {
+        TextView text = new TextView(controller.get());
+        AudioLyricsDialog.showInline(controller.get(), player, item, Session.generation(), text, repo);
+        assertNotNull(repo.byId);
+        java.lang.reflect.Method lock = com.vktea.pin.PinGuard.class.getDeclaredMethod("lockNow");
+        lock.setAccessible(true);
+        lock.invoke(null);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertTrue(repo.firstRequest.cancelled);
+        repo.byId.onSuccess(Collections.singletonList(track(9, 73)));
+        assertNull(repo.lyrics);
+        assertEquals(0, repo.lyricsId);
+        assertEquals("", text.getText().toString());
     }
 
     private AlertDialog open() {

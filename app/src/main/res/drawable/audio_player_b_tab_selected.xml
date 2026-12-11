@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<inset xmlns:android="http://schemas.android.com/apk/res/android" android:insetTop="5dp" android:insetBottom="5dp">
+    <shape><gradient android:angle="270" android:startColor="?attr/teaStyleAccentStart" android:endColor="?attr/teaStyleAccentEnd"/><corners android:radius="22dp"/></shape>
+</inset>

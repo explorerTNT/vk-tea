@@ -1,2 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<resources><string name="audio_player_b_queue_label">Очередь</string></resources>
+<resources>
+    <string name="audio_player_b_queue_label">Очередь</string>
+    <string name="audio_player_b_queue_count">Очередь (%1$d)</string>
+    <string name="audio_player_b_track">Трек</string>
+    <string name="audio_player_b_track_selected">Трек, выбран</string>
+    <string name="audio_player_b_lyrics">Текст</string>
+    <string name="audio_player_b_lyrics_selected">Текст, выбран</string>
+</resources>

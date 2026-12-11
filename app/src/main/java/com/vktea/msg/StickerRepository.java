@@ -45,10 +45,15 @@ final class StickerItem {
 final class StickerPack {
     final long id;
     final String title;
+    final String iconUrl;
     final List<StickerItem> stickers;
     StickerPack(long id, String title, List<StickerItem> stickers) {
+        this(id, title, stickers, "");
+    }
+    StickerPack(long id, String title, List<StickerItem> stickers, String iconUrl) {
         this.id = id;
         this.title = title == null ? "" : title;
+        this.iconUrl = iconUrl == null ? "" : iconUrl;
         this.stickers = Collections.unmodifiableList(new ArrayList<>(stickers));
     }
 }

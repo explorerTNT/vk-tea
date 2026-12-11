@@ -797,6 +797,53 @@ public class AudioListUiTest {
         assertEquals(Arrays.asList("target", "target"), repository.searchQueries);
     }
 
+    @Test public void styleBShortcutsUseRealSourcesWithoutChangingThePlayer() {
+        android.content.SharedPreferences prefs = RuntimeEnvironment.getApplication()
+                .getSharedPreferences("appearance", Context.MODE_PRIVATE);
+        boolean old = prefs.getBoolean("style_b", false);
+        prefs.edit().putBoolean("style_b", true).commit();
+        try {
+            controller.recreate();
+            activity = controller.get();
+            fragment = (CatalogFragment) activity.getSupportFragmentManager().findFragmentById(R.id.content);
+            repository.success(new VkAudioPage(1, Collections.singletonList(track(1, "First", "Artist")), 1));
+            View library = root().findViewById(R.id.style_b_music_library_tab);
+            View recommendations = root().findViewById(R.id.style_b_music_recommendations_tab);
+            View offline = root().findViewById(R.id.style_b_music_offline_tab);
+            View playlists = root().findViewById(R.id.style_b_music_playlists_tab);
+            assertNotNull(library); assertNotNull(recommendations); assertNotNull(offline); assertNotNull(playlists);
+            assertTrue(library.isSelected());
+            recommendations.performClick();
+            assertEquals(1, repository.personalRequests);
+            repository.success(new VkAudioPage(1, Collections.singletonList(track(2, "Suggested", "Artist")), 1));
+            assertTrue(recommendations.isSelected());
+            offline.performClick();
+            assertTrue(offline.isSelected());
+            library.performClick();
+            assertTrue(library.isSelected());
+            playlists.performClick();
+            assertEquals(1, repository.playlistCallbacks.size());
+            assertEquals(0, playback.replacements);
+        } finally { prefs.edit().putBoolean("style_b", old).commit(); }
+    }
+
+    @Test public void styleBPlaylistLabelsPartialPlaybackAccurately() {
+        android.content.SharedPreferences prefs = RuntimeEnvironment.getApplication()
+                .getSharedPreferences("appearance", Context.MODE_PRIVATE);
+        boolean old = prefs.getBoolean("style_b", false);
+        prefs.edit().putBoolean("style_b", true).commit();
+        try {
+            controller.recreate();
+            activity = controller.get();
+            fragment = (CatalogFragment) activity.getSupportFragmentManager().findFragmentById(R.id.content);
+            model.showPlaylist(new VkAudioPlaylist(1, 7, "Playlist", ""));
+            repository.success(new VkAudioPage(2, Collections.singletonList(track(8, "Loaded", "Artist")), 1));
+            TextView listen = root().findViewById(R.id.style_b_playlist_play);
+            assertEquals(activity.getString(R.string.audio_style_b_playlist_play_loaded), listen.getText().toString());
+            assertTrue(listen.isEnabled());
+        } finally { prefs.edit().putBoolean("style_b", old).commit(); }
+    }
+
     @Test public void styleBSearchAndPlaylistPickerKeepRealFilteringAndNavigation() throws Exception {
         android.content.SharedPreferences prefs = RuntimeEnvironment.getApplication()
                 .getSharedPreferences("appearance", Context.MODE_PRIVATE);
@@ -829,6 +876,15 @@ public class AudioListUiTest {
             choices.performItemClick(row, 0, 0);
             assertEquals(7, model.getPlaylist().id);
             assertEquals(0, playback.replacements);
+            assertEquals(View.VISIBLE, root().findViewById(R.id.style_b_playlist_header).getVisibility());
+            assertEquals("Real playlist", ((TextView) root().findViewById(R.id.audio_source_label)).getText().toString());
+            repository.success(new VkAudioPage(1, Collections.singletonList(track(8, "Playlist track", "Artist")), 1));
+            View listen = root().findViewById(R.id.style_b_playlist_play);
+            assertTrue(listen.isEnabled());
+            assertEquals(activity.getString(R.string.audio_style_b_playlist_play), ((TextView) listen).getText().toString());
+            listen.performClick();
+            assertEquals(1, playback.replacements);
+            assertEquals("vk-audio:17_8", playback.items.get(0).mediaId);
         } finally {
             prefs.edit().putBoolean("style_b", old).commit();
         }

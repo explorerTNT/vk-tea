@@ -62,6 +62,26 @@ public class SettingsChatPrivacyTest {
         assertFalse(ChatPrivacyPreferences.hideReadReceipts(context));
     }
 
+    @Test public void modernAppearanceKeepsExistingPreferenceAndAccessibleName() {
+        android.content.SharedPreferences appearance = context.getSharedPreferences("appearance", Context.MODE_PRIVATE);
+        androidx.fragment.app.Fragment old = controller.get().getSupportFragmentManager().findFragmentById(R.id.content);
+        if (old != null) controller.get().getSupportFragmentManager().beginTransaction().remove(old).commitNow();
+        appearance.edit().putBoolean("style_b", true).commit();
+        try {
+            controller.get().getSupportFragmentManager().beginTransaction()
+                    .add(R.id.content, new SettingsFragment()).commitNow();
+            shadowOf(Looper.getMainLooper()).idle();
+            SwitchCompat toggle = controller.get().findViewById(R.id.settings_style_b_switch);
+            assertNotNull(toggle);
+            assertTrue(toggle.isChecked());
+            assertEquals("Современная", toggle.getContentDescription().toString());
+            toggle.performClick();
+            assertFalse(appearance.getBoolean("style_b", true));
+        } finally {
+            appearance.edit().clear().commit();
+        }
+    }
+
     public static class Host extends AppCompatActivity {
         @Override protected void onCreate(Bundle state) {
             setTheme(R.style.Theme_VKTea); super.onCreate(state);

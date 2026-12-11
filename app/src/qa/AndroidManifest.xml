@@ -10,6 +10,7 @@
         <activity android:name="com.vktea.auth.AuthWebViewActivity" tools:node="remove" />
         <activity android:name="com.vktea.msg.SyntheticDialogsActivity" android:exported="true" />
         <activity android:name="com.vktea.msg.StyleBPreviewActivity" android:exported="true" />
+        <activity android:name="com.vktea.msg.SyntheticStickerActivity" android:exported="true" />
         <activity android:name="com.vktea.ui.SyntheticMusicActivity" android:exported="true" android:windowSoftInputMode="adjustResize" />
         <activity android:name="com.vktea.ui.SyntheticPlayerActivity" android:exported="true" />
         <activity android:name="com.vktea.audio.CacheDeviceQaActivity" android:exported="true" />

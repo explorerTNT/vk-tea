@@ -3,6 +3,11 @@
     <string name="audio_list_shuffle_all">Перемешать все</string>
     <string name="audio_list_shuffle_loaded">Перемешать загруженные</string>
     <string name="audio_list_my_audio">Мои аудиозаписи</string>
+    <string name="audio_style_b_my_music">Моя музыка</string>
+    <string name="audio_style_b_for_you">Для вас</string>
+    <string name="audio_style_b_downloaded">Скачанное</string>
+    <string name="audio_style_b_playlist_play">Слушать</string>
+    <string name="audio_style_b_playlist_play_loaded">Слушать загруженные</string>
     <string name="audio_similar_title">Похожие аудиозаписи</string>
     <string name="audio_list_refresh">Обновить</string>
     <string name="audio_list_retry">Повторить</string>

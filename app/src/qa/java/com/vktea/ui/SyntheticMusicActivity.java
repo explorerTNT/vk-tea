@@ -15,6 +15,8 @@ import androidx.annotation.NonNull;
 import androidx.lifecycle.ViewModel;
 import androidx.lifecycle.ViewModelProvider;
 import com.vktea.audio.catalog.VkAudioPage;
+import com.vktea.audio.catalog.VkAudioPlaylist;
+import com.vktea.audio.catalog.VkAudioPlaylistPage;
 import com.vktea.audio.catalog.VkAudioRepository;
 import com.vktea.audio.catalog.VkAudioTrack;
 import com.vktea.audio.catalog.VkAudioViewModel;
@@ -22,6 +24,7 @@ import com.vktea.auth.Session;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
 
@@ -90,6 +93,11 @@ public final class SyntheticMusicActivity extends TeaActivity {
     private static final class SyntheticRepository implements VkAudioRepository {
         private final Handler main = new Handler(Looper.getMainLooper());
         private final List<VkAudioTrack> tracks = new ArrayList<>();
+        private static final class Pending implements Request {
+            boolean cancelled;
+            @Override public void cancel() { cancelled = true; }
+            @Override public boolean isCanceled() { return cancelled; }
+        }
         SyntheticRepository() {
             tracks.add(new VkAudioTrack(1, 42, "Luna Hayes", "Golden Hour", 258, "", "", true));
             tracks.add(new VkAudioTrack(2, 42, "Артём Летов", "Вершины", 236, "", "", true));
@@ -98,11 +106,6 @@ public final class SyntheticMusicActivity extends TeaActivity {
             tracks.add(new VkAudioTrack(5, 42, "Luna Hayes", "Свет в окне", 217, "", "", true));
         }
         private Request page(String query, Callback<VkAudioPage> callback) {
-            final class Pending implements Request {
-                boolean cancelled;
-                @Override public void cancel() { cancelled = true; }
-                @Override public boolean isCanceled() { return cancelled; }
-            }
             Pending request = new Pending();
             main.post(() -> {
                 if (request.cancelled) return;
@@ -117,6 +120,18 @@ public final class SyntheticMusicActivity extends TeaActivity {
         @Override public Request getMyAudio(int offset, int count, Callback<VkAudioPage> callback) { return page("", callback); }
         @Override public Request search(String query, int offset, int count, Callback<VkAudioPage> callback) { return page(query, callback); }
         @Override public Request getPersonalRecommendations(Callback<VkAudioPage> callback) { return page("", callback); }
+        @Override public Request getPlaylistAudio(VkAudioPlaylist playlist, int offset, int count, Callback<VkAudioPage> callback) {
+            return page("", callback);
+        }
+        @Override public Request getPlaylistsPage(int offset, int count, Callback<VkAudioPlaylistPage> callback) {
+            Pending request = new Pending();
+            main.post(() -> {
+                if (!request.cancelled) callback.onSuccess(new VkAudioPlaylistPage(1, 1,
+                        Collections.singletonList(new VkAudioPlaylist(42, 1, "Закат в городе", "",
+                                "Подборка для проверки интерфейса", false, false))));
+            });
+            return request;
+        }
         @Override public Request getById(List<String> ids, Callback<List<VkAudioTrack>> callback) {
             throw new UnsupportedOperationException("No network in synthetic preview");
         }

@@ -100,7 +100,7 @@
     <string name="settings_cover_theme">Цвета по обложке</string>
     <string name="settings_cover_theme_summary">Временная палитра по обложке текущего трека; без неё сохраняется выбранная тема</string>
     <string name="settings_cover_theme_unavailable">Недоступно на этом устройстве: требуется поддержка динамической палитры</string>
-    <string name="settings_style_b">Стиль B</string>
+    <string name="settings_style_b">Современная</string>
     <string name="settings_style_b_summary">Тёмное оформление с фиолетовыми акцентами</string>
     <string name="settings_dark_theme">Тёмная тема</string>
     <string name="settings_clear_cache">Очистить кеш изображений</string>

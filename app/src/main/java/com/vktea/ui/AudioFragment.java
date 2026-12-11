@@ -141,6 +141,9 @@ public class AudioFragment extends Fragment {
     private SwipeRefreshLayout refresh;
     private TextView shuffle;
     private TextView sourceLabel;
+    @Nullable private TextView styleBLibraryTab, styleBRecommendationsTab, styleBOfflineTab, styleBPlaylistsTab;
+    @Nullable private View styleBPlaylistHeader;
+    @Nullable private TextView styleBPlaylistDescription, styleBPlaylistPlay;
     private TextView status;
     private TextView empty;
     private TextView retry;
@@ -254,12 +257,16 @@ public class AudioFragment extends Fragment {
             sourceLabel.setSingleLine(true);
             sourceLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
             sourceLabel.setPadding(sourceLabel.getPaddingLeft(), 0, sourceLabel.getPaddingRight(), 0);
-            header.addView(sourceLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            header.addView(createStyleBSourceTabs(), new LinearLayout.LayoutParams(0, height, 1));
             shuffle.setGravity(android.view.Gravity.CENTER);
             shuffle.setPadding(0, 0, 0, 0);
             shuffle.setCompoundDrawablePadding(0);
             header.addView(shuffle, new LinearLayout.LayoutParams(height, height));
             page.addView(header, position, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height));
+            page.addView(sourceLabel, position + 1, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Math.round(36 * getResources().getDisplayMetrics().density)));
+            page.addView(createStyleBPlaylistHeader(), position + 2, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
         LinearLayoutManager layout = new LinearLayoutManager(requireContext());
         list.setLayoutManager(layout);
@@ -427,14 +434,7 @@ public class AudioFragment extends Fragment {
                 .setEnabled(libraryState == null || !libraryState.loading);
         menu.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == MENU_LIBRARY) {
-                suppressAutomaticLoad = false;
-                actionMessage = 0;
-                volatileSearch = false;
-                volatileSearchSession = -1;
-                offlineMode = false;
-                setSearchQuery("");
-                catalog.showLibrary();
-                list.scrollToPosition(0);
+                showMusicLibrary();
             } else if (item.getItemId() == MENU_PLAYLISTS) {
                 showPlaylists(null);
             } else if (item.getItemId() == MENU_OFFLINE_STORAGE) {
@@ -450,14 +450,7 @@ public class AudioFragment extends Fragment {
             } else if (item.getItemId() == MENU_RECOMMENDATIONS) {
                 showPersonalRecommendations(menuSession);
             } else if (item.getItemId() == MENU_OFFLINE) {
-                suppressAutomaticLoad = false;
-                actionMessage = 0;
-                if (volatileSearch) catalog.clearSource();
-                volatileSearch = false;
-                volatileSearchSession = -1;
-                offlineMode = true;
-                setSearchQuery("");
-                render();
+                showOfflineMusic();
             } else if (item.getItemId() == MENU_PLAYLIST_WEB && selectedPlaylist != null) {
                 startActivity(new Intent(requireContext(), AuthWebViewActivity.class)
                         .setData(Uri.parse(selectedPlaylist.webUrl())));
@@ -473,6 +466,132 @@ public class AudioFragment extends Fragment {
             return true;
         });
         menu.show();
+    }
+
+    /** Real library destinations, presented as compact shortcuts in the modern layout. */
+    private View createStyleBSourceTabs() {
+        android.widget.HorizontalScrollView scroll = new android.widget.HorizontalScrollView(requireContext());
+        scroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(requireContext());
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        int side = Math.round(12 * getResources().getDisplayMetrics().density);
+        row.setPadding(side, 0, side, 0);
+        scroll.addView(row, new android.widget.HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        styleBLibraryTab = sourceTab(row, R.id.style_b_music_library_tab, R.string.audio_style_b_my_music, this::showMusicLibrary);
+        styleBRecommendationsTab = sourceTab(row, R.id.style_b_music_recommendations_tab, R.string.audio_style_b_for_you,
+                () -> showPersonalRecommendations(Session.generation()));
+        styleBOfflineTab = sourceTab(row, R.id.style_b_music_offline_tab, R.string.audio_style_b_downloaded, this::showOfflineMusic);
+        styleBPlaylistsTab = sourceTab(row, R.id.style_b_music_playlists_tab, R.string.audio_playlists, () -> showPlaylists(null));
+        return scroll;
+    }
+
+    private TextView sourceTab(LinearLayout row, int id, int label, Runnable action) {
+        TextView tab = new TextView(requireContext());
+        tab.setId(id);
+        tab.setText(label);
+        tab.setTextSize(13);
+        tab.setGravity(android.view.Gravity.CENTER);
+        tab.setSingleLine(true);
+        tab.setClickable(true);
+        tab.setFocusable(true);
+        int horizontal = Math.round(14 * getResources().getDisplayMetrics().density);
+        tab.setPadding(horizontal, 0, horizontal, 0);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                Math.round(40 * getResources().getDisplayMetrics().density));
+        params.setMarginEnd(Math.round(6 * getResources().getDisplayMetrics().density));
+        row.addView(tab, params);
+        tab.setOnClickListener(v -> {
+            if (!isAdded() || getView() == null) return;
+            if (searchInput != null) {
+                android.view.inputmethod.InputMethodManager ime = (android.view.inputmethod.InputMethodManager)
+                        requireContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (ime != null) ime.hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
+                searchInput.clearFocus();
+            }
+            action.run();
+        });
+        return tab;
+    }
+
+    private View createStyleBPlaylistHeader() {
+        LinearLayout header = new LinearLayout(requireContext());
+        header.setId(R.id.style_b_playlist_header);
+        header.setOrientation(LinearLayout.VERTICAL);
+        int side = Math.round(12 * getResources().getDisplayMetrics().density);
+        header.setPadding(side, 0, side, side / 2);
+        TextView play = new TextView(requireContext());
+        play.setId(R.id.style_b_playlist_play);
+        play.setText(R.string.audio_style_b_playlist_play);
+        play.setTextColor(android.graphics.Color.BLACK);
+        play.setTextSize(14);
+        play.setGravity(android.view.Gravity.CENTER);
+        play.setBackgroundResource(R.drawable.style_b_profile_primary);
+        play.setClickable(true);
+        play.setFocusable(true);
+        play.setOnClickListener(v -> {
+            for (int i = 0; i < libraryItems.size(); i++) {
+                if (!Boolean.FALSE.equals(libraryItems.get(i).mediaMetadata.isPlayable)) {
+                    playLibrary(i, false);
+                    return;
+                }
+            }
+        });
+        header.addView(play, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                Math.round(48 * getResources().getDisplayMetrics().density)));
+        TextView description = new TextView(requireContext());
+        description.setId(R.id.style_b_playlist_description);
+        description.setTextColor(com.vktea.ui.TeaColors.get(requireContext(), R.color.almost_black));
+        description.setTextSize(14);
+        description.setMaxLines(3);
+        description.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams descParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        descParams.topMargin = side / 2;
+        header.addView(description, descParams);
+        header.setVisibility(View.GONE);
+        styleBPlaylistHeader = header;
+        styleBPlaylistDescription = description;
+        styleBPlaylistPlay = play;
+        return header;
+    }
+
+    private void updateStyleBSourceTabs() {
+        if (styleBLibraryTab == null) return;
+        setSourceTabSelected(styleBLibraryTab, !offlineMode && !catalog.isSearch()
+                && !catalog.isRecommendations() && catalog.getPlaylist() == null);
+        setSourceTabSelected(styleBRecommendationsTab, !offlineMode && catalog.isPersonalRecommendations());
+        setSourceTabSelected(styleBOfflineTab, offlineMode);
+        setSourceTabSelected(styleBPlaylistsTab, !offlineMode && catalog.getPlaylist() != null);
+    }
+
+    private void setSourceTabSelected(TextView tab, boolean selected) {
+        tab.setSelected(selected);
+        tab.setBackgroundResource(selected ? R.drawable.style_b_profile_primary : R.drawable.style_b_audio_field);
+        tab.setTextColor(selected ? android.graphics.Color.BLACK
+                : com.vktea.ui.TeaColors.get(requireContext(), R.color.almost_black));
+    }
+
+    private void showMusicLibrary() {
+        suppressAutomaticLoad = false;
+        actionMessage = 0;
+        volatileSearch = false;
+        volatileSearchSession = -1;
+        offlineMode = false;
+        setSearchQuery("");
+        catalog.showLibrary();
+        list.scrollToPosition(0);
+    }
+
+    private void showOfflineMusic() {
+        suppressAutomaticLoad = false;
+        actionMessage = 0;
+        if (volatileSearch) catalog.clearSource();
+        volatileSearch = false;
+        volatileSearchSession = -1;
+        offlineMode = true;
+        setSearchQuery("");
+        render();
     }
 
     /** The picker is a snapshot of visible, already loaded VK tracks, never the full library. */
@@ -939,6 +1058,13 @@ public class AudioFragment extends Fragment {
         refresh = null;
         shuffle = null;
         sourceLabel = null;
+        styleBLibraryTab = null;
+        styleBRecommendationsTab = null;
+        styleBOfflineTab = null;
+        styleBPlaylistsTab = null;
+        styleBPlaylistHeader = null;
+        styleBPlaylistDescription = null;
+        styleBPlaylistPlay = null;
         status = null;
         empty = null;
         emptyState = null;
@@ -980,6 +1106,22 @@ public class AudioFragment extends Fragment {
                 : catalog.isPersonalRecommendations() ? getString(R.string.audio_personal_recommendations)
                 : catalog.isRecommendations() ? getString(R.string.audio_similar_title)
                 : catalog.getPlaylist() != null ? catalog.getPlaylist().title : getString(R.string.audio_list_my_audio));
+        if (AppearanceSettings.isStyleB(requireContext())) {
+            // Ordinary shortcuts label their sources; remote results and a chosen playlist need context.
+            sourceLabel.setVisibility(!offlineMode && (catalog.getPlaylist() != null || catalog.isSearch()
+                    || catalog.isRecommendations()) ? View.VISIBLE : View.GONE);
+            updateStyleBSourceTabs();
+            VkAudioPlaylist selectedPlaylist = !offlineMode ? catalog.getPlaylist() : null;
+            if (styleBPlaylistHeader != null) {
+                styleBPlaylistHeader.setVisibility(selectedPlaylist == null ? View.GONE : View.VISIBLE);
+                if (selectedPlaylist != null && styleBPlaylistDescription != null) {
+                    String description = selectedPlaylist.description;
+                    styleBPlaylistDescription.setText(description == null ? "" : description);
+                    styleBPlaylistDescription.setVisibility(description == null || description.trim().isEmpty()
+                            ? View.GONE : View.VISIBLE);
+                }
+            }
+        }
         Player player = playbackPlayer();
         MediaItem current = player == null ? null : player.getCurrentMediaItem();
         queueAdapter.submit(libraryItems, current == null ? null : current.mediaId);
@@ -992,6 +1134,13 @@ public class AudioFragment extends Fragment {
         boolean hasPlayableRows = false;
         for (MediaItem item : libraryItems) {
             if (!Boolean.FALSE.equals(item.mediaMetadata.isPlayable)) hasPlayableRows = true;
+        }
+        if (styleBPlaylistPlay != null) {
+            boolean canPlayPlaylist = player != null && hasPlayableRows;
+            styleBPlaylistPlay.setText(libraryState.hasMore ? R.string.audio_style_b_playlist_play_loaded
+                    : R.string.audio_style_b_playlist_play);
+            styleBPlaylistPlay.setEnabled(canPlayPlaylist);
+            styleBPlaylistPlay.setAlpha(canPlayPlaylist ? 1f : .45f);
         }
         int shuffleLabel = !offlineMode && libraryState.hasMore ? R.string.audio_list_shuffle_loaded : R.string.audio_list_shuffle_all;
         if (AppearanceSettings.isStyleB(requireContext())) {

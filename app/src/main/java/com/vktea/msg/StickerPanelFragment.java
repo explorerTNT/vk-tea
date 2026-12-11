@@ -9,6 +9,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.Button;
 import android.widget.ImageView;
+import android.widget.ImageButton;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -24,7 +25,13 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.DataSource;
+import com.bumptech.glide.load.engine.DiskCacheStrategy;
+import com.bumptech.glide.load.engine.GlideException;
+import com.bumptech.glide.request.RequestListener;
+import com.bumptech.glide.request.target.Target;
 import com.vktea.R;
+import com.vktea.auth.Session;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -49,6 +56,7 @@ public class StickerPanelFragment extends DialogFragment {
     private int selected;
     private long targetPackId, targetStickerId;
     private boolean targetResolved, targetUnavailable, sawLoad, packStripPopulated;
+    private long renderedPackSession = -1;
 
     public static void show(FragmentManager manager, long peerId) {
         show(manager, peerId, 0, 0);
@@ -163,6 +171,10 @@ public class StickerPanelFragment extends DialogFragment {
     }
     private void render(StickerPanelViewModel.State state) {
         if (status == null) return;
+        if (renderedPackSession != Session.generation()) {
+            clearVisiblePackIcons();
+            renderedPackSession = Session.generation();
+        }
         boolean scrollToTarget = false;
         if (state.loading) sawLoad = true;
         long packTarget = targetPackId;
@@ -222,9 +234,24 @@ public class StickerPanelFragment extends DialogFragment {
     }
 
     @Override public void onDestroyView() {
+        clearVisiblePackIcons();
+        if (packs != null) packs.setAdapter(null);
         super.onDestroyView();
         status = null; retry = null; progress = null; packs = null; packAdapter = null; adapter = null;
         packStripPopulated = false;
+        renderedPackSession = -1;
+    }
+
+    private void clearVisiblePackIcons() {
+        if (packs == null) return;
+        for (int i = 0; i < packs.getChildCount(); i++) {
+            View child = packs.getChildAt(i);
+            if (child instanceof ImageButton) {
+                child.setTag(R.id.sticker_pack_icon_binding, null);
+                Glide.with(this).clear(child);
+                ((ImageButton) child).setImageDrawable(null);
+            }
+        }
     }
     static int matchingPack(List<StickerPack> packs, long packId, long stickerId) {
         for (int i = 0; i < packs.size(); i++) {
@@ -258,31 +285,23 @@ public class StickerPanelFragment extends DialogFragment {
             notifyDataSetChanged();
         }
         @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int type) {
-            Button button = new Button(parent.getContext());
-            button.setLayoutParams(new RecyclerView.LayoutParams(-2, -2));
-            button.setAllCaps(false);
-            if (com.vktea.ui.AppearanceSettings.isStyleB(parent.getContext())) {
-                button.setBackgroundTintList(null);
-                button.setBackgroundResource(R.drawable.style_b_sticker_pack);
-                button.setTextColor(0xFFF5F1F8);
-                button.setSingleLine(true);
-                button.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                button.setMaxWidth(dp(160));
-                button.setMinHeight(dp(48));
-                button.setPadding(dp(14), 0, dp(14), 0);
-                RecyclerView.LayoutParams params = (RecyclerView.LayoutParams) button.getLayoutParams();
-                params.setMarginEnd(dp(6));
-                button.setLayoutParams(params);
-            }
+            ImageButton button = new ImageButton(parent.getContext());
+            RecyclerView.LayoutParams params = new RecyclerView.LayoutParams(dp(48), dp(48));
+            params.setMarginEnd(dp(6)); button.setLayoutParams(params);
+            button.setPadding(dp(6), dp(6), dp(6), dp(6));
+            button.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            button.setBackgroundResource(R.drawable.style_b_sticker_pack);
             return new Holder(button);
         }
         @Override public void onBindViewHolder(@NonNull Holder holder, int position) {
             StickerPack pack = items.get(position);
-            holder.button.setText(pack.title.isEmpty() ? getString(R.string.stickers_pack_fallback, position + 1) : pack.title);
+            String label = pack.title.trim().isEmpty() ? getString(R.string.stickers_pack_fallback, position + 1) : pack.title;
+            holder.button.setContentDescription(label);
             holder.button.setEnabled(enabled);
             boolean styleB = com.vktea.ui.AppearanceSettings.isStyleB(holder.button.getContext());
             holder.button.setSelected(position == current);
-            holder.button.setAlpha(styleB || position == current ? 1f : .65f);
+            holder.button.setAlpha(!enabled ? .5f : styleB || position == current ? 1f : .65f);
+            bindPackIcon(holder.button, pack);
             holder.button.setOnClickListener(v -> {
                 int index = holder.getBindingAdapterPosition();
                 if (!enabled || index == RecyclerView.NO_POSITION) return;
@@ -291,10 +310,61 @@ public class StickerPanelFragment extends DialogFragment {
                 selected = index; targetUnavailable = false; render(state);
             });
         }
+        @Override public void onViewRecycled(@NonNull Holder holder) {
+            holder.button.setTag(R.id.sticker_pack_icon_binding, null);
+            Glide.with(StickerPanelFragment.this).clear(holder.button);
+            holder.button.setImageDrawable(null);
+            holder.button.setOnClickListener(null);
+            super.onViewRecycled(holder);
+        }
         @Override public int getItemCount() { return items.size(); }
         final class Holder extends RecyclerView.ViewHolder {
-            final Button button;
-            Holder(Button button) { super(button); this.button = button; }
+            final ImageButton button;
+            Holder(ImageButton button) { super(button); this.button = button; }
+        }
+    }
+
+    private static final class PackIconBinding {
+        final long session = Session.generation();
+    }
+
+    private void bindPackIcon(ImageButton view, StickerPack pack) {
+        Glide.with(this).clear(view);
+        PackIconBinding binding = new PackIconBinding();
+        view.setTag(R.id.sticker_pack_icon_binding, binding);
+        android.graphics.drawable.Drawable placeholder = androidx.core.content.ContextCompat.getDrawable(
+                view.getContext(), R.drawable.ic_chat_sticker);
+        if (placeholder != null) {
+            placeholder = androidx.core.graphics.drawable.DrawableCompat.wrap(placeholder.mutate());
+            androidx.core.graphics.drawable.DrawableCompat.setTint(placeholder,
+                    com.vktea.ui.TeaColors.get(view.getContext(), R.color.vk_blue));
+        }
+        view.setImageDrawable(placeholder);
+        String icon = pack.iconUrl;
+        if (icon.isEmpty() && !pack.stickers.isEmpty()) icon = pack.stickers.get(0).imageUrl;
+        if (icon == null || icon.isEmpty()) return;
+        Glide.with(this).load(icon).fitCenter().override(96, 96).dontAnimate()
+                .diskCacheStrategy(DiskCacheStrategy.NONE).skipMemoryCache(true)
+                .placeholder(placeholder).error(placeholder)
+                .listener(new RequestListener<android.graphics.drawable.Drawable>() {
+                    @Override public boolean onLoadFailed(@Nullable GlideException e, Object model,
+                            Target<android.graphics.drawable.Drawable> target, boolean first) {
+                        return view.getTag(R.id.sticker_pack_icon_binding) != binding || binding.session != Session.generation();
+                    }
+                    @Override public boolean onResourceReady(android.graphics.drawable.Drawable resource, Object model,
+                            Target<android.graphics.drawable.Drawable> target, DataSource source, boolean first) {
+                        applyPackIconIfCurrent(view, binding, resource);
+                        return true;
+                    }
+                }).into(view);
+    }
+
+    static boolean applyPackIconIfCurrent(ImageView view, Object tag, android.graphics.drawable.Drawable image) {
+        synchronized (Session.class) {
+            if (!(tag instanceof PackIconBinding) || view.getTag(R.id.sticker_pack_icon_binding) != tag
+                    || ((PackIconBinding) tag).session != Session.generation()) return false;
+            view.setImageDrawable(image);
+            return true;
         }
     }
 
