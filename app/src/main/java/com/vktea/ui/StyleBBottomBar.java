@@ -24,11 +24,10 @@ public final class StyleBBottomBar extends LinearLayout {
     private final View[] buttons = new View[5];
     private final int[] ids = {R.id.style_b_nav_feed, R.id.style_b_nav_media,
             R.id.style_b_nav_messages, R.id.style_b_nav_groups, R.id.style_b_nav_profile};
-    private final int[] images = {R.drawable.style_b_nav_home, R.drawable.style_b_nav_video,
+    private final int[] images = {R.drawable.style_b_nav_home, R.drawable.style_b_nav_music,
             R.drawable.style_b_nav_messages, R.drawable.style_b_nav_groups, R.drawable.style_b_nav_profile};
-    private final int[] texts = {R.string.style_b_nav_feed, R.string.style_b_nav_video,
+    private final int[] texts = {R.string.style_b_nav_feed, R.string.style_b_nav_music,
             R.string.style_b_nav_messages, R.string.style_b_nav_groups, R.string.style_b_nav_profile};
-    private boolean music;
     private TextView unreadBadge;
 
     /** Allows tooling to preview the view without installing application navigation. */
@@ -93,7 +92,7 @@ public final class StyleBBottomBar extends LinearLayout {
             label.setEllipsize(TextUtils.TruncateAt.END);
             label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
             button.addView(label, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-            button.setOnClickListener(v -> onSelection.accept(index == 1 && music ? R.id.menu_audios : ids[index]));
+            button.setOnClickListener(v -> onSelection.accept(ids[index]));
             addView(button, new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1));
             buttons[i] = button;
             icons[i] = icon;
@@ -111,12 +110,8 @@ public final class StyleBBottomBar extends LinearLayout {
     }
 
     public void setSelectedSection(int section) {
-        music = section == R.id.menu_audios;
-        icons[1].setImageResource(music ? R.drawable.style_b_nav_music : R.drawable.style_b_nav_video);
-        labels[1].setText(music ? R.string.style_b_nav_music : R.string.style_b_nav_video);
-        buttons[1].setContentDescription(getContext().getString(music ? R.string.style_b_nav_music : R.string.style_b_nav_video));
         int selected = section == R.id.menu_news ? 0
-                : section == R.id.menu_videos || music ? 1
+                : section == R.id.menu_audios ? 1
                 : section == R.id.menu_messages ? 2
                 : section == R.id.menu_groups ? 3
                 : section == R.id.style_b_nav_profile ? 4 : -1;

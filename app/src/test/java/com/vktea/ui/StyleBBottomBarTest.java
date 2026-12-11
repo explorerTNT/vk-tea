@@ -32,7 +32,13 @@ public class StyleBBottomBarTest {
         assertEquals(context.getString(R.string.style_b_nav_music),
                 bar.findViewById(R.id.style_b_nav_media).getContentDescription());
         assertTrue(bar.findViewById(R.id.style_b_nav_media).performClick());
-        assertEquals(Integer.valueOf(R.id.menu_audios), selected.get(selected.size() - 1));
+        assertEquals(Integer.valueOf(R.id.style_b_nav_media), selected.get(selected.size() - 1));
+        bar.setSelectedSection(R.id.menu_videos);
+        assertEquals(context.getString(R.string.style_b_nav_music),
+                bar.findViewById(R.id.style_b_nav_media).getContentDescription());
+        assertFalse("Video is not the music shortcut", bar.findViewById(R.id.style_b_nav_media).isSelected());
+        assertTrue(bar.findViewById(R.id.style_b_nav_media).performClick());
+        assertEquals(Integer.valueOf(R.id.style_b_nav_media), selected.get(selected.size() - 1));
         bar.setSelectedSection(R.id.menu_messages);
         assertTrue(bar.findViewById(R.id.style_b_nav_messages).isSelected());
         assertFalse(bar.findViewById(R.id.style_b_nav_media).isSelected());

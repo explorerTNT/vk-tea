@@ -791,7 +791,7 @@ public class MainActivity extends com.vktea.ui.TeaActivity implements MenuEntry.
 
     private void navigateStyleB(int destination) {
         int section = destination == R.id.style_b_nav_feed ? R.id.menu_news
-                : destination == R.id.style_b_nav_media ? R.id.menu_videos
+                : destination == R.id.style_b_nav_media ? R.id.menu_audios
                 : destination == R.id.style_b_nav_messages ? R.id.menu_messages
                 : destination == R.id.style_b_nav_groups ? R.id.menu_groups
                 : destination == R.id.style_b_nav_profile ? R.id.style_b_nav_profile

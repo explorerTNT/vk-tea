@@ -197,6 +197,40 @@ public class AudioNavigationTest {
         }
     }
 
+    @Test public void styleBBottomShortcutAlwaysOpensMusicAndVideosRemainAccessible() {
+        android.content.SharedPreferences prefs = RuntimeEnvironment.getApplication()
+                .getSharedPreferences("appearance", Context.MODE_PRIVATE);
+        boolean existed = prefs.contains("style_b"), previous = prefs.getBoolean("style_b", false);
+        prefs.edit().putBoolean("style_b", true).commit();
+        try {
+            launch(null);
+            View music = activity().findViewById(R.id.style_b_nav_media);
+            assertNotNull(music);
+            assertEquals(activity().getString(R.string.style_b_nav_music), music.getContentDescription());
+            assertTrue(music.performClick());
+            shadowOf(android.os.Looper.getMainLooper()).idle();
+            executeNavigation();
+            assertTrue(currentFragment() instanceof AudioFragment);
+            assertTrue(music.isSelected());
+
+            select(R.id.menu_videos, R.drawable.ic_menu_videos, R.string.section_videos);
+            shadowOf(android.os.Looper.getMainLooper()).idle();
+            executeNavigation();
+            assertTrue(currentFragment() instanceof com.vktea.videos.VideosFragment);
+            assertEquals(activity().getString(R.string.style_b_nav_music), music.getContentDescription());
+            assertFalse(music.isSelected());
+            assertTrue(music.performClick());
+            shadowOf(android.os.Looper.getMainLooper()).idle();
+            executeNavigation();
+            assertTrue(currentFragment() instanceof AudioFragment);
+            assertTrue(music.isSelected());
+        } finally {
+            android.content.SharedPreferences.Editor restore = prefs.edit();
+            if (existed) restore.putBoolean("style_b", previous); else restore.remove("style_b");
+            restore.commit();
+        }
+    }
+
     @Test public void similarHandoffIsOneTimePrivateAndSurvivesRotation() {
         launch(null);
         Intent intent = SimilarTracksRequest.create(activity(),
