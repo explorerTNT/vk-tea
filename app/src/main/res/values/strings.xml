@@ -70,7 +70,8 @@
     <string name="att_doc">Документ</string>
     <string name="att_geo">Местоположение</string>
     <string name="audio_unavailable">Аудио недоступно в этой записи</string>
-    <string name="offline_mode">Офлайн-режим: показана сохранённая лента</string>
+    <string name="feed_saved_updating">Сохранённая копия ленты · обновляется</string>
+    <string name="feed_saved_copy">Сохранённая копия ленты · не удалось обновить</string>
     <string name="new_posts_fmt">↑ %1$d новых записей</string>
     <string name="message">Написать</string>
     <string name="add_friend">Добавить в друзья</string>

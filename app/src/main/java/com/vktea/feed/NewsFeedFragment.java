@@ -8,7 +8,6 @@ import android.view.ViewGroup;
 
 import android.widget.ImageView;
  import android.widget.TextView;
- import android.widget.Toast;
  import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
@@ -27,18 +26,10 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 
 public class NewsFeedFragment extends Fragment {
 
     private static final int PAGE_SIZE = 20;
-    // One writer preserves the order of successful first-page responses across feed instances.
-    private static final java.util.concurrent.ExecutorService CACHE_WRITER =
-            java.util.concurrent.Executors.newSingleThreadExecutor();
-    private static final String PENDING_CACHE_PREFIX = "vktea-feed-pending-";
-    private static boolean pendingCachesCleaned;
-
     public static NewsFeedFragment newInstance(long listId, boolean sortRecent) {
         Bundle args = new Bundle();
         args.putLong("list_id", listId);
@@ -62,6 +53,8 @@ public class NewsFeedFragment extends Fragment {
     private long newestDate = 0;
     private long lastCheckTime = 0;
     private TextView newPostsButton;
+    private TextView cacheStatus;
+    private boolean showingCache;
     private RecyclerView storiesRow;
     private final List<Story> stories = new ArrayList<>();
     private final Runnable sessionCheck = this::refreshSessionIfChanged;
@@ -69,6 +62,9 @@ public class NewsFeedFragment extends Fragment {
     private int feedRequestGeneration;
     private int storiesRequestGeneration;
     private boolean feedStarted;
+
+    // Accessed only from main-thread feed callbacks and cache delivery.
+    private static final class FeedRequestState { boolean appliedLive; boolean failed; }
 
     static class Story {
         final String name;
@@ -93,8 +89,10 @@ public class NewsFeedFragment extends Fragment {
         super.onViewCreated(view, savedInstanceState);
         displayedSessionGeneration = Session.generation();
         listId = requireArguments().getLong("list_id", 0);
+        sortRecent = requireArguments().getBoolean("sort_recent", false);
         refresh = view.findViewById(R.id.feed_refresh);
         newPostsButton = view.findViewById(R.id.feed_new_posts);
+        cacheStatus = view.findViewById(R.id.feed_cache_status);
         storiesRow = view.findViewById(R.id.stories_row);
         if (com.vktea.ui.AppearanceSettings.isStyleB(requireContext())) {
             storiesRow.setBackgroundColor(com.vktea.ui.TeaColors.get(requireContext(), R.color.page_background));
@@ -135,7 +133,7 @@ public class NewsFeedFragment extends Fragment {
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
-                if (dy <= 0 || loading) {
+                if (dy <= 0 || loading || showingCache) {
                     return;
                 }
                 LinearLayoutManager lm = (LinearLayoutManager) rv.getLayoutManager();
@@ -214,6 +212,8 @@ public class NewsFeedFragment extends Fragment {
         newestDate = 0;
         lastCheckTime = 0;
         adapter.clear();
+        showingCache = false;
+        cacheStatus.setVisibility(View.GONE);
         stories.clear();
         storiesRow.setAdapter(null);
         com.vktea.util.RecyclerSteady.steady(storiesRow);
@@ -362,8 +362,14 @@ public class NewsFeedFragment extends Fragment {
     }
 
     public void setSortRecent(boolean recent) {
+        boolean changed = sortRecent != recent;
         sortRecent = recent;
         nextFrom = "";
+        if (changed && adapter != null) {
+            adapter.clear();
+            showingCache = false;
+            cacheStatus.setVisibility(View.GONE);
+        }
         if (refresh != null) {
             refresh.setRefreshing(true);
         }
@@ -379,6 +385,15 @@ public class NewsFeedFragment extends Fragment {
         final int request = ++feedRequestGeneration;
         final Session.Snapshot session = Session.snapshot(requireContext());
         final String page = nextFrom;
+        final long requestList = listId;
+        final boolean requestSort = sortRecent;
+        final long pinEpoch = com.vktea.pin.PinGuard.operationEpoch();
+        final FeedRequestState state = new FeedRequestState();
+        if (page.isEmpty() && adapter.getItemCount() == 0) {
+            loadCache(session, pinEpoch, request, requestList, requestSort, state);
+        } else if (page.isEmpty() && showingCache) {
+            cacheStatus.setText(R.string.feed_saved_updating);
+        }
         String params = "filters=post,photo&count=" + PAGE_SIZE + "&max_photos=1&photo_sizes=1"
                 + (listId != 0 ? "&list_id=" + listId : "")
                 + (page.isEmpty() ? "" : "&start_from=" + page);
@@ -389,33 +404,36 @@ public class NewsFeedFragment extends Fragment {
                         if (!currentFeedRequest(request, session.generation)) return;
                         try {
                             JSONObject data = response.getJSONObject("response");
-                            if (page.isEmpty()) {
-                                saveCache(response, session);
-                            }
                             nextFrom = data.optString("next_from", "");
                             Map<Long, Source> sources = parseSources(data);
                             List<Post> posts = new ArrayList<>();
                             JSONArray items = data.getJSONArray("items");
+                            long pageNewestDate = 0;
                             for (int i = 0; i < items.length(); i++) {
                                 Post post = parsePost(items.getJSONObject(i), sources);
                                 if (post != null) {
                                     posts.add(post);
-                                    if (post.date > newestDate) {
-                                        newestDate = post.date;
-                                    }
+                                    pageNewestDate = Math.max(pageNewestDate, post.date);
                                 }
                             }
+                            newestDate = page.isEmpty() ? pageNewestDate : Math.max(newestDate, pageNewestDate);
                             if (sortRecent && !refresh.isRefreshing()) {
                                 java.util.Collections.sort(posts, (a, b) -> Long.compare(b.date, a.date));
                             }
-                            if (refresh.isRefreshing()) {
+                            if (refresh.isRefreshing() || (page.isEmpty() && showingCache)) {
                                 adapter.clear();
                                 if (sortRecent) {
                                     java.util.Collections.sort(posts, (a, b) -> Long.compare(b.date, a.date));
                                 }
                             }
                             adapter.addAll(posts);
+                            state.appliedLive = true;
+                            showingCache = false;
+                            cacheStatus.setVisibility(View.GONE);
+                            if (page.isEmpty()) saveCache(response, session, pinEpoch, requestList, requestSort);
                         } catch (Exception ignored) {
+                            state.failed = true;
+                            if (showingCache) cacheStatus.setText(R.string.feed_saved_copy);
                         }
                         loading = false;
                         refresh.setRefreshing(false);
@@ -426,9 +444,9 @@ public class NewsFeedFragment extends Fragment {
                         if (!currentFeedRequest(request, session.generation)) return;
                         loading = false;
                         refresh.setRefreshing(false);
-                        if (!(e instanceof VKApi.SessionChangedException) && adapter.getItemCount() == 0) {
-                            loadCache(session.userId);
-                        }
+                        state.failed = true;
+                        if (e instanceof VKApi.SessionChangedException) state.appliedLive = true;
+                        if (showingCache) cacheStatus.setText(R.string.feed_saved_copy);
                     }
                 });
     }
@@ -442,109 +460,55 @@ public class NewsFeedFragment extends Fragment {
         return true;
     }
 
-    /** Never reads or deletes the older unscoped cache; user IDs are not file names. */
-    static java.io.File feedCacheFile(Context context, @Nullable String userId) {
-        if (userId == null || userId.trim().isEmpty()) return null;
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(userId.getBytes(StandardCharsets.UTF_8));
-            StringBuilder hash = new StringBuilder();
-            for (byte value : digest) {
-                hash.append(Character.forDigit((value >>> 4) & 15, 16));
-                hash.append(Character.forDigit(value & 15, 16));
-            }
-            return new java.io.File(context.getFilesDir(), "feed_cache_" + hash + ".json");
-        } catch (java.security.NoSuchAlgorithmException impossible) {
-            throw new AssertionError(impossible);
-        }
+    protected FeedDiskCache createFeedCache(Context context) { return new FeedDiskCache(context); }
+
+    private void saveCache(JSONObject response, Session.Snapshot session, long epoch, long feedList, boolean recent) {
+        Context app = requireContext().getApplicationContext();
+        FeedDiskCache cache = createFeedCache(app);
+        FeedDiskCache.IO.execute(() -> cache.write(session.userId, session.generation,
+                epoch, feedList, recent, response, System.currentTimeMillis()));
     }
 
-    private void saveCache(JSONObject response, Session.Snapshot session) {
-        // The VK response is read-only after delivery. Do not retain a Fragment or credentials.
-        Context context = requireContext().getApplicationContext();
-        String account = session.userId;
-        long generation = session.generation;
-        CACHE_WRITER.execute(() -> writeCache(context, response, account, generation));
-    }
-
-    private static void writeCache(Context context, JSONObject response, String account, long generation) {
-        java.io.File temp = null;
-        try {
-            java.io.File pendingDir = context.getNoBackupFilesDir();
-            if (!pendingCachesCleaned) {
-                // This worker is single-threaded, so no other feed writer can own a temp here.
-                java.io.File[] files = pendingDir.listFiles((dir, name) ->
-                        name.startsWith(PENDING_CACHE_PREFIX) && name.endsWith(".tmp"));
-                if (files != null) for (java.io.File file : files) if (file.isFile()) file.delete();
-                pendingCachesCleaned = true;
-            }
-            if (Session.generation() != generation || account == null) return;
-            java.io.File file = feedCacheFile(context, account);
-            if (file == null) return;
-            temp = java.io.File.createTempFile(PENDING_CACHE_PREFIX, ".tmp", pendingDir);
-            try (java.io.FileOutputStream stream = new java.io.FileOutputStream(temp);
-                 java.io.OutputStreamWriter writer = new java.io.OutputStreamWriter(stream, StandardCharsets.UTF_8)) {
-                writer.write(response.toString());
-            }
-            // Session mutations use this same lock. Never publish a previous account's response
-            // once logout or an account change has completed. A failed rename leaves the old file.
-            synchronized (Session.class) {
-                if (Session.generation() == generation) replaceCacheAtomically(temp, file);
-            }
-        } catch (Exception ignored) {
-            // Cache writes must never interfere with the live feed.
-        } finally {
-            if (temp != null && temp.exists()) temp.delete();
-        }
-    }
-
-    private static void replaceCacheAtomically(java.io.File temp, java.io.File file) throws Exception {
-        if (android.os.Build.VERSION.SDK_INT >= 26) {
-            replaceCacheAtomically26(temp, file);
-        } else {
-            // Both paths are internal storage on the same filesystem; POSIX rename replaces atomically.
-            android.system.Os.rename(temp.getAbsolutePath(), file.getAbsolutePath());
-        }
-    }
-
-    @android.annotation.TargetApi(26)
-    private static void replaceCacheAtomically26(java.io.File temp, java.io.File file) throws java.io.IOException {
-        java.nio.file.Files.move(temp.toPath(), file.toPath(),
-                java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING);
-    }
-
-    private void loadCache(@Nullable String userId) {
-        try {
-            java.io.File file = feedCacheFile(requireContext(), userId);
-            if (file == null || !file.exists()) {
-                return;
-            }
-            StringBuilder json = new StringBuilder();
-            try (java.io.FileReader reader = new java.io.FileReader(file)) {
-                char[] buffer = new char[4096];
-                int count;
-                while ((count = reader.read(buffer)) != -1) {
-                    json.append(buffer, 0, count);
-                }
-            }
-            JSONObject response = new JSONObject(json.toString());
-            JSONObject data = response.getJSONObject("response");
-            Map<Long, Source> sources = parseSources(data);
-            List<Post> posts = new ArrayList<>();
-            JSONArray items = data.getJSONArray("items");
-            for (int i = 0; i < items.length(); i++) {
-                Post post = parsePost(items.getJSONObject(i), sources);
-                if (post != null) {
-                    posts.add(post);
-                    if (post.date > newestDate) {
-                        newestDate = post.date;
+    private void loadCache(Session.Snapshot session, long epoch, int request, long feedList, boolean recent,
+                           FeedRequestState state) {
+        Context app = requireContext().getApplicationContext();
+        android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        FeedDiskCache cache = createFeedCache(app);
+        FeedDiskCache.IO.execute(() -> {
+            JSONObject response = cache.read(session.userId, session.generation,
+                    epoch, feedList, recent, System.currentTimeMillis());
+            if (response == null) return;
+            main.post(() -> {
+                try {
+                    synchronized (Session.class) {
+                        com.vktea.pin.PinGuard.commitIfAllowed(app, epoch, () -> {
+                            if (!currentFeedRequest(request, session.generation) || state.appliedLive || adapter.getItemCount() != 0
+                                    || listId != feedList || sortRecent != recent) return;
+                            JSONObject data = response.getJSONObject("response");
+                            Map<Long, Source> sources = parseSources(data);
+                            List<Post> posts = new ArrayList<>();
+                            JSONArray items = data.getJSONArray("items");
+                            long latest = 0;
+                            for (int i = 0; i < items.length(); i++) {
+                                Post post = parsePost(items.getJSONObject(i), sources);
+                                if (post != null) {
+                                    posts.add(post);
+                                    latest = Math.max(latest, post.date);
+                                }
+                            }
+                            if (recent) java.util.Collections.sort(posts, (a, b) -> Long.compare(b.date, a.date));
+                            newestDate = latest;
+                            nextFrom = "";
+                            adapter.clear();
+                            adapter.addAll(posts);
+                            showingCache = true;
+                            cacheStatus.setText(state.failed ? R.string.feed_saved_copy : R.string.feed_saved_updating);
+                            cacheStatus.setVisibility(View.VISIBLE);
+                        });
                     }
-                }
-            }
-            adapter.clear();
-            adapter.addAll(posts);
-            Toast.makeText(requireContext(), R.string.offline_mode, Toast.LENGTH_SHORT).show();
-        } catch (Exception ignored) {
-        }
+                } catch (Exception ignored) { /* Corrupt or unavailable snapshots never replace live content. */ }
+            });
+        });
     }
 
     private static Map<Long, Source> parseSources(JSONObject data) throws Exception {

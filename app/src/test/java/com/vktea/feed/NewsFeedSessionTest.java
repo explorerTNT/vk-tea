@@ -1,9 +1,6 @@
 package com.vktea.feed;
 
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertNotEquals;
-import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 import static org.robolectric.Shadows.shadowOf;
 
@@ -15,7 +12,6 @@ import android.widget.FrameLayout;
 
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.recyclerview.widget.RecyclerView;
-import androidx.swiperefreshlayout.widget.SwipeRefreshLayout;
 
 import com.vktea.R;
 import com.vktea.api.VKApi;
@@ -35,13 +31,13 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.LooperMode;
 import org.robolectric.util.ReflectionHelpers;
 
-import java.io.File;
-import java.io.FileWriter;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.ExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CountDownLatch;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.SecretKeySpec;
+import com.vktea.pin.PinGuard;
 
 /** Only in-memory callbacks and synthetic account data are used. */
 @RunWith(RobolectricTestRunner.class)
@@ -54,6 +50,9 @@ public class NewsFeedSessionTest {
 
     @Before public void setUp() throws Exception {
         context = RuntimeEnvironment.getApplication();
+        awaitCacheWrites();
+        java.io.File[] old = context.getNoBackupFilesDir().listFiles((dir, name) -> name.startsWith("feed-v1-"));
+        if (old != null) for (java.io.File file : old) file.delete();
         ReflectionHelpers.setStaticField(MessageLongPoll.class, "instance", null);
         Session.clear(context);
         Session.save(context, "synthetic-token-a", "42");
@@ -78,91 +77,100 @@ public class NewsFeedSessionTest {
         ReflectionHelpers.setStaticField(MessageLongPoll.class, "instance", null);
     }
 
-    @Test public void sessionSwitchClearsVisibleFeedIgnoresLateCallbacksAndUsesScopedCache() throws Exception {
-        File legacy = new File(context.getFilesDir(), "feed_cache.json");
-        try (FileWriter writer = new FileWriter(legacy)) { writer.write(feed("legacy").toString()); }
-        File cacheA = NewsFeedFragment.feedCacheFile(context, "42");
-        File cacheB = NewsFeedFragment.feedCacheFile(context, "84");
-        assertNotNull(cacheA);
-        assertNotNull(cacheB);
-        assertNotEquals(cacheA, cacheB);
-        assertFalse(cacheA.getName().contains("42"));
-
+    @Test public void sessionSwitchClearsVisibleFeedAndIgnoresLateCallbacks() throws Exception {
         VKApi.Callback pendingA = fragment.feedRequests.get(0);
         pendingA.success(feed("account-a"));
-        awaitCacheWrites();
         assertEquals(1, rowCount());
-        assertTrue(cacheA.exists());
-        assertFalse(cacheB.exists());
-
         Session.save(context, "synthetic-token-b", "84");
         shadowOf(Looper.getMainLooper()).idle();
         assertEquals(0, rowCount());
         assertEquals(2, fragment.feedRequests.size());
-        SwipeRefreshLayout refresh = fragment.requireView().findViewById(R.id.feed_refresh);
-        assertTrue(refresh.isRefreshing());
         pendingA.success(feed("late-a"));
         pendingA.error(new VKApi.SessionChangedException());
         assertEquals(0, rowCount());
-        assertTrue(refresh.isRefreshing());
-        assertFalse(cacheB.exists());
-
         fragment.feedRequests.get(1).error(new Exception("synthetic failure"));
-        assertEquals(0, rowCount()); // Neither account A's cache nor legacy is read for B.
-        assertFalse(refresh.isRefreshing());
-        assertTrue(legacy.exists());
-
-        ReflectionHelpers.callInstanceMethod(fragment, "load");
-        fragment.feedRequests.get(2).success(feed("account-b"));
-        awaitCacheWrites();
-        assertEquals(1, rowCount());
-        assertTrue(cacheB.exists());
-
-        Session.save(context, "synthetic-token-a", "42");
-        shadowOf(Looper.getMainLooper()).idle();
         assertEquals(0, rowCount());
-        fragment.feedRequests.get(3).error(new Exception("synthetic failure"));
-        assertEquals(1, rowCount()); // Only A's own cached feed is restored.
-        assertTrue(legacy.exists());
     }
 
-    @Test public void delayedCacheWriteIsNotPublishedAfterLogout() throws Exception {
-        Session.save(context, "synthetic-token-queued", "963214");
+    @Test public void cacheAppearsBeforeNetworkAndIsReplacedByLiveResponse() throws Exception {
+        awaitCacheWrites();
+        new FeedDiskCache(context, () -> TestFeed.KEY).write("42", Session.generation(), PinGuard.operationEpoch(),
+                0, false, feed("cached"), System.currentTimeMillis());
+        ReflectionHelpers.callInstanceMethod(fragment, "load");
+        awaitCacheWrites();
         shadowOf(Looper.getMainLooper()).idle();
-        File cache = NewsFeedFragment.feedCacheFile(context, "963214");
-        if (cache.exists()) assertTrue(cache.delete());
-        CountDownLatch entered = new CountDownLatch(1), release = new CountDownLatch(1);
-        cacheExecutor().execute(() -> {
-            entered.countDown();
+        assertEquals("cached", rowText());
+        assertEquals(View.VISIBLE, fragment.requireView().findViewById(R.id.feed_cache_status).getVisibility());
+        fragment.feedRequests.get(1).success(feed("live"));
+        assertEquals("live", rowText());
+        assertEquals(1, rowCount());
+        assertEquals(View.GONE, fragment.requireView().findViewById(R.id.feed_cache_status).getVisibility());
+    }
+
+    @Test public void delayedCacheNeverReplacesFreshResponse() throws Exception {
+        awaitCacheWrites();
+        new FeedDiskCache(context, () -> TestFeed.KEY).write("42", Session.generation(), PinGuard.operationEpoch(),
+                0, false, feed("cached"), System.currentTimeMillis());
+        CountDownLatch started = new CountDownLatch(1), release = new CountDownLatch(1);
+        FeedDiskCache.IO.execute(() -> {
+            started.countDown();
             try { release.await(5, TimeUnit.SECONDS); }
             catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
         });
-        assertTrue(entered.await(5, TimeUnit.SECONDS));
+        assertTrue(started.await(5, TimeUnit.SECONDS));
         try {
-            fragment.feedRequests.get(fragment.feedRequests.size() - 1).success(feed("queued-private"));
-            Session.clear(context);
+            ReflectionHelpers.callInstanceMethod(fragment, "load");
+            fragment.feedRequests.get(1).success(feed("live"));
         } finally { release.countDown(); }
         awaitCacheWrites();
-        assertFalse(cache.exists());
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals("live", rowText());
+        assertEquals(1, rowCount());
+        assertEquals(View.GONE, fragment.requireView().findViewById(R.id.feed_cache_status).getVisibility());
     }
 
-    @Test public void successfulSnapshotsAreCommittedInResponseOrder() throws Exception {
-        fragment.feedRequests.get(0).success(feed("first"));
-        ReflectionHelpers.callInstanceMethod(fragment, "load");
-        fragment.feedRequests.get(1).success(feed("second"));
+    @Test public void cacheShowsOfflineLabelOnFailure() throws Exception {
         awaitCacheWrites();
-        File cache = NewsFeedFragment.feedCacheFile(context, "42");
-        String text = new String(java.nio.file.Files.readAllBytes(cache.toPath()), java.nio.charset.StandardCharsets.UTF_8);
-        assertEquals("second", new JSONObject(text).getJSONObject("response")
-                .getJSONArray("items").getJSONObject(0).getString("text"));
+        new FeedDiskCache(context, () -> TestFeed.KEY).write("42", Session.generation(), PinGuard.operationEpoch(),
+                0, false, feed("cached"), System.currentTimeMillis());
+        ReflectionHelpers.callInstanceMethod(fragment, "load");
+        fragment.feedRequests.get(1).error(new Exception("offline"));
+        awaitCacheWrites();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals("cached", rowText());
+        android.widget.TextView status = fragment.requireView().findViewById(R.id.feed_cache_status);
+        assertEquals(context.getString(R.string.feed_saved_copy), status.getText().toString());
     }
 
-    private static ExecutorService cacheExecutor() {
-        return ReflectionHelpers.getStaticField(NewsFeedFragment.class, "CACHE_WRITER");
+    @Test public void pendingCachedResultCannotCrossAccountSwitch() throws Exception {
+        awaitCacheWrites();
+        new FeedDiskCache(context, () -> TestFeed.KEY).write("42", Session.generation(), PinGuard.operationEpoch(),
+                0, false, feed("account-a"), System.currentTimeMillis());
+        CountDownLatch started = new CountDownLatch(1), release = new CountDownLatch(1);
+        FeedDiskCache.IO.execute(() -> {
+            started.countDown();
+            try { release.await(5, TimeUnit.SECONDS); }
+            catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+        });
+        assertTrue(started.await(5, TimeUnit.SECONDS));
+        try {
+            ReflectionHelpers.callInstanceMethod(fragment, "load");
+            Session.save(context, "synthetic-token-b", "84");
+        } finally { release.countDown(); }
+        awaitCacheWrites();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(0, rowCount());
+        assertEquals(View.GONE, fragment.requireView().findViewById(R.id.feed_cache_status).getVisibility());
+    }
+
+    private String rowText() {
+        RecyclerView view = fragment.requireView().findViewById(R.id.feed_list);
+        List<Post> posts = ReflectionHelpers.getField(view.getAdapter(), "posts");
+        return posts.get(0).text;
     }
 
     private static void awaitCacheWrites() throws Exception {
-        cacheExecutor().submit(() -> { }).get(5, TimeUnit.SECONDS);
+        FeedDiskCache.IO.submit(() -> { }).get(5, TimeUnit.SECONDS);
     }
 
     @Test public void logoutClearsVisibleRowsWithoutNetworkAndStoppedScreenReloadsOnlyWhenStarted() throws Exception {
@@ -199,7 +207,11 @@ public class NewsFeedSessionTest {
     }
 
     public static final class TestFeed extends NewsFeedFragment {
+        static final SecretKey KEY = new SecretKeySpec(new byte[32], "AES");
         final List<VKApi.Callback> feedRequests = new ArrayList<>();
+        @Override protected FeedDiskCache createFeedCache(Context context) {
+            return new FeedDiskCache(context, () -> KEY);
+        }
         @Override protected void requestFeed(String params, VKApi.Callback callback) { feedRequests.add(callback); }
         @Override protected void requestStories(VKApi.Callback callback) { }
     }

@@ -32,6 +32,17 @@
 
         <include layout="@layout/view_news_panel" />
 
+        <TextView
+            android:id="@+id/feed_cache_status"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="?attr/teaSurface"
+            android:padding="8dp"
+            android:accessibilityLiveRegion="polite"
+            android:text="@string/feed_saved_copy"
+            android:textColor="?android:attr/textColorSecondary"
+            android:visibility="gone" />
+
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/feed_list"
             android:layout_width="match_parent"

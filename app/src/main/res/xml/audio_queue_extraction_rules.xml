@@ -1,11 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
     <cloud-backup>
+        <exclude domain="file" path="feed_cache.json" />
         <exclude domain="sharedpref" path="audio_queue.xml" />
         <exclude domain="sharedpref" path="audio_queue_notice.xml" />
     <exclude domain="sharedpref" path="message_notification_state.xml" />
     </cloud-backup>
     <device-transfer>
+        <exclude domain="file" path="feed_cache.json" />
         <exclude domain="sharedpref" path="audio_queue.xml" />
         <exclude domain="sharedpref" path="audio_queue_notice.xml" />
     <exclude domain="sharedpref" path="message_notification_state.xml" />
