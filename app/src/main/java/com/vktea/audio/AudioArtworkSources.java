@@ -52,6 +52,7 @@ public final class AudioArtworkSources {
     public static synchronized void clear() {
         SOURCES.clear();
         generation = Session.generation();
+        AudioListArtwork.clear();
     }
 
     static synchronized String get(String mediaId) {

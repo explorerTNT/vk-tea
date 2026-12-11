@@ -106,6 +106,7 @@ public class AudioPlayerActivityTest {
                 .putBoolean("style_b", true).commit();
         View root = launchGesturePlayer();
         assertNotNull(activity().findViewById(R.id.audio_player_b_art_frame));
+        assertNoMuteControls();
         assertEquals("Synthetic title", text(R.id.audio_player_title));
 
         click(R.id.audio_player_play);
@@ -126,6 +127,34 @@ public class AudioPlayerActivityTest {
         PointF middle = pointInRoot(root, cover, cover.getWidth() / 2f, cover.getHeight() / 2f);
         stroke(root, middle.x, middle.y, 0, dp(260), false);
         assertTrue(activity().isFinishing());
+    }
+
+    @Test
+    @Config(sdk = 35, qualifiers = "w320dp-h640dp-mdpi")
+    public void styleBPortraitKeepsArtworkAndPlaybackControlsAlignedOnShortPhones() throws Exception {
+        context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit()
+                .putBoolean("style_b", true).commit();
+        player.setMediaItem(track("first", "Synthetic title"));
+        launch();
+        await(() -> text(R.id.audio_player_title).equals("Synthetic title"));
+        activityController.visible();
+        LinearLayout root = activity().findViewById(R.id.audio_player_root);
+        ViewCompat.dispatchApplyWindowInsets(root, new WindowInsetsCompat.Builder()
+                .setInsets(WindowInsetsCompat.Type.systemBars(), Insets.of(0, dp(24), 0, dp(24)))
+                .build());
+        layout(root, dp(320), dp(640));
+        View artwork = activity().findViewById(R.id.audio_player_b_art_frame);
+        assertTrue("Artwork should remain close to square", Math.abs(artwork.getWidth() - artwork.getHeight()) <= dp(16));
+        View queue = activity().findViewById(R.id.audio_player_queue);
+        View pill = activity().findViewById(R.id.audio_player_b_queue_container);
+        View row = (View) pill.getParent();
+        assertTrue("Queue button stays centered", Math.abs(pill.getLeft() + pill.getRight() - row.getWidth()) <= dp(2));
+        float queueBottom = pointInRoot(root, queue, 0, queue.getHeight()).y;
+        View body = activity().findViewById(R.id.audio_player_body_scroll);
+        View cover = activity().findViewById(R.id.audio_player_cover);
+        assertTrue("Queue bottom=" + queueBottom + ", root=" + root.getHeight() + ", inset=" + root.getPaddingBottom()
+                        + ", cover=" + cover.getHeight() + ", body=" + body.getHeight(),
+                queueBottom <= root.getHeight() - root.getPaddingBottom());
     }
 
     @Test
@@ -194,12 +223,13 @@ public class AudioPlayerActivityTest {
         shadowOf(Looper.getMainLooper()).idle();
 
         assertEquals(context.getString(R.string.audio_untitled), text(R.id.audio_player_title));
+        assertNoMuteControls();
         assertEquals("", text(R.id.audio_player_artist));
         assertEquals("0:00", text(R.id.audio_player_elapsed));
         assertEquals("0:00", text(R.id.audio_player_duration));
         for (int id : new int[]{R.id.audio_player_play, R.id.audio_player_previous,
                 R.id.audio_player_next, R.id.audio_player_queue, R.id.audio_player_save,
-                R.id.audio_player_mute, R.id.audio_player_shuffle, R.id.audio_player_repeat,
+                R.id.audio_player_shuffle, R.id.audio_player_repeat,
                 R.id.audio_player_download, R.id.audio_player_menu, R.id.audio_player_seek}) {
             assertFalse("Empty queue action " + id, activity().findViewById(id).isEnabled());
         }
@@ -247,10 +277,7 @@ public class AudioPlayerActivityTest {
         await(() -> player.getRepeatMode() == Player.REPEAT_MODE_ONE);
         await(() -> activity().findViewById(R.id.audio_player_repeat_one).getVisibility() == View.VISIBLE);
 
-        click(R.id.audio_player_mute);
-        await(() -> player.getVolume() == 0);
-        click(R.id.audio_player_mute);
-        await(() -> Math.abs(player.getVolume() - 0.42f) < 0.001f);
+        assertEquals("Player controls must not alter system or player volume", 0.42f, player.getVolume(), 0.001f);
         assertEquals(1, TestAudioPlayerActivity.connectCalls.get());
     }
 
@@ -499,6 +526,13 @@ public class AudioPlayerActivityTest {
         Rect thumb = seek.getThumb().getBounds();
         return pointInRoot(root, seek, seek.getPaddingLeft() - seek.getThumbOffset() + thumb.exactCenterX(),
                 seek.getPaddingTop() + thumb.exactCenterY());
+    }
+
+    private void assertNoMuteControls() {
+        ArrayList<View> muteControls = new ArrayList<>();
+        activity().getWindow().getDecorView().findViewsWithText(muteControls,
+                context.getString(R.string.audio_player_mute), View.FIND_VIEWS_WITH_CONTENT_DESCRIPTION);
+        assertTrue("The player should not expose a software mute button", muteControls.isEmpty());
     }
 
     private static PointF seekPoint(View root, SeekBar seek, float fraction, float rootY) {

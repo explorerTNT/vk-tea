@@ -6,6 +6,31 @@
     android:background="?attr/teaAudioSurface"
     android:orientation="vertical">
 
+    <LinearLayout android:id="@+id/audio_inline_search_bar"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginStart="12dp" android:layout_marginTop="8dp" android:layout_marginEnd="12dp"
+        android:gravity="center_vertical" android:orientation="horizontal">
+        <EditText android:id="@+id/audio_inline_search_input"
+            android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1"
+            android:singleLine="true" android:saveEnabled="false" android:importantForAutofill="no" android:inputType="text" android:imeOptions="actionSearch"
+            android:maxLength="255" android:hint="@string/audio_list_search_hint"
+            android:textSize="15sp" android:paddingStart="14dp" android:paddingEnd="14dp" />
+        <ImageButton android:id="@+id/audio_inline_search_clear"
+            android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@android:drawable/ic_menu_close_clear_cancel"
+            android:contentDescription="@string/audio_list_search_clear"
+            app:tint="?attr/teaAudioSecondary" />
+    </LinearLayout>
+
+    <HorizontalScrollView android:id="@+id/audio_inline_suggestions_scroll"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:fillViewport="false" android:scrollbars="none" android:visibility="gone">
+        <LinearLayout android:id="@+id/audio_inline_suggestions"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:paddingStart="12dp" android:paddingEnd="12dp" />
+    </HorizontalScrollView>
+
     <TextView
         android:id="@+id/audio_source_label"
         android:layout_width="match_parent"

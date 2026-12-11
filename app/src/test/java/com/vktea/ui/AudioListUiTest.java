@@ -713,18 +713,88 @@ public class AudioListUiTest {
         repository.success(new VkAudioPage(3, Arrays.asList(track(1, "First", "Artist"),
                 track(2, "Second", "Target artist"), track(3, "Third", "Artist")), 3));
         fragment.showAudioSearch();
-        EditText input = findInput(ShadowDialog.getLatestDialog().getWindow().getDecorView());
+        EditText input = root().findViewById(R.id.audio_inline_search_input);
         assertNotNull(input);
         input.setText("TARGET ARTIST");
         assertEquals(1, list().getAdapter().getItemCount());
         assertEquals(1, repository.calls.size());
-        ShadowDialog.getLatestDialog().dismiss();
-
         clickRow(0);
 
         assertEquals(3, playback.items.size());
         assertEquals(1, playback.currentIndex);
         assertEquals("vk-audio:17_2", playback.items.get(playback.currentIndex).mediaId);
+    }
+
+    @Test public void inlineSearchDebouncesAndCancelsStaleVkRequests() {
+        repository.success(new VkAudioPage(2, Arrays.asList(track(1, "First", "Artist"),
+                track(2, "Second", "Target artist")), 2));
+        fragment.showAudioSearch();
+        EditText input = root().findViewById(R.id.audio_inline_search_input);
+        input.setText("t");
+        shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+        assertTrue(repository.searchQueries.isEmpty());
+        input.setText("ta");
+        input.setText("tar");
+        assertTrue(repository.searchQueries.isEmpty());
+        shadowOf(Looper.getMainLooper()).idleFor(700, TimeUnit.MILLISECONDS);
+        assertEquals(Collections.singletonList("tar"), repository.searchQueries);
+        Call stale = repository.last();
+        input.setText("target");
+        assertTrue(stale.canceled);
+        stale.callback.onSuccess(new VkAudioPage(1, Collections.singletonList(track(7, "Stale", "Artist")), 1));
+        shadowOf(Looper.getMainLooper()).idleFor(700, TimeUnit.MILLISECONDS);
+        assertEquals(Arrays.asList("tar", "target"), repository.searchQueries);
+        assertEquals("target", model.getQuery());
+        assertEquals(0, playback.replacements);
+    }
+
+    @Test public void pendingInlineSearchIsDroppedWhenTheSessionChanges() {
+        repository.success(new VkAudioPage(1, Collections.singletonList(track(1, "First", "Artist")), 1));
+        fragment.showAudioSearch();
+        EditText input = root().findViewById(R.id.audio_inline_search_input);
+        input.setText("Artist");
+        Session.save(activity, "other-synthetic-token", "2");
+        shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+        assertTrue(repository.searchQueries.isEmpty());
+        assertEquals("", input.getText().toString());
+        assertEquals(0, playback.replacements);
+    }
+
+    @Test public void leavingScreenCancelsAnInFlightSearch() {
+        repository.success(new VkAudioPage(0, Collections.emptyList(), 0));
+        fragment.showAudioSearch();
+        ((EditText) root().findViewById(R.id.audio_inline_search_input)).setText("target");
+        shadowOf(Looper.getMainLooper()).idleFor(700, TimeUnit.MILLISECONDS);
+        Call pending = repository.last();
+        controller.pause().stop();
+        assertTrue(pending.canceled);
+        pending.callback.onSuccess(new VkAudioPage(1, Collections.singletonList(track(3, "Stale", "Artist")), 1));
+        assertFalse(model.getCurrentState().loading);
+        assertTrue(model.getCurrentState().items.isEmpty());
+    }
+
+    @Test public void recommendationChipUsesActualRepositoryAction() {
+        repository.success(new VkAudioPage(1, Collections.singletonList(track(1, "First", "Artist")), 1));
+        fragment.showAudioSearch();
+        ViewGroup hints = root().findViewById(R.id.audio_inline_suggestions);
+        assertTrue(hints.getChildCount() > 0);
+        hints.getChildAt(0).performClick();
+        assertEquals(1, repository.personalRequests);
+        assertTrue(model.isPersonalRecommendations());
+    }
+
+    @Test public void rateLimitedInlineSearchWaitsForExplicitRetry() {
+        repository.success(new VkAudioPage(0, Collections.emptyList(), 0));
+        fragment.showAudioSearch();
+        EditText input = root().findViewById(R.id.audio_inline_search_input);
+        input.setText("target");
+        shadowOf(Looper.getMainLooper()).idleFor(700, TimeUnit.MILLISECONDS);
+        assertEquals(Collections.singletonList("target"), repository.searchQueries);
+        repository.error(new VkAudioError(VkAudioError.Kind.RATE_LIMITED, 6, 429));
+        shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.MINUTES);
+        assertEquals(1, repository.searchQueries.size());
+        root().findViewById(R.id.audio_list_retry).performClick();
+        assertEquals(Arrays.asList("target", "target"), repository.searchQueries);
     }
 
     @Test public void styleBSearchAndPlaylistPickerKeepRealFilteringAndNavigation() throws Exception {
@@ -733,18 +803,18 @@ public class AudioListUiTest {
         boolean old = prefs.getBoolean("style_b", false);
         prefs.edit().putBoolean("style_b", true).commit();
         try {
+            controller.recreate();
+            activity = controller.get();
+            fragment = (CatalogFragment) activity.getSupportFragmentManager().findFragmentById(R.id.content);
             repository.success(new VkAudioPage(2, Arrays.asList(track(1, "First", "Artist"),
                     track(2, "Second", "Target")), 2));
             fragment.showAudioSearch();
-            AlertDialog search = (AlertDialog) ShadowDialog.getLatestDialog();
-            EditText input = findInput(search.getWindow().getDecorView());
+            EditText input = root().findViewById(R.id.audio_inline_search_input);
             assertEquals(0xFFF9F5FB, input.getCurrentTextColor());
             assertNotNull(input.getBackground());
             input.setText("Target");
             assertEquals(1, list().getAdapter().getItemCount());
             assertEquals(1, repository.calls.size());
-            search.dismiss();
-
             java.lang.reflect.Method show = AudioFragment.class.getDeclaredMethod("showPlaylists", VkAudioTrack.class);
             show.setAccessible(true);
             show.invoke(fragment, new Object[]{null});
@@ -851,6 +921,7 @@ public class AudioListUiTest {
 
     static class FakeRepository implements VkAudioRepository {
         final List<Call> calls = new ArrayList<>();
+        final List<String> searchQueries = new ArrayList<>();
         final List<Integer> playlistOffsets = new ArrayList<>();
         final List<Callback<VkAudioPlaylistPage>> playlistCallbacks = new ArrayList<>();
         int playlistChanges;
@@ -895,6 +966,10 @@ public class AudioListUiTest {
             Call call = new Call(offset, callback);
             calls.add(call);
             return call;
+        }
+        @Override public Request search(String query, int offset, int count, Callback<VkAudioPage> callback) {
+            searchQueries.add(query);
+            return getMyAudio(offset, count, callback);
         }
         @Override public Request getPersonalRecommendations(Callback<VkAudioPage> callback) {
             personalRequests++;

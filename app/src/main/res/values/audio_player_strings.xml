@@ -8,7 +8,6 @@
     <string name="audio_player_save">Сохранить</string>
     <string name="audio_player_unsave">Убрать из сохранённых</string>
     <string name="audio_player_mute">Выключить звук</string>
-    <string name="audio_player_unmute">Включить звук</string>
     <string name="audio_player_shuffle">Случайный порядок</string>
     <string name="audio_player_repeat_off">Повтор выключен</string>
     <string name="audio_player_repeat_all">Повтор очереди</string>

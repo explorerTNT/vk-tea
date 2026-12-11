@@ -55,7 +55,6 @@ import java.util.concurrent.Future;
 public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
     private static final int SEEK_STEPS = 1000;
     private static final int MAX_ARTWORK_BYTES = 8 * 1024 * 1024;
-    private static final String STATE_AUDIBLE_VOLUME = "audio_player_audible_volume";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable downloadTick = new Runnable() {
@@ -109,7 +108,6 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
     private boolean started;
     private boolean connectionFailed;
     private boolean draggingSeek;
-    private float audibleVolume = 1f;
     private int topInset;
     private boolean styleB;
 
@@ -129,7 +127,6 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
     private ImageButton play;
     private ImageButton next;
     private View queue;
-    private ImageButton mute;
     private ImageButton shuffle;
     private ImageButton repeat;
     private View repeatOne;
@@ -160,9 +157,6 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
         WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView())
                 .setAppearanceLightNavigationBars(false);
         setContentView(styleB ? R.layout.activity_audio_player_b : R.layout.activity_audio_player);
-        if (savedInstanceState != null) {
-            audibleVolume = savedInstanceState.getFloat(STATE_AUDIBLE_VOLUME, 1f);
-        }
         bindViews();
         if (styleB) findViewById(R.id.audio_player_b_art_frame).setClipToOutline(true);
         bindActions();
@@ -209,7 +203,6 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
         play = findViewById(R.id.audio_player_play);
         next = findViewById(R.id.audio_player_next);
         queue = findViewById(R.id.audio_player_queue);
-        mute = findViewById(R.id.audio_player_mute);
         shuffle = findViewById(R.id.audio_player_shuffle);
         repeat = findViewById(R.id.audio_player_repeat);
         repeatOne = findViewById(R.id.audio_player_repeat_one);
@@ -263,17 +256,6 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
         });
         repeat.setOnClickListener(view -> {
             if (controller != null) AudioUi.toggleRepeat(controller);
-        });
-        mute.setOnClickListener(view -> {
-            if (hasCommand(Player.COMMAND_GET_VOLUME) && hasCommand(Player.COMMAND_SET_VOLUME)) {
-                float volume = controller.getVolume();
-                if (volume > 0) {
-                    audibleVolume = volume;
-                    controller.setVolume(0);
-                } else {
-                    controller.setVolume(audibleVolume > 0 ? audibleVolume : 1f);
-                }
-            }
         });
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
@@ -369,12 +351,6 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
     }
 
     @Override
-    protected void onSaveInstanceState(Bundle state) {
-        state.putFloat(STATE_AUDIBLE_VOLUME, audibleVolume);
-        super.onSaveInstanceState(state);
-    }
-
-    @Override
     protected void onDestroy() {
         cancelArtwork();
         artworkExecutor.shutdownNow();
@@ -435,12 +411,6 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
         repeat.setContentDescription(getString(repeatMode == Player.REPEAT_MODE_ONE
                 ? R.string.audio_player_repeat_one : repeatMode == Player.REPEAT_MODE_ALL
                 ? R.string.audio_player_repeat_all : R.string.audio_player_repeat_off));
-        boolean canReadVolume = hasCommand(Player.COMMAND_GET_VOLUME);
-        float volume = canReadVolume ? controller.getVolume() : 1f;
-        if (canReadVolume && volume > 0) audibleVolume = volume;
-        enable(mute, hasItem && canReadVolume && hasCommand(Player.COMMAND_SET_VOLUME));
-        mute.setImageResource(volume == 0 ? R.drawable.audio_player_muted : R.drawable.audio_player_volume);
-        mute.setContentDescription(getString(volume == 0 ? R.string.audio_player_unmute : R.string.audio_player_mute));
     }
 
     private void updateProgress() {
@@ -529,7 +499,7 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
         int coverWidth = landscape ? Math.min(height, Math.round(width * 0.43f))
                 : ViewGroup.LayoutParams.MATCH_PARENT;
         int minimumControls = styleB
-                ? dp(230 + 80 * Math.max(1f, getResources().getConfiguration().fontScale))
+                ? dp(250 + 46 * Math.max(1f, getResources().getConfiguration().fontScale))
                 : dp(166 + 116 * Math.max(1f, getResources().getConfiguration().fontScale));
         int coverHeight = landscape ? ViewGroup.LayoutParams.MATCH_PARENT
                 : styleB ? Math.min(width + topInset + dp(24),
@@ -540,6 +510,24 @@ public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
             art.height = coverHeight;
             art.weight = 0;
             cover.setLayoutParams(art);
+        }
+        if (styleB) {
+            // In portrait, reserve enough room for every control on short screens.
+            // The square artwork then shrinks and stays centred inside that area.
+            View frame = findViewById(R.id.audio_player_b_art_frame);
+            FrameLayout.LayoutParams frameParams = (FrameLayout.LayoutParams) frame.getLayoutParams();
+            int measuredCoverWidth = landscape ? coverWidth : width;
+            int measuredCoverHeight = landscape ? height : coverHeight;
+            int horizontal = measuredCoverWidth - frameParams.getMarginStart() - frameParams.getMarginEnd();
+            int vertical = measuredCoverHeight - frameParams.topMargin - frameParams.bottomMargin;
+            int side = Math.max(1, Math.min(horizontal, vertical));
+            int gravity = android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL;
+            if (frameParams.width != side || frameParams.height != side || frameParams.gravity != gravity) {
+                frameParams.width = side;
+                frameParams.height = side;
+                frameParams.gravity = gravity;
+                frame.setLayoutParams(frameParams);
+            }
         }
         int controlsWidth = landscape ? 0 : ViewGroup.LayoutParams.MATCH_PARENT;
         int controlsHeight = landscape ? ViewGroup.LayoutParams.MATCH_PARENT : 0;

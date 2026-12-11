@@ -28,10 +28,9 @@
             <TextView android:id="@+id/audio_player_repeat_one" android:layout_width="12dp" android:layout_height="16dp" android:layout_gravity="center" android:background="#17131E" android:gravity="center" android:importantForAccessibility="no" android:text="@string/audio_repeat_one_indicator" android:textColor="#B781FF" android:textSize="11sp" android:visibility="gone" />
         </FrameLayout>
     </LinearLayout>
-    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:gravity="center_vertical" android:orientation="horizontal">
-        <ImageButton android:id="@+id/audio_player_mute" style="@style/audio_player_b_icon" android:layout_width="48dp" android:layout_height="48dp" android:contentDescription="@string/audio_player_mute" android:src="@drawable/audio_player_volume" />
-        <FrameLayout android:id="@+id/audio_player_b_queue_container" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:minHeight="48dp" android:background="@drawable/audio_player_b_pill">
-            <TextView android:id="@+id/audio_player_queue" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:gravity="center" android:paddingStart="8dp" android:paddingEnd="8dp" android:drawablePadding="8dp" app:drawableStartCompat="@drawable/audio_player_queue" app:drawableTint="#F9F7FC" android:contentDescription="@string/audio_player_queue" android:ellipsize="end" android:maxLines="1" android:text="@string/audio_player_b_queue_label" android:textColor="#F9F7FC" android:textSize="14sp" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="48dp" android:gravity="center" android:orientation="horizontal">
+        <FrameLayout android:id="@+id/audio_player_b_queue_container" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minHeight="48dp" android:background="@drawable/audio_player_b_pill">
+            <TextView android:id="@+id/audio_player_queue" android:layout_width="wrap_content" android:layout_height="wrap_content" android:minWidth="152dp" android:minHeight="48dp" android:gravity="center" android:paddingStart="16dp" android:paddingEnd="16dp" android:drawablePadding="8dp" app:drawableStartCompat="@drawable/audio_player_queue" app:drawableTint="#F9F7FC" android:contentDescription="@string/audio_player_queue" android:ellipsize="end" android:maxLines="1" android:text="@string/audio_player_b_queue_label" android:textColor="#F9F7FC" android:textSize="14sp" />
         </FrameLayout>
     </LinearLayout>
 </LinearLayout>

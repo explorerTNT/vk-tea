@@ -14,6 +14,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.vktea.R;
 import com.vktea.audio.AudioUi;
+import com.vktea.audio.AudioListArtwork;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -51,6 +52,7 @@ final class AudioQueueAdapter extends RecyclerView.Adapter<AudioQueueAdapter.Hol
     void submit(List<MediaItem> items, String selectedMediaId) {
         library.clear();
         library.addAll(items);
+        if (AppearanceSettings.isStyleB(context)) AudioListArtwork.prefetch(items);
         rebuild(selectedMediaId);
     }
 
@@ -131,6 +133,11 @@ final class AudioQueueAdapter extends RecyclerView.Adapter<AudioQueueAdapter.Hol
     }
 
     @Override public int getItemCount() { return visible.size(); }
+
+    @Override public void onViewRecycled(@NonNull Holder holder) {
+        if (holder.artwork != null) AudioStyleBArtwork.clear(holder.artwork);
+        super.onViewRecycled(holder);
+    }
 
     final class Holder extends RecyclerView.ViewHolder {
         final TextView title;

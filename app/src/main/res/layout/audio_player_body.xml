@@ -127,9 +127,6 @@
         android:gravity="center"
         android:orientation="horizontal">
 
-        <ImageButton android:id="@+id/audio_player_mute" style="@style/audio_player_icon"
-            android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1"
-            android:contentDescription="@string/audio_player_mute" android:src="@drawable/audio_player_volume" />
         <ImageButton android:id="@+id/audio_player_shuffle" style="@style/audio_player_icon"
             android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1"
             android:contentDescription="@string/audio_player_shuffle" android:src="@drawable/audio_player_shuffle" />

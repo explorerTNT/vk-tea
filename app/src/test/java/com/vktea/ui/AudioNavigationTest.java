@@ -311,16 +311,14 @@ public class AudioNavigationTest {
         AudioFragment fragment = (AudioFragment) currentFragment();
         VkAudioViewModel model = new ViewModelProvider(fragment).get(VkAudioViewModel.class);
         fragment.showAudioSearch();
-        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
-        EditText input = findInput(dialog.getWindow().getDecorView());
+        EditText input = fragment.requireView().findViewById(R.id.audio_inline_search_input);
         assertNotNull(input);
         input.setText("Edited synthetic text");
-        dialog.dismiss();
         shadowOf(android.os.Looper.getMainLooper()).idle();
         Bundle saved = new Bundle();
         fragment.onSaveInstanceState(saved);
         assertFalse(saved.containsKey("audio_search_query"));
-        assertEquals("Synthetic Artist", model.getQuery());
+        assertFalse(model.isSearch()); // Editing immediately cancels the previous request.
         int libraryCalls = OfflineCatalogRepository.libraryCalls;
         Session.save(activity(), "synthetic-new-token", "2");
         shadowOf(android.os.Looper.getMainLooper()).idle();
