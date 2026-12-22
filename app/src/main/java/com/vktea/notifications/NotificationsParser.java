@@ -61,6 +61,7 @@ final class NotificationsParser {
             // likes to a comment. Grouped feedback IDs identify actors, not comments.
             long commentId = 0;
             if (("comment_post".equals(type) || "mention_comments".equals(type)
+                    || "comment_photo".equals(type) || "mention_comment_photo".equals(type)
                     || ("reply_comment".equals(type) && wallParent != parent))
                     && feedback != null && feedback.optJSONArray("items") == null)
                 commentId = Math.max(0, feedback.optLong("id", feedback.optLong("cid", 0)));

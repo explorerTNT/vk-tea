@@ -28,21 +28,26 @@ import com.vktea.util.RuDate;
 import com.vktea.util.VkTextUtils;
 
 import org.json.JSONArray;
+import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.net.URLEncoder;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 
 public class PostActivity extends com.vktea.ui.TeaActivity {
 
     public static Post currentPost;
 
     public static void start(android.content.Context ctx, Post post) {
+        long session = com.vktea.auth.Session.generation();
         currentPost = post;
-        ctx.startActivity(new Intent(ctx, PostActivity.class));
+        ctx.startActivity(new Intent(ctx, PostActivity.class).putExtra("post_session_generation", session));
     }
 
     public static void startById(android.content.Context ctx, long ownerId, long postId) {
@@ -63,14 +68,26 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
     private RecyclerView list;
     private long replyToComment = 0;
     private String replyToName = "";
+    private final AtomicLong commentRequestGeneration = new AtomicLong();
+    private long activitySession;
+    private final Runnable sessionListener = this::closeForChangedSession;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        activitySession = com.vktea.auth.Session.generation();
+        com.vktea.auth.Session.addChangeListener(sessionListener);
         setContentView(com.vktea.ui.AppearanceSettings.isStyleB(this)
                 ? R.layout.activity_post_style_b : R.layout.activity_post);
 
         post = currentPost;
+        if (post != null && getIntent().hasExtra("post_session_generation")
+                && getIntent().getLongExtra("post_session_generation", -1) != activitySession) {
+            if (currentPost == post) currentPost = null;
+            post = null;
+            finish();
+            return;
+        }
         if (post == null) {
             long ownerId = getIntent().getLongExtra("owner_id", 0);
             long postId = getIntent().getLongExtra("post_id", 0);
@@ -99,6 +116,7 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
         View send = findViewById(R.id.post_send);
         EditText input = findViewById(R.id.post_input);
         send.setOnClickListener(v -> {
+            if (!ensureCurrentSession()) return;
             String text = input.getText().toString().trim();
             if (text.isEmpty()) {
                 return;
@@ -110,6 +128,40 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
         if (post != null) loadComments();
     }
 
+    @Override protected void onResume() {
+        super.onResume();
+        ensureCurrentSession();
+    }
+
+    @Override protected void onDestroy() {
+        com.vktea.auth.Session.removeChangeListener(sessionListener);
+        commentRequestGeneration.incrementAndGet();
+        super.onDestroy();
+    }
+
+    @Override public boolean dispatchTouchEvent(android.view.MotionEvent event) {
+        return !ensureCurrentSession() || super.dispatchTouchEvent(event);
+    }
+
+    private boolean ensureCurrentSession() {
+        if (activitySession == com.vktea.auth.Session.generation()) return true;
+        closeForChangedSession();
+        return false;
+    }
+
+    private void closeForChangedSession() {
+        if (activitySession == com.vktea.auth.Session.generation()) return;
+        commentRequestGeneration.incrementAndGet();
+        if (currentPost == post) currentPost = null;
+        post = null;
+        if (list != null) list.setAdapter(null);
+        EditText input = findViewById(R.id.post_input);
+        if (input != null) { input.setText(""); input.setEnabled(false); }
+        View send = findViewById(R.id.post_send);
+        if (send != null) send.setEnabled(false);
+        finish();
+    }
+
     private String listMethod() {
         return post != null && post.likeType == Post.TYPE_PHOTO ? "photos.getComments" : "wall.getComments";
     }
@@ -119,6 +171,7 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
     }
 
     private void loadPost(long ownerId, long postId) {
+        final long session = com.vktea.auth.Session.generation();
         VKApi.get(this, "wall.getById",
                 "posts=" + ownerId + "_" + postId + "&extended=1&copy_history_depth=1",
                 new VKApi.Callback() {
@@ -149,6 +202,7 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
                                     + (items == null ? "null" : String.valueOf(items.length())));
                             if (items == null || items.length() == 0) {
                                 runOnUiThread(() -> {
+                                    if (!isCurrentPostSession(session)) return;
                                     android.widget.Toast.makeText(PostActivity.this,
                                             "Запись недоступна", android.widget.Toast.LENGTH_SHORT).show();
                                     finish();
@@ -227,6 +281,7 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
                             }
 
                             runOnUiThread(() -> {
+                                if (!isCurrentPostSession(session)) return;
                                 int previousCount = adapter == null ? 0 : adapter.getItemCount();
                                 post = loaded;
                                 if (adapter != null) {
@@ -238,6 +293,7 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
                         } catch (Exception e) {
                             android.util.Log.e("VKTea", "loadPost failed", e);
                             runOnUiThread(() -> {
+                                if (!isCurrentPostSession(session)) return;
                                 android.widget.Toast.makeText(PostActivity.this,
                                         "Не удалось загрузить запись", android.widget.Toast.LENGTH_SHORT).show();
                                 finish();
@@ -249,6 +305,7 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
                     public void error(Exception e) {
                         android.util.Log.e("VKTea", "wall.getById request failed", e);
                         runOnUiThread(() -> {
+                            if (!isCurrentPostSession(session)) return;
                             android.widget.Toast.makeText(PostActivity.this,
                                     "Не удалось загрузить запись", android.widget.Toast.LENGTH_SHORT).show();
                             finish();
@@ -257,93 +314,156 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
                 });
     }
 
+    private boolean isCurrentPostSession(long session) {
+        return session == com.vktea.auth.Session.generation() && !isFinishing() && !isDestroyed();
+    }
+
     private void loadComments() {
+        final long request = commentRequestGeneration.incrementAndGet();
+        final long session = com.vktea.auth.Session.generation();
+        final Post requestedPost = post;
         requestComments(new VKApi.Callback() {
             @Override
             public void success(JSONObject response) {
-                applyComments(response);
+                applyComments(response, request, session, requestedPost);
             }
 
             @Override
             public void error(Exception e) {
-                if (getIntent().getLongExtra("target_comment_id", 0) > 0) {
-                    runOnUiThread(() -> android.widget.Toast.makeText(PostActivity.this,
-                            R.string.post_target_comment_unavailable, android.widget.Toast.LENGTH_LONG).show());
-                }
+                runOnUiThread(() -> {
+                    if (isCurrentCommentsRequest(request, session, requestedPost)
+                            && getIntent().getLongExtra("target_comment_id", 0) > 0) {
+                        Toast.makeText(PostActivity.this, R.string.post_target_comment_unavailable,
+                                Toast.LENGTH_LONG).show();
+                    }
+                });
             }
         });
     }
 
     protected void requestComments(VKApi.Callback callback) {
         long target = getIntent().getLongExtra("target_comment_id", 0);
-        VKApi.get(this, listMethod(),
-                "owner_id=" + post.likeOwnerId + "&" + idParam() + "=" + post.likeItemId
-                        + "&need_likes=1&count=50&extended=1&sort=asc"
-                        + (target > 0 && post.likeType != Post.TYPE_PHOTO ? "&start_comment_id=" + target : ""),
-                callback);
+        VKApi.get(this, listMethod(), commentsRequestParams(post, target), callback);
     }
 
-    private void applyComments(JSONObject response) {
+    static String commentsRequestParams(Post post, long target) {
+        boolean photo = post.likeType == Post.TYPE_PHOTO;
+        return "owner_id=" + post.likeOwnerId + "&" + (photo ? "photo_id" : "post_id") + "=" + post.likeItemId
+                        + "&need_likes=1&count=50&extended=1&sort=asc"
+                        + (!photo ? "&thread_items_count=10" : "")
+                        + (target > 0 && !photo ? "&start_comment_id=" + target : "");
+    }
+
+    private boolean isCurrentCommentsRequest(long request, long session, Post requestedPost) {
+        return request == commentRequestGeneration.get()
+                && session == com.vktea.auth.Session.generation() && post == requestedPost
+                && !isFinishing() && !isDestroyed();
+    }
+
+    private void applyComments(JSONObject response, long request, long session, Post requestedPost) {
         try {
-            JSONObject data = response.getJSONObject("response");
-            Map<Long, String[]> profiles = new HashMap<>();
-            JSONArray parr = data.optJSONArray("profiles");
-            if (parr == null) parr = response.optJSONArray("profiles");
-            if (parr != null) {
-                for (int i = 0; i < parr.length(); i++) {
-                    JSONObject p = parr.getJSONObject(i);
-                    profiles.put(p.getLong("id"), new String[]{
-                            p.optString("first_name") + " " + p.optString("last_name"),
-                            p.optString("photo_100", p.optString("photo_50", ""))});
-                }
-            }
-            JSONArray garr = data.optJSONArray("groups");
-            if (garr == null) garr = response.optJSONArray("groups");
-            if (garr != null) {
-                for (int i = 0; i < garr.length(); i++) {
-                    JSONObject g = garr.getJSONObject(i);
-                    profiles.put(-g.getLong("id"), new String[]{
-                            g.optString("name"), g.optString("photo_100", "")});
-                }
-            }
-            List<Comment> comments = new ArrayList<>();
-            JSONArray items = data.getJSONArray("items");
-            for (int i = 0; i < items.length(); i++) {
-                JSONObject c = items.getJSONObject(i);
-                long fromId = c.optLong("from_id", 0);
-                String[] src = profiles.containsKey(fromId) ? profiles.get(fromId) : new String[]{"", ""};
-                JSONObject cl = c.optJSONObject("likes");
-                comments.add(new Comment(c.getLong("id"), fromId,
-                        src[0], src[1], c.optString("text", ""),
-                        c.optLong("date", 0),
-                        cl != null ? cl.optInt("count", 0) : 0,
-                        cl != null && cl.optInt("user_likes", 0) == 1));
-            }
+            List<Comment> comments = parseComments(response);
             runOnUiThread(() -> {
+                if (!isCurrentCommentsRequest(request, session, requestedPost)) return;
                 adapter.setComments(comments);
                 long target = getIntent().getLongExtra("target_comment_id", 0);
-                int position = -1;
-                if (target > 0) {
-                    for (int i = 0; i < comments.size(); i++) {
-                        if (comments.get(i).id == target) { position = i + 1; break; }
-                    }
-                }
+                int position = commentPosition(comments, target);
                 if (position >= 0) list.scrollToPosition(position);
                 else {
-                    if (target > 0) android.widget.Toast.makeText(this, R.string.post_target_comment_unavailable,
-                            android.widget.Toast.LENGTH_LONG).show();
-                    if (!comments.isEmpty()) list.scrollToPosition(comments.size());
+                    if (target > 0) Toast.makeText(this, R.string.post_target_comment_unavailable,
+                            Toast.LENGTH_LONG).show();
+                    else if (!comments.isEmpty()) list.scrollToPosition(comments.size());
                 }
             });
         } catch (Exception ignored) {
-            if (getIntent().getLongExtra("target_comment_id", 0) > 0) {
-                runOnUiThread(() -> android.widget.Toast.makeText(PostActivity.this,
-                        R.string.post_target_comment_unavailable, android.widget.Toast.LENGTH_LONG).show());
-            }
+            runOnUiThread(() -> {
+                if (isCurrentCommentsRequest(request, session, requestedPost)
+                        && getIntent().getLongExtra("target_comment_id", 0) > 0) {
+                    Toast.makeText(PostActivity.this, R.string.post_target_comment_unavailable,
+                            Toast.LENGTH_LONG).show();
+                }
+            });
         }
     }
 
+    static int commentPosition(List<Comment> comments, long target) {
+        if (target <= 0) return -1;
+        for (int i = 0; i < comments.size(); i++) {
+            if (comments.get(i).id == target) return i + 1; // first row is the post
+        }
+        return -1;
+    }
+
+    static List<Comment> parseComments(JSONObject response) throws JSONException {
+        JSONObject data = response.getJSONObject("response");
+        Map<Long, String[]> profiles = new HashMap<>();
+        JSONArray parr = data.optJSONArray("profiles");
+        if (parr == null) parr = response.optJSONArray("profiles");
+        if (parr != null) {
+            for (int i = 0; i < parr.length(); i++) {
+                JSONObject p = parr.getJSONObject(i);
+                profiles.put(p.getLong("id"), new String[]{
+                        p.optString("first_name") + " " + p.optString("last_name"),
+                        p.optString("photo_100", p.optString("photo_50", ""))});
+            }
+        }
+        JSONArray garr = data.optJSONArray("groups");
+        if (garr == null) garr = response.optJSONArray("groups");
+        if (garr != null) {
+            for (int i = 0; i < garr.length(); i++) {
+                JSONObject g = garr.getJSONObject(i);
+                profiles.put(-g.getLong("id"), new String[]{
+                        g.optString("name"), g.optString("photo_100", "")});
+            }
+        }
+        List<Comment> comments = new ArrayList<>();
+        Set<Long> seen = new HashSet<>();
+        JSONArray items = data.getJSONArray("items");
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject parent = items.optJSONObject(i);
+            if (parent == null) continue;
+            int parentIndex = comments.size();
+            addComment(comments, seen, profiles, parent, false);
+            if (comments.size() == parentIndex) continue;
+            JSONObject thread = parent.optJSONObject("thread");
+            JSONArray replies = thread == null ? null : thread.optJSONArray("items");
+            int beforeReplies = comments.size();
+            if (replies != null) {
+                for (int j = 0; j < replies.length(); j++) {
+                    JSONObject reply = replies.optJSONObject(j);
+                    if (reply != null) addComment(comments, seen, profiles, reply, true);
+                }
+            }
+            Comment parentComment = comments.get(parentIndex);
+            parentComment.totalReplies = thread == null ? 0 : Math.max(0, thread.optInt("count", 0));
+            parentComment.shownReplies = comments.size() - beforeReplies;
+        }
+        return comments;
+    }
+
+    private static void addComment(List<Comment> comments, Set<Long> seen,
+                                   Map<Long, String[]> profiles, JSONObject json, boolean nested) {
+        long id = json.optLong("id", 0);
+        if (id <= 0 || !seen.add(id)) return;
+        long fromId = json.optLong("from_id", 0);
+        String[] src = profiles.containsKey(fromId) ? profiles.get(fromId) : new String[]{"", ""};
+        JSONObject likes = json.optJSONObject("likes");
+        Comment comment = new Comment(id, fromId, src[0], src[1], json.optString("text", ""),
+                json.optLong("date", 0), likes == null ? 0 : likes.optInt("count", 0),
+                likes != null && likes.optInt("user_likes", 0) == 1, nested);
+        JSONArray attachments = json.optJSONArray("attachments");
+        comment.hasAttachments = attachments != null && attachments.length() > 0;
+        comments.add(comment);
+    }
+
+    static String commentLikeParams(Post post, long commentId) {
+        String type = post.likeType == Post.TYPE_PHOTO ? "photo_comment" : "comment";
+        return "type=" + type + "&owner_id=" + post.likeOwnerId + "&item_id=" + commentId;
+    }
+
     private void sendComment(String text) {
+        if (!ensureCurrentSession()) return;
+        final long session = activitySession;
         String method = post.likeType == Post.TYPE_PHOTO ? "photos.createComment" : "wall.createComment";
         VKApi.get(this, method,
                 "owner_id=" + post.likeOwnerId + "&" + idParam() + "=" + post.likeItemId
@@ -352,15 +472,20 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
                 new VKApi.Callback() {
                     @Override
                     public void success(JSONObject response) {
-                        replyToComment = 0;
-                        replyToName = "";
-                        loadComments();
+                        runOnUiThread(() -> {
+                            if (!isCurrentPostSession(session)) return;
+                            replyToComment = 0;
+                            replyToName = "";
+                            loadComments();
+                        });
                     }
 
                     @Override
                     public void error(Exception e) {
-                        runOnUiThread(() -> Toast.makeText(PostActivity.this,
-                                R.string.send_failed, Toast.LENGTH_SHORT).show());
+                        runOnUiThread(() -> {
+                            if (isCurrentPostSession(session)) Toast.makeText(PostActivity.this,
+                                    R.string.send_failed, Toast.LENGTH_SHORT).show();
+                        });
                     }
                 });
     }
@@ -382,9 +507,17 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
         final long date;
         int likes;
         boolean liked;
+        final boolean nested;
+        boolean hasAttachments;
+        int totalReplies, shownReplies;
 
         Comment(long id, long fromId, String author, String avatar, String text,
                 long date, int likes, boolean liked) {
+            this(id, fromId, author, avatar, text, date, likes, liked, false);
+        }
+
+        Comment(long id, long fromId, String author, String avatar, String text,
+                long date, int likes, boolean liked, boolean nested) {
             this.id = id;
             this.fromId = fromId;
             this.author = author;
@@ -393,6 +526,7 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
             this.date = date;
             this.likes = likes;
             this.liked = liked;
+            this.nested = nested;
         }
     }
 
@@ -434,11 +568,20 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
             } else {
                 Comment c = comments.get(position - 1);
                 CommentHolder ch = (CommentHolder) holder;
+                int indent = c.nested ? Math.round(32 * ch.itemView.getResources().getDisplayMetrics().density) : 0;
+                ch.itemView.setPaddingRelative(ch.paddingStart + indent, ch.paddingTop,
+                        ch.paddingEnd, ch.paddingBottom);
                 ch.author.setText(c.author);
-                ch.text.setText(VkTextUtils.parse(c.text,
+                String commentText = c.text.trim().isEmpty() && c.hasAttachments
+                        ? getString(R.string.chat_attachment_unknown) : c.text;
+                ch.text.setText(VkTextUtils.parse(commentText,
                         com.vktea.ui.TeaColors.get(ch.text.getContext(), R.color.post_name),
-                        url -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)))));
+                        url -> { if (ensureCurrentSession()) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }));
                 ch.text.setMovementMethod(LinkMovementMethod.getInstance());
+                boolean incomplete = c.totalReplies > c.shownReplies;
+                ch.threadSummary.setVisibility(incomplete ? View.VISIBLE : View.GONE);
+                ch.threadSummary.setText(incomplete
+                        ? getString(R.string.post_thread_partial, c.shownReplies, c.totalReplies) : "");
                 ch.time.setText(RuDate.format(c.date));
                 ch.likes.setText(c.likes > 0 ? FeedAdapter.formatCount(c.likes) : "");
                 int color = com.vktea.ui.TeaColors.get(ch.likes.getContext(),
@@ -447,6 +590,7 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
                 androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(ch.likes, android.content.res.ColorStateList.valueOf(color));
                 ch.likes.setOnClickListener(v -> toggleCommentLike(c, ch));
                 ch.itemView.setOnClickListener(v -> {
+                    if (!ensureCurrentSession()) return;
                     replyToComment = c.id;
                     replyToName = c.author;
                     EditText input = findViewById(R.id.post_input);
@@ -457,24 +601,37 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
                     Glide.with(ch.avatar).load(c.avatar)
                             .apply(RequestOptions.circleCropTransform())
                             .into(ch.avatar);
+                } else {
+                    Glide.with(ch.avatar).clear(ch.avatar);
+                    ch.avatar.setImageDrawable(null);
                 }
             }
         }
 
         private void toggleCommentLike(Comment c, CommentHolder ch) {
+            if (!ensureCurrentSession()) return;
+            final long session = activitySession;
             VKApi.get(PostActivity.this, c.liked ? "likes.delete" : "likes.add",
-                    "type=comment&owner_id=" + c.fromId + "&item_id=" + c.id,
+                    commentLikeParams(post, c.id),
                     new VKApi.Callback() {
                         @Override
                         public void success(JSONObject response) {
-                            c.liked = !c.liked;
-                            c.likes += c.liked ? 1 : -1;
-                            runOnUiThread(() -> notifyItemChanged(comments.indexOf(c) + 1));
+                            runOnUiThread(() -> {
+                                if (!isCurrentPostSession(session)) return;
+                                int position = comments.indexOf(c);
+                                if (position < 0) return;
+                                c.liked = !c.liked;
+                                c.likes += c.liked ? 1 : -1;
+                                notifyItemChanged(position + 1);
+                            });
                         }
 
                         @Override
                         public void error(Exception e) {
-                            Toast.makeText(PostActivity.this, R.string.action_failed, Toast.LENGTH_SHORT).show();
+                            runOnUiThread(() -> {
+                                if (isCurrentPostSession(session)) Toast.makeText(PostActivity.this,
+                                        R.string.action_failed, Toast.LENGTH_SHORT).show();
+                            });
                         }
                     });
         }
@@ -485,7 +642,7 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
             holder.time.setText(RuDate.format(post.date));
 
             holder.text.setText(VkTextUtils.parse(post.text, linkColor,
-                    url -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)))));
+                    url -> { if (ensureCurrentSession()) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }));
             holder.text.setMovementMethod(LinkMovementMethod.getInstance());
             holder.text.setMaxLines(Integer.MAX_VALUE);
             holder.text.setOnClickListener(null);
@@ -501,7 +658,7 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
                 holder.repostName.setText(post.repostAuthorName);
                 holder.repostTime.setText(RuDate.format(post.repostDate));
                 holder.repostText.setText(VkTextUtils.parse(post.repostText, linkColor,
-                        url -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)))));
+                        url -> { if (ensureCurrentSession()) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }));
                 holder.repostText.setMovementMethod(LinkMovementMethod.getInstance());
                 if (post.repostAuthorPhoto != null && !post.repostAuthorPhoto.isEmpty()) {
                     Glide.with(holder.repostAvatar).load(post.repostAuthorPhoto)
@@ -515,8 +672,9 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
             if (post.hasVideo()) {
                 holder.videoBlock.setVisibility(View.VISIBLE);
                 Glide.with(holder.videoPreview).load(post.videoPreview).into(holder.videoPreview);
-                holder.videoBlock.setOnClickListener(v ->
-                        VideoPlayerActivity.start(PostActivity.this, post.videoOwner, post.videoId));
+                holder.videoBlock.setOnClickListener(v -> {
+                    if (ensureCurrentSession()) VideoPlayerActivity.start(PostActivity.this, post.videoOwner, post.videoId);
+                });
             } else {
                 holder.videoBlock.setVisibility(View.GONE);
             }
@@ -540,6 +698,9 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
             androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(holder.likes, android.content.res.ColorStateList.valueOf(color));
             holder.likes.setText(post.likes > 0 ? FeedAdapter.formatCount(post.likes) : "");
             holder.likes.setOnClickListener(v -> {
+                if (!ensureCurrentSession()) return;
+                final long session = activitySession;
+                final Post likedPost = post;
                 String typeStr = post.likeType == Post.TYPE_PHOTO ? "photo" : "post";
                 String method = post.userLikes ? "likes.delete" : "likes.add";
                 post.userLikes = !post.userLikes;
@@ -554,16 +715,21 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
 
                             @Override
                             public void error(Exception e) {
-                                post.userLikes = !post.userLikes;
-                                post.likes += post.userLikes ? 1 : -1;
-                                runOnUiThread(() -> notifyItemChanged(0));
+                                runOnUiThread(() -> {
+                                    if (!isCurrentPostSession(session) || post != likedPost) return;
+                                    post.userLikes = !post.userLikes;
+                                    post.likes += post.userLikes ? 1 : -1;
+                                    notifyItemChanged(0);
+                                });
                             }
                         });
             });
             holder.comments.setText(post.comments > 0 ? FeedAdapter.formatCount(post.comments) : "");
             holder.reposts.setText(post.reposts > 0 ? FeedAdapter.formatCount(post.reposts) : "");
             holder.reposts.setEnabled(PostSharing.attachment(post).hasIdentity());
-            holder.reposts.setOnClickListener(view -> PostSharing.open(view.getContext(), post));
+            holder.reposts.setOnClickListener(view -> {
+                if (ensureCurrentSession()) PostSharing.open(view.getContext(), post);
+            });
             holder.views.setText(post.views > 0 ? FeedAdapter.formatCount(post.views) : "");
             holder.showComments.setVisibility(View.GONE);
             boolean hasPhotos = PostPhotoBatchUi.hasPhotos(post);
@@ -571,7 +737,7 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
             holder.options.setVisibility(hasPhotos ? View.VISIBLE : View.INVISIBLE);
             holder.options.setContentDescription(hasPhotos ? getString(R.string.post_photo_actions) : null);
             holder.options.setOnClickListener(hasPhotos
-                    ? view -> PostPhotoBatchUi.showOnly(view, post, boundSession) : null);
+                    ? view -> { if (ensureCurrentSession()) PostPhotoBatchUi.showOnly(view, post, boundSession); } : null);
         }
 
         @Override
@@ -654,14 +820,21 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
         final TextView time;
         final TextView text;
         final TextView likes;
+        final int paddingStart, paddingTop, paddingEnd, paddingBottom;
+        final TextView threadSummary;
 
         CommentHolder(@NonNull View itemView) {
             super(itemView);
+            paddingStart = itemView.getPaddingStart();
+            paddingTop = itemView.getPaddingTop();
+            paddingEnd = itemView.getPaddingEnd();
+            paddingBottom = itemView.getPaddingBottom();
             avatar = itemView.findViewById(R.id.comment_avatar);
             author = itemView.findViewById(R.id.comment_author);
             time = itemView.findViewById(R.id.comment_time);
             text = itemView.findViewById(R.id.comment_text);
             likes = itemView.findViewById(R.id.comment_likes);
+            threadSummary = itemView.findViewById(R.id.comment_thread_summary);
         }
     }
 }

@@ -37,6 +37,7 @@ public class PhotoSocialViewModel extends AndroidViewModel {
     private boolean loading, busy, commentsLoading, commentsLoaded, commentsOpen, repostOpen, cleared;
     private List<PhotoSocialRepository.Comment> comments = Collections.emptyList();
     private int commentsTotal, generation, commentsGeneration;
+    private long targetCommentId;
     private String commentDraft = "", repostDraft = "";
     private PhotoSocialError error;
     private Event event;
@@ -49,8 +50,10 @@ public class PhotoSocialViewModel extends AndroidViewModel {
     }
     public LiveData<State> state() { return state; }
 
-    public void select(ViewerPhoto selected) {
+    public void select(ViewerPhoto selected) { select(selected, 0); }
+    public void select(ViewerPhoto selected, long targetCommentId) {
         if (cleared || selected == null) return;
+        this.targetCommentId = Math.max(0, targetCommentId);
         if (photo != null && key(photo).equals(key(selected))) {
             if (!selected.url.isEmpty() && !selected.url.equals(photo.url)) {
                 photo = copy(photo, selected.url, photo.likes, photo.comments, photo.reposts, photo.liked);
@@ -141,7 +144,7 @@ public class PhotoSocialViewModel extends AndroidViewModel {
         if (cleared || photo == null || !photo.hasIdentity() || commentsLoading || busy) return;
         commentsLoading = true; error = null; publish();
         int selectedGeneration = generation, requestGeneration = ++commentsGeneration;
-        commentsRequest = repository.comments(photo, new PhotoSocialRepository.Callback<PhotoSocialRepository.Comments>() {
+        commentsRequest = repository.comments(photo, targetCommentId, new PhotoSocialRepository.Callback<PhotoSocialRepository.Comments>() {
             @Override public void success(PhotoSocialRepository.Comments result) {
                 if (!current(selectedGeneration) || commentsGeneration != requestGeneration) return;
                 commentsRequest = null; commentsLoading = false; commentsLoaded = true;

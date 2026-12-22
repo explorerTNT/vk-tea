@@ -210,7 +210,7 @@ public class NotificationsFragment extends Fragment {
             case PHOTO:
                 com.vktea.feed.PhotoDiscussionActivity.start(requireContext(),
                         new com.vktea.feed.ViewerPhoto("", target.itemId, target.ownerId, accessKey,
-                                0, 0, 0, false, false, false, false));
+                                0, 0, 0, false, false, false, false), event.commentId);
                 return;
             case VIDEO:
                 // The native player has no video comments; preserve the discussion link in-app.
