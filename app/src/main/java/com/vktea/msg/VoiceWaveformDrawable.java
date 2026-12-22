@@ -24,8 +24,8 @@ final class VoiceWaveformDrawable extends Drawable {
 
     VoiceWaveformDrawable(Context context, int[] values) {
         density = context.getResources().getDisplayMetrics().density;
-        trackColor = ContextCompat.getColor(context, R.color.post_time);
-        progressColor = ContextCompat.getColor(context, R.color.vk_blue);
+        trackColor = com.vktea.ui.TeaColors.get(context, R.color.post_time);
+        progressColor = com.vktea.ui.TeaColors.get(context, R.color.vk_blue);
         peaks = values == null ? new int[0] : values.clone();
         paint.setStrokeCap(Paint.Cap.ROUND);
     }

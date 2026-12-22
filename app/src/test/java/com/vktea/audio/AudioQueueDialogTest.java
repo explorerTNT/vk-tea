@@ -86,6 +86,33 @@ public class AudioQueueDialogTest {
         assertTrue(dialog.isShowing());
     }
 
+    @Test public void styleBQueueMarksCurrentRowAndKeepsReorderAndConfirmation() {
+        android.content.SharedPreferences prefs = context.getSharedPreferences("appearance", Context.MODE_PRIVATE);
+        boolean old = prefs.getBoolean("style_b", false);
+        prefs.edit().putBoolean("style_b", true).commit();
+        try {
+            player.setMediaItems(Arrays.asList(item("1", "Current"), item("2", "Next")), 0, 1000);
+            AudioUi.showQueue(host.get(), player);
+            AlertDialog queue = latest();
+            View current = row(queue, 0), next = row(queue, 1);
+            assertEquals(View.VISIBLE, current.findViewById(R.id.queue_style_b_current).getVisibility());
+            assertEquals(View.GONE, next.findViewById(R.id.queue_style_b_current).getVisibility());
+            assertFalse(current.findViewById(R.id.queue_delete).isEnabled());
+            next.findViewById(R.id.queue_up).performClick();
+            shadowOf(Looper.getMainLooper()).idle();
+            assertEquals("2", player.getMediaItemAt(0).mediaId);
+            assertEquals("1", player.getCurrentMediaItem().mediaId);
+            assertFalse(player.getPlayWhenReady());
+            row(queue, 0).findViewById(R.id.queue_delete).performClick();
+            AlertDialog confirmation = latest();
+            assertTrue(confirmation.isShowing());
+            confirmation.getButton(AlertDialog.BUTTON_NEGATIVE).performClick();
+            assertEquals(2, player.getMediaItemCount());
+        } finally {
+            prefs.edit().putBoolean("style_b", old).commit();
+        }
+    }
+
     @Test public void staleDeleteConfirmationDoesNotRemoveReplacement() {
         player.setMediaItems(Arrays.asList(item("1", "First"), item("2", "Target"), item("3", "Third")));
         AudioUi.showQueue(host.get(), player);

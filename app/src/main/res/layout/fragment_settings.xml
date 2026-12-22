@@ -1,9 +1,9 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg_card">
+    android:background="?attr/teaSurface">
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -43,7 +43,7 @@
                     android:ellipsize="end"
                     android:fontFamily="sans-serif-medium"
                     android:singleLine="true"
-                    android:textColor="@color/almost_black"
+                    android:textColor="?attr/teaAlmostBlack"
                     android:textSize="16sp" />
 
                 <TextView
@@ -52,7 +52,7 @@
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
                     android:singleLine="true"
-                    android:textColor="@color/post_time"
+                    android:textColor="?attr/teaPostTime"
                     android:textSize="14sp" />
             </LinearLayout>
         </LinearLayout>
@@ -70,7 +70,7 @@
             android:paddingEnd="16dp"
             android:paddingBottom="4dp"
             android:text="@string/settings_account"
-            android:textColor="@color/post_time"
+            android:textColor="?attr/teaPostTime"
             android:textSize="13sp" />
 
         <TextView
@@ -89,6 +89,9 @@
             android:textSize="15sp" />
 
         <include layout="@layout/settings_chat_privacy" />
+        <include layout="@layout/settings_pin_entry" />
+
+        <include layout="@layout/settings_message_notifications" />
 
         <TextView
             android:layout_width="match_parent"
@@ -98,8 +101,58 @@
             android:paddingEnd="16dp"
             android:paddingBottom="4dp"
             android:text="@string/settings_appearance"
-            android:textColor="@color/post_time"
+            android:textColor="?attr/teaPostTime"
             android:textSize="13sp" />
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="56dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp">
+
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:orientation="vertical">
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/settings_style_b"
+                    android:textColor="?attr/teaAlmostBlack"
+                    android:textSize="15sp" />
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="@string/settings_style_b_summary"
+                    android:textColor="?attr/teaSectionHeader"
+                    android:textSize="12sp" />
+            </LinearLayout>
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/settings_style_b_switch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:contentDescription="@string/settings_style_b" />
+        </LinearLayout>
+
+        <LinearLayout
+            android:id="@+id/settings_cover_theme_row"
+            android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="64dp"
+            android:gravity="center_vertical" android:orientation="horizontal"
+            android:paddingStart="16dp" android:paddingEnd="16dp">
+            <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+                <TextView android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="@string/settings_cover_theme" android:textColor="?attr/teaAlmostBlack" android:textSize="15sp" />
+                <TextView android:id="@+id/settings_cover_theme_summary" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                    android:text="@string/settings_cover_theme_summary" android:textColor="?attr/teaSectionHeader" android:textSize="12sp" />
+            </LinearLayout>
+            <androidx.appcompat.widget.SwitchCompat android:id="@+id/settings_cover_theme_switch"
+                android:layout_width="wrap_content" android:layout_height="wrap_content" android:contentDescription="@string/settings_cover_theme" />
+        </LinearLayout>
 
         <LinearLayout
             android:id="@+id/settings_dark_theme_row"
@@ -116,7 +169,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:text="@string/settings_dark_theme"
-                android:textColor="@color/almost_black"
+                android:textColor="?attr/teaAlmostBlack"
                 android:textSize="15sp" />
 
             <androidx.appcompat.widget.SwitchCompat
@@ -124,6 +177,20 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content" />
         </LinearLayout>
+
+        <include layout="@layout/settings_app_icon" />
+
+        <TextView
+            android:id="@+id/settings_theme_catalog"
+            android:layout_width="match_parent"
+            android:layout_height="48dp"
+            android:background="?attr/selectableItemBackground"
+            android:gravity="center_vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:text="@string/theme_catalog_settings"
+            android:textColor="?attr/teaAlmostBlack"
+            android:textSize="15sp" />
 
         <TextView
             android:id="@+id/settings_menu_order"
@@ -134,7 +201,7 @@
             android:paddingStart="16dp"
             android:paddingEnd="16dp"
             android:text="@string/settings_menu_order"
-            android:textColor="@color/almost_black"
+            android:textColor="?attr/teaAlmostBlack"
             android:textSize="15sp" />
 
         <TextView
@@ -145,7 +212,7 @@
             android:paddingEnd="16dp"
             android:paddingBottom="4dp"
             android:text="@string/settings_storage"
-            android:textColor="@color/post_time"
+            android:textColor="?attr/teaPostTime"
             android:textSize="13sp" />
 
         <TextView
@@ -157,7 +224,7 @@
             android:paddingStart="16dp"
             android:paddingEnd="16dp"
             android:text="@string/settings_clear_cache"
-            android:textColor="@color/almost_black"
+            android:textColor="?attr/teaAlmostBlack"
             android:textSize="15sp" />
 
         <TextView
@@ -168,7 +235,7 @@
             android:paddingEnd="16dp"
             android:paddingBottom="4dp"
             android:text="@string/settings_feedback"
-            android:textColor="@color/post_time"
+            android:textColor="?attr/teaPostTime"
             android:textSize="13sp" />
 
         <TextView
@@ -180,7 +247,7 @@
             android:paddingStart="16dp"
             android:paddingEnd="16dp"
             android:text="@string/send_bug_report"
-            android:textColor="@color/almost_black"
+            android:textColor="?attr/teaAlmostBlack"
             android:textSize="15sp" />
 
         <TextView
@@ -190,7 +257,7 @@
             android:paddingEnd="16dp"
             android:paddingBottom="4dp"
             android:text="@string/settings_report_details"
-            android:textColor="@color/post_time"
+            android:textColor="?attr/teaPostTime"
             android:textSize="13sp" />
 
 
@@ -202,7 +269,7 @@
             android:paddingEnd="16dp"
             android:paddingBottom="4dp"
             android:text="@string/settings_about"
-            android:textColor="@color/post_time"
+            android:textColor="?attr/teaPostTime"
             android:textSize="13sp" />
 
         <TextView
@@ -214,7 +281,7 @@
             android:paddingStart="16dp"
             android:paddingEnd="16dp"
             android:text="@string/update_check"
-            android:textColor="@color/post_name"
+            android:textColor="?attr/teaPostName"
             android:textSize="15sp" />
 
         <TextView
@@ -224,7 +291,7 @@
             android:gravity="center_vertical"
             android:paddingStart="16dp"
             android:paddingEnd="16dp"
-            android:textColor="@color/post_time"
+            android:textColor="?attr/teaPostTime"
             android:textSize="15sp" />
 
         <Space

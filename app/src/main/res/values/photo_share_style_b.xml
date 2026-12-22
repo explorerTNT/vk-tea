@@ -1,0 +1,12 @@
+<resources>
+    <style name="Theme.VKTea.PhotoShareB" parent="Theme.MaterialComponents.DayNight.BottomSheetDialog">
+        <item name="colorPrimary">#C69AFF</item>
+        <item name="colorSurface">#241F2A</item>
+        <item name="android:colorBackground">#241F2A</item>
+        <item name="android:colorAccent">#C69AFF</item>
+        <item name="colorAccent">#C69AFF</item>
+        <item name="android:textColorPrimary">#F5F1F8</item>
+        <item name="android:textColorSecondary">#BFB6C8</item>
+        <item name="android:windowSoftInputMode">adjustResize|stateAlwaysHidden</item>
+    </style>
+</resources>

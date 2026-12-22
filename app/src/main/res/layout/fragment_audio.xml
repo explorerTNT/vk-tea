@@ -3,8 +3,33 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/audio_surface"
+    android:background="?attr/teaAudioSurface"
     android:orientation="vertical">
+
+    <LinearLayout android:id="@+id/audio_inline_search_bar"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:layout_marginStart="12dp" android:layout_marginTop="8dp" android:layout_marginEnd="12dp"
+        android:gravity="center_vertical" android:orientation="horizontal">
+        <EditText android:id="@+id/audio_inline_search_input"
+            android:layout_width="0dp" android:layout_height="48dp" android:layout_weight="1"
+            android:singleLine="true" android:saveEnabled="false" android:importantForAutofill="no" android:inputType="text" android:imeOptions="actionSearch"
+            android:maxLength="255" android:hint="@string/audio_list_search_hint"
+            android:textSize="15sp" android:paddingStart="14dp" android:paddingEnd="14dp" />
+        <ImageButton android:id="@+id/audio_inline_search_clear"
+            android:layout_width="48dp" android:layout_height="48dp"
+            android:background="?attr/selectableItemBackgroundBorderless"
+            android:src="@android:drawable/ic_menu_close_clear_cancel"
+            android:contentDescription="@string/audio_list_search_clear"
+            app:tint="?attr/teaAudioSecondary" />
+    </LinearLayout>
+
+    <HorizontalScrollView android:id="@+id/audio_inline_suggestions_scroll"
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:fillViewport="false" android:scrollbars="none" android:visibility="gone">
+        <LinearLayout android:id="@+id/audio_inline_suggestions"
+            android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:orientation="horizontal" android:paddingStart="12dp" android:paddingEnd="12dp" />
+    </HorizontalScrollView>
 
     <TextView
         android:id="@+id/audio_source_label"
@@ -13,7 +38,7 @@
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
         android:paddingTop="8dp"
-        android:textColor="@color/audio_secondary"
+        android:textColor="?attr/teaAudioSecondary"
         android:textSize="14sp" />
 
     <TextView
@@ -24,18 +49,18 @@
         android:clickable="true"
         app:drawableStartCompat="@drawable/audio_list_shuffle"
         android:drawablePadding="16dp"
-        app:drawableTint="@color/audio_accent"
+        app:drawableTint="?attr/teaAudioAccent"
         android:focusable="true"
         android:fontFamily="sans-serif"
         android:gravity="center_vertical"
         android:paddingStart="16dp"
         android:paddingEnd="16dp"
         android:text="@string/audio_list_shuffle_all"
-        android:textColor="@color/audio_accent"
+        android:textColor="?attr/teaAudioAccent"
         android:textSize="16sp" />
 
     <View android:layout_width="match_parent" android:layout_height="1dp"
-        android:background="@color/audio_divider" />
+        android:background="?attr/teaAudioDivider" />
 
     <LinearLayout
         android:id="@+id/audio_list_message_row"
@@ -52,7 +77,7 @@
             android:layout_weight="1"
             android:accessibilityLiveRegion="polite"
             android:padding="16dp"
-            android:textColor="@color/audio_secondary"
+            android:textColor="?attr/teaAudioSecondary"
             android:textSize="14sp" />
 
         <TextView
@@ -66,7 +91,7 @@
             android:gravity="center"
             android:padding="16dp"
             android:text="@string/audio_list_retry"
-            android:textColor="@color/audio_accent"
+            android:textColor="?attr/teaAudioAccent"
             android:textSize="14sp"
             android:visibility="gone" />
     </LinearLayout>
@@ -101,7 +126,7 @@
                     android:layout_width="36dp"
                     android:layout_height="36dp"
                     android:layout_marginBottom="16dp"
-                    android:indeterminateTint="@color/audio_accent"
+                    android:indeterminateTint="?attr/teaAudioAccent"
                     android:visibility="gone" />
 
                 <TextView
@@ -110,7 +135,7 @@
                     android:layout_height="wrap_content"
                     android:gravity="center"
                     android:text="@string/audio_list_empty"
-                    android:textColor="@color/audio_secondary"
+                    android:textColor="?attr/teaAudioSecondary"
                     android:textSize="14sp" />
             </LinearLayout>
         </FrameLayout>
@@ -125,7 +150,7 @@
         android:focusable="true"
         android:gravity="center"
         android:text="@string/audio_list_load_more"
-        android:textColor="@color/audio_accent"
+        android:textColor="?attr/teaAudioAccent"
         android:textSize="14sp"
         android:visibility="gone" />
 </LinearLayout>

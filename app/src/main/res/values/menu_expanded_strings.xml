@@ -4,7 +4,7 @@
     <string name="menu_section_collapse">Свернуть: %1$s</string>
     <string name="menu_section_loading">Загрузка…</string>
     <string name="menu_section_error">Не удалось загрузить список</string>
-    <string name="menu_section_empty_friends">Нет друзей в списке</string>
+    <string name="menu_section_empty_friends">Нет друзей онлайн на момент обновления</string>
     <string name="menu_section_empty_groups">Нет сообществ в списке</string>
     <string name="menu_section_online_snapshot">Онлайн на момент обновления</string>
     <string name="menu_section_friend_online">%1$s, онлайн на момент обновления</string>

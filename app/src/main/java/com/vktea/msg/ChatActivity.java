@@ -53,7 +53,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.Objects;
 
-public class ChatActivity extends AppCompatActivity {
+public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPanelFragment.Listener {
     public static final String EXTRA_PEER_ID = "peer_id";
     public static final String EXTRA_TITLE = "title";
     public static final String EXTRA_PHOTO = "photo";
@@ -86,6 +86,7 @@ public class ChatActivity extends AppCompatActivity {
     private final Set<Long> selectedIds = new HashSet<>();
     private androidx.appcompat.view.ActionMode selectionMode;
     private VoiceMessagePlayer voicePlayer;
+    private ChatAudioPlayer chatAudioPlayer;
     private VoiceMessageRecorder voiceRecorder;
     private ChatFileSender fileSender;
     private boolean loading;
@@ -114,6 +115,8 @@ public class ChatActivity extends AppCompatActivity {
     private int baseStatusVisibility = View.GONE;
     private boolean typingExpiryPosted;
     private boolean composerSilent;
+    private boolean inlineStickersVisible, waitingForImeToHide;
+    private androidx.activity.OnBackPressedCallback stickerBack;
     private final Runnable typingExpiry = this::expireTyping;
     private final MessageLongPoll.Listener liveUpdates = new MessageLongPoll.Listener() {
         @Override public void onMessagesChanged() { onLiveMessagesChanged(); }
@@ -284,11 +287,17 @@ public class ChatActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_chat);
+        if (com.vktea.ui.AppearanceSettings.isStyleB(this)) applyStyleB();
         View root = findViewById(R.id.chat_root);
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, windowInsets) -> {
             Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars()
                     | WindowInsetsCompat.Type.displayCutout());
             Insets keyboard = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
+            if (inlineStickersVisible) {
+                boolean imeVisible = windowInsets.isVisible(WindowInsetsCompat.Type.ime());
+                if (!imeVisible) waitingForImeToHide = false;
+                else if (!waitingForImeToHide) setInlineStickersVisible(false);
+            }
             view.setPadding(bars.left, bars.top, bars.right, Math.max(bars.bottom, keyboard.bottom));
             return WindowInsetsCompat.CONSUMED;
         });
@@ -381,18 +390,36 @@ public class ChatActivity extends AppCompatActivity {
         View send = findViewById(R.id.chat_send);
         EditText input = findViewById(R.id.chat_input);
         inputView = input;
+        if (com.vktea.ui.AppearanceSettings.isStyleB(this)) {
+            stickerBack = new androidx.activity.OnBackPressedCallback(false) {
+                @Override public void handleOnBackPressed() { setInlineStickersVisible(false); }
+            };
+            getOnBackPressedDispatcher().addCallback(this, stickerBack);
+            input.setOnClickListener(v -> { if (inlineStickersVisible) setInlineStickersVisible(false); });
+        }
         contextBar = findViewById(R.id.chat_context_bar);
         contextIcon = findViewById(R.id.chat_context_icon);
         contextText = findViewById(R.id.chat_context_text);
         findViewById(R.id.chat_context_cancel).setOnClickListener(v -> cancelComposerContext());
         voiceRecorder = createVoiceRecorder(peerId, this::onLiveMessagesChanged);
         fileSender = createFileSender(peerId, this::onLiveMessagesChanged);
+        if (savedInstanceState != null && savedInstanceState.getBoolean("pin_file_picker_pending"))
+            fileSender.pickerRestoredWithoutResult();
         View attach = findViewById(R.id.chat_attach);
         attach.setEnabled(peerId != 0);
-        attach.setOnClickListener(v -> { if (synchronizeSession()) fileSender.choose(); });
+        attach.setOnClickListener(v -> {
+            if (synchronizeSession()) { setInlineStickersVisible(false); fileSender.choose(); }
+        });
         View voice = findViewById(R.id.chat_voice);
         voice.setEnabled(peerId != 0);
-        voice.setOnClickListener(v -> { if (synchronizeSession()) voiceRecorder.start(); });
+        voice.setOnClickListener(v -> {
+            if (synchronizeSession()) { setInlineStickersVisible(false); voiceRecorder.start(); }
+        });
+        View stickers = findViewById(R.id.chat_stickers);
+        stickers.setOnClickListener(v -> {
+            if (synchronizeSession() && !composerHasContext() && !editInFlight)
+                openStickerPanel();
+        });
         input.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
@@ -418,15 +445,115 @@ public class ChatActivity extends AppCompatActivity {
             loadHistory();
             loadPinnedMessage();
         }
+        if (savedInstanceState != null && savedInstanceState.getBoolean("inline_stickers_visible")
+                && com.vktea.ui.AppearanceSettings.isStyleB(this) && peerId != 0 && !sessionEnded) {
+            showInlineStickerPanel(0, 0);
+        }
         ViewCompat.requestApplyInsets(root);
+    }
+
+    /** The same views and handlers remain in use in both appearances. */
+    private void applyStyleB() {
+        int page = com.vktea.ui.TeaColors.get(this, R.color.chat_background);
+        int text = com.vktea.ui.TeaColors.get(this, R.color.chat_bubble_text);
+        android.content.res.ColorStateList light = android.content.res.ColorStateList.valueOf(text);
+        android.widget.LinearLayout composer = findViewById(R.id.chat_composer);
+        composer.setBackgroundColor(page);
+        int pad = Math.round(4 * getResources().getDisplayMetrics().density);
+        composer.setPadding(pad, pad, pad, pad);
+        // Keep every real action available, with the input adjacent to the sticker picker.
+        View sticker = findViewById(R.id.chat_stickers);
+        View voice = findViewById(R.id.chat_voice);
+        composer.removeView(sticker);
+        composer.removeView(voice);
+        EditText input = findViewById(R.id.chat_input);
+        int inputIndex = composer.indexOfChild(input);
+        composer.addView(sticker, inputIndex + 1);
+        composer.addView(voice, inputIndex + 2);
+        input.setBackgroundResource(R.drawable.style_b_chat_input);
+        input.setTextColor(text);
+        input.setHintTextColor(0xFFBFB6C8);
+        int horizontal = Math.round(12 * getResources().getDisplayMetrics().density);
+        int vertical = Math.round(10 * getResources().getDisplayMetrics().density);
+        input.setPadding(horizontal, vertical, horizontal, vertical);
+        int[] icons = {R.id.chat_attach, R.id.chat_stickers, R.id.chat_voice, R.id.chat_send};
+        for (int id : icons) androidx.core.widget.ImageViewCompat.setImageTintList(findViewById(id), light);
+        findViewById(R.id.chat_send).setBackgroundResource(R.drawable.style_b_chat_send);
+        ((TextView) findViewById(R.id.chat_peer_status)).setTextColor(0xFFD4C8DC);
+        ((TextView) findViewById(R.id.chat_state_text)).setTextColor(0xFFD4C8DC);
+        ((TextView) findViewById(R.id.chat_pinned_text)).setTextColor(text);
+        ((TextView) findViewById(R.id.chat_context_text)).setTextColor(text);
     }
 
     // Factories let the isolated QA build use synthetic transports without altering user sessions.
     protected VoiceMessagePlayer createVoicePlayer() { return new VoiceMessagePlayer(this); }
+    protected void prefetchStickers() { VkStickerRepository.preload(getApplicationContext()); }
+    protected void openStickerPanel() {
+        if (!com.vktea.ui.AppearanceSettings.isStyleB(this)) {
+            StickerPanelFragment.show(getSupportFragmentManager(), peerId);
+        } else if (inlineStickersVisible) {
+            setInlineStickersVisible(false);
+            inputView.requestFocus();
+            WindowCompat.getInsetsController(getWindow(), inputView).show(WindowInsetsCompat.Type.ime());
+        } else showInlineStickerPanel(0, 0);
+    }
+    protected void openStickerPack(long packId, long stickerId) {
+        if (com.vktea.ui.AppearanceSettings.isStyleB(this)) showInlineStickerPanel(packId, stickerId);
+        else StickerPanelFragment.show(getSupportFragmentManager(), peerId, packId, stickerId);
+    }
+
+    protected StickerPanelFragment createInlineStickerPanel(long packId, long stickerId) {
+        return StickerPanelFragment.create(peerId, packId, stickerId);
+    }
+
+    private void showInlineStickerPanel(long packId, long stickerId) {
+        androidx.fragment.app.FragmentManager manager = getSupportFragmentManager();
+        if (manager.isStateSaved() || peerId == 0 || sessionEnded) return;
+        androidx.fragment.app.Fragment found = manager.findFragmentByTag(StickerPanelFragment.TAG);
+        StickerPanelFragment panel;
+        if (found instanceof StickerPanelFragment && !((StickerPanelFragment) found).getShowsDialog()) {
+            panel = (StickerPanelFragment) found;
+            if (packId > 0 || stickerId > 0) panel.focusTarget(packId, stickerId);
+        } else {
+            if (found != null) manager.beginTransaction().remove(found).commitNow();
+            panel = createInlineStickerPanel(packId, stickerId);
+            manager.beginTransaction().add(R.id.chat_sticker_panel, panel, StickerPanelFragment.TAG).commitNow();
+        }
+        waitingForImeToHide = true;
+        WindowCompat.getInsetsController(getWindow(), findViewById(R.id.chat_root)).hide(WindowInsetsCompat.Type.ime());
+        setInlineStickersVisible(true);
+    }
+
+    private void setInlineStickersVisible(boolean visible) {
+        View panel = findViewById(R.id.chat_sticker_panel);
+        if (panel == null || !com.vktea.ui.AppearanceSettings.isStyleB(this)) return;
+        inlineStickersVisible = visible;
+        if (!visible) waitingForImeToHide = false;
+        android.widget.LinearLayout.LayoutParams params = (android.widget.LinearLayout.LayoutParams) panel.getLayoutParams();
+        params.height = visible ? Math.min(Math.round(300 * getResources().getDisplayMetrics().density),
+                Math.round(getResources().getDisplayMetrics().heightPixels * .38f)) : 0;
+        panel.setLayoutParams(params);
+        panel.setVisibility(visible ? View.VISIBLE : View.GONE);
+        ImageView toggle = findViewById(R.id.chat_stickers);
+        toggle.setImageResource(visible ? R.drawable.style_b_keyboard : R.drawable.ic_chat_sticker);
+        toggle.setContentDescription(getString(visible ? R.string.stickers_show_keyboard : R.string.chat_sticker_button));
+        if (stickerBack != null) stickerBack.setEnabled(visible);
+    }
 
     private ChatMessagesAdapter.Callback chatCallback() {
         return new ChatMessagesAdapter.Callback() {
             @Override public void onAttachmentClicked(ChatAttachment attachment) { openAttachment(attachment); }
+            @Override public void onWallPhotoClicked(List<ChatAttachment> photos, int index) {
+                if (!synchronizeSession() || index < 0 || index >= photos.size()) return;
+                ArrayList<String> urls = new ArrayList<>();
+                ArrayList<ViewerPhoto> details = new ArrayList<>();
+                for (ChatAttachment photo : photos) {
+                    ViewerPhoto metadata = photo.viewerPhoto;
+                    urls.add(metadata != null && !metadata.url.isEmpty() ? metadata.url : photo.previewUrl);
+                    details.add(metadata);
+                }
+                PostPhotosRenderer.openViewer(ChatActivity.this, urls, details, index);
+            }
             @Override public void onVoiceSeek(ChatAttachment attachment, float fraction) {
                 voicePlayer.seek(attachment, fraction);
             }
@@ -464,6 +591,7 @@ public class ChatActivity extends AppCompatActivity {
     /** Read receipts are limited to incoming message rows that have actually reached a visible layout. */
     private void updateReadEligibility() {
         visibleReadEligible = foregroundResumed && liveStarted && hasWindowFocus() && !sessionEnded
+                && !com.vktea.pin.PinGuard.isLocked(this)
                 && peerId != 0 && sessionGeneration == Session.generation() && Session.isAuthorized(this)
                 && !ChatPrivacyPreferences.hideReadReceipts(this, sessionUser, peerId);
         if (visibleReadEligible) scheduleVisibleRead();
@@ -502,7 +630,7 @@ public class ChatActivity extends AppCompatActivity {
     }
 
     private void markVisibleIncoming() {
-        if (!visibleReadEligible || inReadCursor < 0 || readInFlight || list == null || adapter == null || !list.isShown()
+        if (!visibleReadEligible || com.vktea.pin.PinGuard.isLocked(this) || inReadCursor < 0 || readInFlight || list == null || adapter == null || !list.isShown()
                 || !(list.getLayoutManager() instanceof LinearLayoutManager)) return;
         if (list.isComputingLayout() || list.hasPendingAdapterUpdates()) {
             scheduleVisibleRead();
@@ -535,6 +663,7 @@ public class ChatActivity extends AppCompatActivity {
     protected void markRead(List<Long> ids) {
         if (ids.isEmpty()) return;
         final long requestSession = sessionGeneration;
+        final long requestPinEpoch = com.vktea.pin.PinGuard.operationEpoch();
         final String requestUser = sessionUser;
         final long requestPeer = peerId;
         final android.content.Context app = getApplicationContext();
@@ -544,7 +673,7 @@ public class ChatActivity extends AppCompatActivity {
             messageIds.append(id);
         }
         synchronized (Session.class) {
-            if (!visibleReadEligible || requestSession != Session.generation()
+            if (!visibleReadEligible || !com.vktea.pin.PinGuard.operationAllowed(app, requestPinEpoch) || requestSession != Session.generation()
                     || ChatPrivacyPreferences.hideReadReceipts(app, requestUser, requestPeer)) {
                 attemptedReadIds.removeAll(ids);
                 return;
@@ -565,7 +694,8 @@ public class ChatActivity extends AppCompatActivity {
                         }
                     }, () -> {
                         synchronized (Session.class) {
-                            return visibleReadEligible && requestSession == Session.generation()
+                            return visibleReadEligible && com.vktea.pin.PinGuard.operationAllowed(app, requestPinEpoch)
+                                    && requestSession == Session.generation()
                                     && Session.isAuthorized(app) && Objects.equals(requestUser, Session.getUserId(app))
                                     && !ChatPrivacyPreferences.hideReadReceipts(app, requestUser, requestPeer);
                         }
@@ -679,6 +809,7 @@ public class ChatActivity extends AppCompatActivity {
         super.onStart();
         if (!synchronizeSession()) return;
         if (peerId != 0) {
+            prefetchStickers();
             liveStarted = true;
             subscribeLiveUpdates();
             if (startedOnce) liveUpdates.onMessagesChanged();
@@ -691,6 +822,14 @@ public class ChatActivity extends AppCompatActivity {
         super.onResume();
         foregroundResumed = true;
         updateReadEligibility();
+        if (fileSender != null) fileSender.onActivityResumed();
+        if (voiceRecorder != null) voiceRecorder.onActivityResumed();
+    }
+
+    @Override protected void onSaveInstanceState(Bundle state) {
+        if (fileSender != null) state.putBoolean("pin_file_picker_pending", fileSender.pickerPending());
+        state.putBoolean("inline_stickers_visible", inlineStickersVisible);
+        super.onSaveInstanceState(state);
     }
 
     @Override protected void onPause() {
@@ -714,6 +853,7 @@ public class ChatActivity extends AppCompatActivity {
         unsubscribeLiveUpdates();
         clearTyping();
         if (voicePlayer != null) voicePlayer.close();
+        if (chatAudioPlayer != null) chatAudioPlayer.close();
         if (voiceRecorder != null) voiceRecorder.close();
         super.onStop();
     }
@@ -1135,8 +1275,23 @@ public class ChatActivity extends AppCompatActivity {
 
     private void openAttachment(ChatAttachment attachment) {
         if (!synchronizeSession()) return;
+        if ("sticker".equals(attachment.type)) {
+            if (composerHasContext() || editInFlight) {
+                android.widget.Toast.makeText(this, R.string.stickers_clear_context, android.widget.Toast.LENGTH_SHORT).show();
+            } else if (attachment.stickerPackId <= 0 && attachment.id <= 0) {
+                android.widget.Toast.makeText(this, R.string.stickers_pack_unavailable, android.widget.Toast.LENGTH_SHORT).show();
+            } else {
+                openStickerPack(attachment.stickerPackId, attachment.id);
+            }
+            return;
+        }
         if ("audio_message".equals(attachment.type)) {
             voicePlayer.toggle(attachment);
+            return;
+        }
+        if ("audio".equals(attachment.type)) {
+            if (chatAudioPlayer == null) chatAudioPlayer = new ChatAudioPlayer(this);
+            chatAudioPlayer.play(attachment);
             return;
         }
         if (("video".equals(attachment.type) || "clip".equals(attachment.type)) && attachment.id != 0) {
@@ -1291,6 +1446,22 @@ public class ChatActivity extends AppCompatActivity {
                 && (!inputView.getText().toString().trim().isEmpty() || !barForwardIds.isEmpty());
         send.setEnabled(canSend);
         send.setAlpha(canSend ? 1f : .4f);
+        View stickers = findViewById(R.id.chat_stickers);
+        if (stickers != null) {
+            boolean available = peerId != 0 && !sessionEnded && !editInFlight && !composerHasContext();
+            stickers.setEnabled(available);
+            stickers.setAlpha(available ? 1f : .4f);
+            if (!available && inlineStickersVisible) setInlineStickersVisible(false);
+        }
+    }
+
+    @Override public boolean canSendSticker() {
+        return synchronizeSession() && !composerHasContext() && !editInFlight
+                && !com.vktea.pin.PinGuard.isLocked(this);
+    }
+
+    @Override public void onStickerSent() {
+        if (synchronizeSession()) onLiveMessagesChanged();
     }
 
     private boolean composerHasContext() {

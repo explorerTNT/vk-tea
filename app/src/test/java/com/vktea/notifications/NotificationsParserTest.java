@@ -44,4 +44,56 @@ public class NotificationsParserTest {
         assertEquals("https://example.test/avatar", page.items.get(0).actorPhoto);
         assertEquals("", page.items.get(1).actorPhoto);
     }
+
+    @Test public void unifiedFeedbackRetainsOnlyVerifiedVkLinksIncludingMobileDomain() throws Exception {
+        EventPage page = NotificationsParser.parse(new JSONObject("{\"response\":{\"items\":["
+                + "{\"inner_type\":\"notifications_unified_notification\",\"header\":\"Ответ\",\"action\":{\"url\":\"https://m.vk.com/wall-7_42\"}},"
+                + "{\"inner_type\":\"notifications_unified_notification\",\"header\":\"Подмена\",\"action\":{\"url\":\"https://evilvk.com/wall-7_42\"}},"
+                + "{\"inner_type\":\"notifications_unified_notification\",\"header\":\"Порт\",\"action\":{\"url\":\"https://vk.com:444/wall-7_42\"}}]}}"));
+        assertEquals("https://m.vk.com/wall-7_42", page.items.get(0).url);
+        assertEquals("", page.items.get(1).url); assertEquals("", page.items.get(2).url);
+    }
+
+    @Test public void legacyMediaParentPreservesValidAccessKeysWithoutInventingAUrl() throws Exception {
+        EventPage page = NotificationsParser.parse(new JSONObject("{\"response\":{\"items\":["
+                + "{\"type\":\"comment_photo\",\"parent\":{\"owner_id\":-1,\"id\":8,\"access_key\":\"photo_key\"}},"
+                + "{\"type\":\"like_video\",\"parent\":{\"owner_id\":-1,\"id\":9,\"access_key\":\"video_key\"}},"
+                + "{\"type\":\"comment_photo\",\"parent\":{\"owner_id\":-1,\"id\":10,\"access_key\":\"bad&key\"}}]}}"));
+        assertEquals("https://vk.com/photo-1_8", page.items.get(0).url);
+        assertEquals("photo_key", page.items.get(0).accessKey);
+        assertEquals("video_key", page.items.get(1).accessKey);
+        assertEquals("", page.items.get(2).accessKey);
+    }
+    @Test public void legacyRepliesUseNestedPostAndFeedbackCommentId() throws Exception {
+        EventPage page = NotificationsParser.parse(new JSONObject("{\"response\":{\"items\":["
+                + "{\"type\":\"reply_comment\",\"feedback\":{\"cid\":13},"
+                + "\"parent\":{\"id\":9,\"post\":{\"owner_id\":-7,\"id\":42}}},"
+                + "{\"type\":\"like_comment\",\"parent\":{\"id\":9,\"post\":{\"owner_id\":-7,\"id\":42}}},"
+                + "{\"type\":\"reply_comment\",\"feedback\":{\"id\":13},\"parent\":{\"owner_id\":-7,\"id\":9}}]}}"));
+        assertEquals("https://vk.com/wall-7_42", page.items.get(0).url);
+        assertEquals(13, page.items.get(0).commentId);
+        assertEquals("https://vk.com/wall-7_42", page.items.get(1).url);
+        assertEquals(9, page.items.get(1).commentId);
+        assertEquals("", page.items.get(2).url);
+    }
+
+    @Test public void legacyPhotoCommentsPreserveOnlyUngroupedCommentIds() throws Exception {
+        EventPage page = NotificationsParser.parse(new JSONObject("{\"response\":{\"items\":["
+                + "{\"type\":\"comment_photo\",\"feedback\":{\"id\":13},\"parent\":{\"owner_id\":-7,\"id\":8}},"
+                + "{\"type\":\"mention_comment_photo\",\"feedback\":{\"cid\":14},\"parent\":{\"owner_id\":-7,\"id\":8}},"
+                + "{\"type\":\"comment_photo\",\"feedback\":{\"id\":15,\"items\":[{\"id\":16}]},\"parent\":{\"owner_id\":-7,\"id\":8}},"
+                + "{\"type\":\"like_comment_photo\",\"feedback\":{\"id\":17},\"parent\":{\"owner_id\":-7,\"id\":8}}]}}"));
+        assertEquals(13, page.items.get(0).commentId);
+        assertEquals(14, page.items.get(1).commentId);
+        assertEquals(0, page.items.get(2).commentId);
+        assertEquals(0, page.items.get(3).commentId);
+        assertEquals("https://vk.com/photo-7_8", page.items.get(0).url);
+    }
+    @Test public void photoParentIsNotReplacedByEmbeddedWallPost() throws Exception {
+        EventPage page = NotificationsParser.parse(new JSONObject("{\"response\":{\"items\":["
+                + "{\"type\":\"comment_photo\",\"parent\":{\"owner_id\":-7,\"id\":8,"
+                + "\"post\":{\"owner_id\":-9,\"id\":42}}}]}}"));
+        assertEquals("https://vk.com/photo-7_8", page.items.get(0).url);
+    }
+
 }

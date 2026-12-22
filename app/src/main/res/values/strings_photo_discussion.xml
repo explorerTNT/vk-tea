@@ -9,4 +9,6 @@
     <string name="photo_discussion_unavailable">Комментарии для этого изображения недоступны</string>
     <string name="photo_discussion_comment">%1$s\n%2$s</string>
     <string name="photo_discussion_comment_author">%1$s · %2$s</string>
+    <string name="photo_discussion_target_missing">Комментарий не найден среди загруженных. Возможно, он удалён или недоступен.</string>
+    <string name="photo_discussion_loaded">Загружено %1$d из %2$d комментариев</string>
 </resources>

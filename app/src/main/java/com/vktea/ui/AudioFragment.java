@@ -1,9 +1,12 @@
 package com.vktea.ui;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.text.Editable;
 import android.text.InputFilter;
 import android.text.TextWatcher;
@@ -19,11 +22,14 @@ import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.PopupMenu;
 import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.lifecycle.ViewModel;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.Player;
 import androidx.media3.common.util.UnstableApi;
@@ -40,6 +46,7 @@ import com.vktea.audio.AudioPlayback;
 import com.vktea.audio.AudioSources;
 import com.vktea.audio.AudioOfflineCache;
 import com.vktea.audio.AudioQueueEnqueuer;
+import com.vktea.audio.AudioQueueNotice;
 import com.vktea.audio.AudioUi;
 import com.vktea.audio.catalog.VkAudioError;
 import com.vktea.audio.catalog.VkAudioTrack;
@@ -72,6 +79,44 @@ public class AudioFragment extends Fragment {
     private static final int MENU_RECOMMENDATIONS = 8;
     private static final int MENU_OFFLINE_STORAGE = 9;
     private static final int MENU_CLEAR_AUDIO_STATUS = 10;
+    private static final int MENU_LOCAL_DOCUMENT = 11;
+    private static final int MENU_BATCH_SELECT = 12;
+    private static final int MENU_BATCH_PROGRESS = 13;
+
+    /** In-memory only: a process restart must not revive an old account's picker result. */
+    public static final class LocalPickerState extends ViewModel {
+        long session = -1;
+        @Nullable Uri selected;
+        int flags;
+    }
+    /** Kept only in memory across rotation; never restores a previous account's query. */
+    public static final class InlineSearchState extends ViewModel {
+        String query = "";
+        long session = -1;
+        final List<VkAudioTrack> hints = new ArrayList<>();
+    }
+    private LocalPickerState localPicker;
+    private InlineSearchState inlineSearch;
+    private final ActivityResultLauncher<Intent> localDocument = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (localPicker == null) return;
+                Intent data = result.getData();
+                if (result.getResultCode() != Activity.RESULT_OK || data == null || data.getData() == null) {
+                    localPicker.session = -1;
+                    return;
+                }
+                if (!isAdded()) { localPicker.session = -1; return; }
+                AudioQueueEnqueuer.Result grant = AudioQueueEnqueuer.captureLocalGrant(
+                        requireContext(), data.getData(), data.getFlags(), localPicker.session);
+                if (grant == AudioQueueEnqueuer.Result.SESSION_CHANGED || grant == AudioQueueEnqueuer.Result.UNAVAILABLE) {
+                    localPicker.session = -1;
+                    android.widget.Toast.makeText(requireContext(), enqueueMessage(grant), android.widget.Toast.LENGTH_LONG).show();
+                    return;
+                }
+                localPicker.selected = data.getData();
+                localPicker.flags = data.getFlags();
+                deliverLocalDocument();
+            });
 
     private String searchQuery = "";
     private boolean volatileSearch;
@@ -96,6 +141,9 @@ public class AudioFragment extends Fragment {
     private SwipeRefreshLayout refresh;
     private TextView shuffle;
     private TextView sourceLabel;
+    @Nullable private TextView styleBLibraryTab, styleBRecommendationsTab, styleBOfflineTab, styleBPlaylistsTab;
+    @Nullable private View styleBPlaylistHeader;
+    @Nullable private TextView styleBPlaylistDescription, styleBPlaylistPlay;
     private TextView status;
     private TextView empty;
     private TextView retry;
@@ -103,9 +151,19 @@ public class AudioFragment extends Fragment {
     private View emptyState;
     private View loading;
     private View loadMore;
-    private AlertDialog searchDialog;
+    @Nullable private EditText searchInput;
+    @Nullable private View searchSuggestionsScroll;
+    @Nullable private LinearLayout searchSuggestions;
+    private final Handler searchHandler = new Handler(Looper.getMainLooper());
+    @Nullable private Runnable pendingSearch;
+    private boolean changingSearchInput, searchNeedsLibraryRestore, searchRateLimited;
     private AlertDialog playlistDialog;
-    private final Runnable artistSessionUpdates = this::clearStaleArtistSearch;
+    private AlertDialog batchSelectionDialog;
+    private AlertDialog batchProgressDialog;
+    private final Runnable artistSessionUpdates = () -> {
+        if (Looper.myLooper() == Looper.getMainLooper()) clearStaleArtistSearch();
+        else searchHandler.post(this::clearStaleArtistSearch);
+    };
 
     /** One in-memory handoff; neither query nor token is placed in fragment arguments. */
     public static AudioFragment forArtistSearch(String artist, long sessionGeneration) {
@@ -132,6 +190,9 @@ public class AudioFragment extends Fragment {
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        localPicker = new ViewModelProvider(this).get(LocalPickerState.class);
+        inlineSearch = new ViewModelProvider(this).get(InlineSearchState.class);
+        if (inlineSearch.session == -1) inlineSearch.session = Session.generation();
         if (savedInstanceState != null) {
             searchQuery = savedInstanceState.getString(SEARCH_QUERY, "");
             volatileSearch = savedInstanceState.getBoolean(VOLATILE_SEARCH, false);
@@ -140,10 +201,12 @@ public class AudioFragment extends Fragment {
             offlineMode = savedInstanceState.getBoolean(OFFLINE_MODE, false);
         }
         catalog = new ViewModelProvider(this, createCatalogFactory()).get(VkAudioViewModel.class);
+        searchNeedsLibraryRestore = catalog.isSearch();
         if (volatileSearch) {
             // A retained ViewModel survives rotation; process death deliberately drops the query.
-            searchQuery = catalog.isSearch() ? catalog.getQuery() : "";
-            if (!catalog.isSearch() && !catalog.isRecommendations()) volatileSearch = false;
+            searchQuery = inlineSearch.session == Session.generation() ? inlineSearch.query
+                    : catalog.isSearch() ? catalog.getQuery() : "";
+            if (searchQuery.isEmpty() && !catalog.isSearch() && !catalog.isRecommendations()) volatileSearch = false;
         }
         clearStaleArtistSearch();
         if (suppressAutomaticLoad) actionMessage = R.string.audio_search_session_changed;
@@ -176,6 +239,35 @@ public class AudioFragment extends Fragment {
         loadMore = view.findViewById(R.id.audio_list_load_more);
         refresh = view.findViewById(R.id.audio_list_refresh);
         list = view.findViewById(R.id.audio_queue);
+        setupInlineSearch(view);
+        if (AppearanceSettings.isStyleB(requireContext())) {
+            view.setBackgroundColor(0xFF141119);
+            shuffle.setBackgroundResource(R.drawable.style_b_audio_shuffle);
+            sourceLabel.setTextColor(0xFFF9F5FB);
+            sourceLabel.setTextSize(17);
+            sourceLabel.setTypeface(sourceLabel.getTypeface(), android.graphics.Typeface.BOLD);
+            // Keep the search, section title and shuffle within a compact header on phones.
+            LinearLayout page = (LinearLayout) sourceLabel.getParent();
+            int position = page.indexOfChild(sourceLabel);
+            page.removeView(sourceLabel);
+            page.removeView(shuffle);
+            LinearLayout header = new LinearLayout(requireContext());
+            header.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            int height = Math.round(48 * getResources().getDisplayMetrics().density);
+            sourceLabel.setSingleLine(true);
+            sourceLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            sourceLabel.setPadding(sourceLabel.getPaddingLeft(), 0, sourceLabel.getPaddingRight(), 0);
+            header.addView(createStyleBSourceTabs(), new LinearLayout.LayoutParams(0, height, 1));
+            shuffle.setGravity(android.view.Gravity.CENTER);
+            shuffle.setPadding(0, 0, 0, 0);
+            shuffle.setCompoundDrawablePadding(0);
+            header.addView(shuffle, new LinearLayout.LayoutParams(height, height));
+            page.addView(header, position, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height));
+            page.addView(sourceLabel, position + 1, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, Math.round(36 * getResources().getDisplayMetrics().density)));
+            page.addView(createStyleBPlaylistHeader(), position + 2, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
         LinearLayoutManager layout = new LinearLayoutManager(requireContext());
         list.setLayoutManager(layout);
         queueAdapter = new AudioQueueAdapter(requireContext(), new AudioQueueAdapter.Callback() {
@@ -203,14 +295,25 @@ public class AudioFragment extends Fragment {
                 }
             }
         });
-        refresh.setColorSchemeColors(ContextCompat.getColor(requireContext(), R.color.audio_accent));
+        refresh.setColorSchemeColors(AppearanceSettings.isStyleB(requireContext()) ? 0xFFC69AFF
+                : ContextCompat.getColor(requireContext(), R.color.audio_accent));
         refresh.setOnChildScrollUpCallback((parent, child) -> list.canScrollVertically(-1));
         refresh.setOnRefreshListener(() -> {
             suppressAutomaticLoad = false;
             actionMessage = 0;
             if (offlineMode) render(); else catalog.refresh();
         });
-        retry.setOnClickListener(v -> catalog.retry());
+        retry.setOnClickListener(v -> {
+            if (searchRateLimited && !offlineMode && searchQuery.trim().isEmpty()) {
+                searchRateLimited = false;
+                searchNeedsLibraryRestore = false;
+                catalog.showLibrary();
+            } else if (searchRateLimited && !offlineMode && canSearchVk(searchQuery)) {
+                searchRateLimited = false;
+                if (catalog.isSearch() && searchQuery.trim().equals(catalog.getQuery())) catalog.retry();
+                else startInlineSearch(searchQuery.trim(), Session.generation());
+            } else catalog.retry();
+        });
         loadMore.setOnClickListener(v -> catalog.loadNext());
         shuffle.setOnClickListener(v -> {
             if (!libraryItems.isEmpty()) {
@@ -225,6 +328,14 @@ public class AudioFragment extends Fragment {
         });
         catalog.getState().observe(getViewLifecycleOwner(), state -> {
             libraryState = state;
+            if (state.error != null && state.error.kind == VkAudioError.Kind.RATE_LIMITED) searchRateLimited = true;
+            if (!catalog.isSearch() && !catalog.isRecommendations() && catalog.getPlaylist() == null
+                    && catalog.getItemsSessionGeneration() == Session.generation()) {
+                inlineSearch.session = Session.generation();
+                inlineSearch.hints.clear();
+                inlineSearch.hints.addAll(state.items);
+            }
+            renderSearchSuggestions();
             render();
         });
         catalog.getPlaylistMutationEvent().observe(getViewLifecycleOwner(), event -> {
@@ -254,6 +365,8 @@ public class AudioFragment extends Fragment {
                     volatileSearch = true;
                     volatileSearchSession = pendingArtistSession;
                     searchQuery = artist;
+                    inlineSearch.query = artist;
+                    inlineSearch.session = pendingArtistSession;
                     queueAdapter.setQuery("");
                     catalog.search(artist);
                     artistStarted = true;
@@ -281,7 +394,12 @@ public class AudioFragment extends Fragment {
                 }
             }
         }
-        if (!artistStarted && !suppressAutomaticLoad) catalog.ensureLoaded();
+        if (!artistStarted && !suppressAutomaticLoad
+                && (offlineMode || !canSearchVk(searchQuery) || searchQuery.trim().equals(catalog.getQuery())))
+            catalog.ensureLoaded();
+        syncSearchInput();
+        if (!offlineMode && canSearchVk(searchQuery) && !searchQuery.trim().equals(catalog.getQuery()))
+            scheduleInlineSearch(searchQuery.trim());
         render();
     }
 
@@ -295,6 +413,11 @@ public class AudioFragment extends Fragment {
         menu.getMenu().add(0, MENU_PLAYLISTS, 1, R.string.audio_playlists);
         menu.getMenu().add(0, MENU_OFFLINE, 2, R.string.audio_offline_library);
         menu.getMenu().add(0, MENU_OFFLINE_STORAGE, 3, R.string.audio_storage_menu);
+        menu.getMenu().add(0, MENU_BATCH_SELECT, 3, R.string.audio_batch_select_menu)
+                .setEnabled(!offlineMode && libraryState != null && !libraryState.items.isEmpty());
+        menu.getMenu().add(0, MENU_BATCH_PROGRESS, 3, R.string.audio_batch_progress_menu)
+                .setEnabled(com.vktea.audio.AudioBatchDownload.state().total > 0);
+        menu.getMenu().add(0, MENU_LOCAL_DOCUMENT, 4, R.string.audio_local_add);
         menu.getMenu().add(0, MENU_CLEAR_AUDIO_STATUS, 4, R.string.audio_broadcast_clear_status)
                 .setEnabled(AudioUi.canClearBroadcastStatus());
         menu.getMenu().add(0, MENU_RECOMMENDATIONS, 3, R.string.audio_personal_recommendations)
@@ -311,31 +434,23 @@ public class AudioFragment extends Fragment {
                 .setEnabled(libraryState == null || !libraryState.loading);
         menu.setOnMenuItemClickListener(item -> {
             if (item.getItemId() == MENU_LIBRARY) {
-                suppressAutomaticLoad = false;
-                actionMessage = 0;
-                volatileSearch = false;
-                volatileSearchSession = -1;
-                offlineMode = false;
-                setSearchQuery("");
-                catalog.showLibrary();
-                list.scrollToPosition(0);
+                showMusicLibrary();
             } else if (item.getItemId() == MENU_PLAYLISTS) {
                 showPlaylists(null);
             } else if (item.getItemId() == MENU_OFFLINE_STORAGE) {
                 com.vktea.audio.AudioCacheManagerDialog.show(requireActivity());
+            } else if (item.getItemId() == MENU_BATCH_SELECT) {
+                showBatchSelection(menuSession);
+            } else if (item.getItemId() == MENU_BATCH_PROGRESS) {
+                showBatchProgress(menuSession);
+            } else if (item.getItemId() == MENU_LOCAL_DOCUMENT) {
+                chooseLocalDocument(menuSession);
             } else if (item.getItemId() == MENU_CLEAR_AUDIO_STATUS) {
                 AudioUi.showClearBroadcastStatus(requireActivity(), menuSession);
             } else if (item.getItemId() == MENU_RECOMMENDATIONS) {
                 showPersonalRecommendations(menuSession);
             } else if (item.getItemId() == MENU_OFFLINE) {
-                suppressAutomaticLoad = false;
-                actionMessage = 0;
-                if (volatileSearch) catalog.clearSource();
-                volatileSearch = false;
-                volatileSearchSession = -1;
-                offlineMode = true;
-                setSearchQuery("");
-                render();
+                showOfflineMusic();
             } else if (item.getItemId() == MENU_PLAYLIST_WEB && selectedPlaylist != null) {
                 startActivity(new Intent(requireContext(), AuthWebViewActivity.class)
                         .setData(Uri.parse(selectedPlaylist.webUrl())));
@@ -353,18 +468,224 @@ public class AudioFragment extends Fragment {
         menu.show();
     }
 
+    /** Real library destinations, presented as compact shortcuts in the modern layout. */
+    private View createStyleBSourceTabs() {
+        android.widget.HorizontalScrollView scroll = new android.widget.HorizontalScrollView(requireContext());
+        scroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout row = new LinearLayout(requireContext());
+        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
+        int side = Math.round(12 * getResources().getDisplayMetrics().density);
+        row.setPadding(side, 0, side, 0);
+        scroll.addView(row, new android.widget.HorizontalScrollView.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        styleBLibraryTab = sourceTab(row, R.id.style_b_music_library_tab, R.string.audio_style_b_my_music, this::showMusicLibrary);
+        styleBRecommendationsTab = sourceTab(row, R.id.style_b_music_recommendations_tab, R.string.audio_style_b_for_you,
+                () -> showPersonalRecommendations(Session.generation()));
+        styleBOfflineTab = sourceTab(row, R.id.style_b_music_offline_tab, R.string.audio_style_b_downloaded, this::showOfflineMusic);
+        styleBPlaylistsTab = sourceTab(row, R.id.style_b_music_playlists_tab, R.string.audio_playlists, () -> showPlaylists(null));
+        return scroll;
+    }
+
+    private TextView sourceTab(LinearLayout row, int id, int label, Runnable action) {
+        TextView tab = new TextView(requireContext());
+        tab.setId(id);
+        tab.setText(label);
+        tab.setTextSize(13);
+        tab.setGravity(android.view.Gravity.CENTER);
+        tab.setSingleLine(true);
+        tab.setClickable(true);
+        tab.setFocusable(true);
+        int horizontal = Math.round(14 * getResources().getDisplayMetrics().density);
+        tab.setPadding(horizontal, 0, horizontal, 0);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                Math.round(40 * getResources().getDisplayMetrics().density));
+        params.setMarginEnd(Math.round(6 * getResources().getDisplayMetrics().density));
+        row.addView(tab, params);
+        tab.setOnClickListener(v -> {
+            if (!isAdded() || getView() == null) return;
+            if (searchInput != null) {
+                android.view.inputmethod.InputMethodManager ime = (android.view.inputmethod.InputMethodManager)
+                        requireContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+                if (ime != null) ime.hideSoftInputFromWindow(searchInput.getWindowToken(), 0);
+                searchInput.clearFocus();
+            }
+            action.run();
+        });
+        return tab;
+    }
+
+    private View createStyleBPlaylistHeader() {
+        LinearLayout header = new LinearLayout(requireContext());
+        header.setId(R.id.style_b_playlist_header);
+        header.setOrientation(LinearLayout.VERTICAL);
+        int side = Math.round(12 * getResources().getDisplayMetrics().density);
+        header.setPadding(side, 0, side, side / 2);
+        TextView play = new TextView(requireContext());
+        play.setId(R.id.style_b_playlist_play);
+        play.setText(R.string.audio_style_b_playlist_play);
+        play.setTextColor(android.graphics.Color.BLACK);
+        play.setTextSize(14);
+        play.setGravity(android.view.Gravity.CENTER);
+        play.setBackgroundResource(R.drawable.style_b_profile_primary);
+        play.setClickable(true);
+        play.setFocusable(true);
+        play.setOnClickListener(v -> {
+            for (int i = 0; i < libraryItems.size(); i++) {
+                if (!Boolean.FALSE.equals(libraryItems.get(i).mediaMetadata.isPlayable)) {
+                    playLibrary(i, false);
+                    return;
+                }
+            }
+        });
+        header.addView(play, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                Math.round(48 * getResources().getDisplayMetrics().density)));
+        TextView description = new TextView(requireContext());
+        description.setId(R.id.style_b_playlist_description);
+        description.setTextColor(com.vktea.ui.TeaColors.get(requireContext(), R.color.almost_black));
+        description.setTextSize(14);
+        description.setMaxLines(3);
+        description.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams descParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        descParams.topMargin = side / 2;
+        header.addView(description, descParams);
+        header.setVisibility(View.GONE);
+        styleBPlaylistHeader = header;
+        styleBPlaylistDescription = description;
+        styleBPlaylistPlay = play;
+        return header;
+    }
+
+    private void updateStyleBSourceTabs() {
+        if (styleBLibraryTab == null) return;
+        setSourceTabSelected(styleBLibraryTab, !offlineMode && !catalog.isSearch()
+                && !catalog.isRecommendations() && catalog.getPlaylist() == null);
+        setSourceTabSelected(styleBRecommendationsTab, !offlineMode && catalog.isPersonalRecommendations());
+        setSourceTabSelected(styleBOfflineTab, offlineMode);
+        setSourceTabSelected(styleBPlaylistsTab, !offlineMode && catalog.getPlaylist() != null);
+    }
+
+    private void setSourceTabSelected(TextView tab, boolean selected) {
+        tab.setSelected(selected);
+        tab.setBackgroundResource(selected ? R.drawable.style_b_profile_primary : R.drawable.style_b_audio_field);
+        tab.setTextColor(selected ? android.graphics.Color.BLACK
+                : com.vktea.ui.TeaColors.get(requireContext(), R.color.almost_black));
+    }
+
+    private void showMusicLibrary() {
+        suppressAutomaticLoad = false;
+        actionMessage = 0;
+        volatileSearch = false;
+        volatileSearchSession = -1;
+        offlineMode = false;
+        setSearchQuery("");
+        catalog.showLibrary();
+        list.scrollToPosition(0);
+    }
+
+    private void showOfflineMusic() {
+        suppressAutomaticLoad = false;
+        actionMessage = 0;
+        if (volatileSearch) catalog.clearSource();
+        volatileSearch = false;
+        volatileSearchSession = -1;
+        offlineMode = true;
+        setSearchQuery("");
+        render();
+    }
+
+    /** The picker is a snapshot of visible, already loaded VK tracks, never the full library. */
+    private void showBatchSelection(long expectedGeneration) {
+        if (!isAdded() || getView() == null || queueAdapter == null || offlineMode || libraryState == null) return;
+        final List<VkAudioTrack> visible = new ArrayList<>();
+        synchronized (Session.class) {
+            if (expectedGeneration != Session.generation() || !Session.isAuthorized(requireContext())
+                    || catalog.getItemsSessionGeneration() != expectedGeneration) {
+                showTrackSessionChanged(); return;
+            }
+            for (int position = 0; position < queueAdapter.getItemCount(); position++) {
+                int index = queueAdapter.libraryIndexAt(position);
+                if (index >= 0 && index < libraryState.items.size()) {
+                    VkAudioTrack track = libraryState.items.get(index);
+                    if (track != null && track.available) visible.add(track);
+                }
+            }
+        }
+        if (batchSelectionDialog != null && batchSelectionDialog.isShowing()) return;
+        batchSelectionDialog = AudioBatchDialog.showSelection(audioTheme(), visible,
+                libraryState.hasMore, expectedGeneration, selected -> {
+                    Context application;
+                    List<MediaItem> items = new ArrayList<>();
+                    synchronized (Session.class) {
+                        if (!isAdded() || getView() == null || expectedGeneration != Session.generation()
+                                || !Session.isAuthorized(requireContext()) || offlineMode
+                                || catalog.getItemsSessionGeneration() != expectedGeneration
+                                || !catalog.getCurrentState().items.containsAll(selected)) {
+                            return com.vktea.audio.AudioBatchDownload.StartResult.AUTH;
+                        }
+                        application = requireContext().getApplicationContext();
+                        AudioSources.rememberTracks(application, selected);
+                        for (VkAudioTrack track : selected) items.add(track.toMediaItem());
+                    }
+                    // start() rechecks expectedGeneration under Session.class; UI listeners are notified outside it.
+                    return com.vktea.audio.AudioBatchDownload.start(application, items, expectedGeneration);
+                }, () -> showBatchProgress(expectedGeneration));
+    }
+
+    private void showBatchProgress(long expectedGeneration) {
+        if (!isAdded() || getView() == null || expectedGeneration != Session.generation()) return;
+        if (batchProgressDialog != null && batchProgressDialog.isShowing()) return;
+        batchProgressDialog = AudioBatchDialog.showProgress(audioTheme(), expectedGeneration);
+    }
+
+    private void chooseLocalDocument(long expectedSession) {
+        synchronized (Session.class) {
+            Session.Snapshot current = Session.snapshot(requireContext());
+            if (current.generation != expectedSession || current.token == null || current.token.isEmpty()
+                    || current.userId == null || current.userId.isEmpty()) { showTrackSessionChanged(); return; }
+            localPicker.session = expectedSession;
+            localPicker.selected = null;
+            Intent picker = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("audio/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                            | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            try { localDocument.launch(picker); }
+            catch (RuntimeException unavailable) {
+                localPicker.session = -1;
+                android.widget.Toast.makeText(requireContext(), R.string.audio_local_picker_unavailable,
+                        android.widget.Toast.LENGTH_LONG).show();
+            }
+        }
+    }
+
+    private void deliverLocalDocument() {
+        if (!isAdded() || localPicker == null || localPicker.selected == null) return;
+        // The controller reconnects asynchronously after the document picker closes.
+        Player player = playbackPlayer();
+        if (player == null && localPicker.session == Session.generation() && !connectionFailed) return;
+        Uri selected = localPicker.selected;
+        int flags = localPicker.flags;
+        long session = localPicker.session;
+        localPicker.selected = null;
+        localPicker.session = -1;
+        AudioQueueEnqueuer.Result result = AudioQueueEnqueuer.requestLocal(requireContext(), player, selected, flags, session);
+        android.widget.Toast.makeText(requireContext(), enqueueMessage(result), android.widget.Toast.LENGTH_LONG).show();
+    }
+
     void showPersonalRecommendations(long menuSession) {
         if (!isAdded() || getView() == null) return;
         synchronized (Session.class) {
             Session.Snapshot current = Session.snapshot(requireContext());
             if (current.generation != menuSession || current.token == null || current.token.isEmpty()
-                    || current.userId == null || current.userId.isEmpty()) {
+                    || current.userId == null || current.userId.isEmpty()
+                    || com.vktea.pin.PinGuard.isLocked(requireContext())) {
                 showTrackSessionChanged();
                 return;
             }
             suppressAutomaticLoad = false;
             actionMessage = 0;
             offlineMode = false;
+            cancelInlineSearch();
+            searchNeedsLibraryRestore = false;
             setSearchQuery("");
             volatileSearch = true;
             volatileSearchSession = current.generation;
@@ -373,68 +694,206 @@ public class AudioFragment extends Fragment {
         }
     }
 
-    /** Local filtering while typing; the positive action searches VK. */
+    /** The toolbar action focuses the search field already at the top of the list. */
     public void showAudioSearch() {
-        if (!isAdded() || queueAdapter == null || searchDialog != null && searchDialog.isShowing()) return;
-        EditText input = new EditText(audioTheme());
-        int padding = Math.round(20 * getResources().getDisplayMetrics().density);
-        input.setPadding(padding, padding / 2, padding, padding / 2);
-        input.setSingleLine(true);
-        input.setHint(R.string.audio_list_search_hint);
-        input.setText(searchQuery);
-        input.setSelection(input.length());
-        input.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+        if (!isAdded() || searchInput == null) return;
+        searchInput.requestFocus();
+        searchInput.setSelection(searchInput.length());
+        android.view.inputmethod.InputMethodManager ime = (android.view.inputmethod.InputMethodManager)
+                requireContext().getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (ime != null) ime.showSoftInput(searchInput, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT);
+        renderSearchSuggestions();
+    }
+
+    private void setupInlineSearch(View view) {
+        searchInput = view.findViewById(R.id.audio_inline_search_input);
+        searchSuggestions = view.findViewById(R.id.audio_inline_suggestions);
+        searchSuggestionsScroll = view.findViewById(R.id.audio_inline_suggestions_scroll);
+        styleAudioInput(searchInput);
+        searchInput.setText(searchQuery);
+        view.findViewById(R.id.audio_inline_search_clear).setOnClickListener(v -> searchInput.setText(""));
+        searchInput.setOnFocusChangeListener((v, focused) -> renderSearchSuggestions());
+        searchInput.setOnEditorActionListener((v, action, event) -> {
+            if (action != android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) return false;
+            cancelInlineSearch();
+            if (!offlineMode && !searchRateLimited && canSearchVk(searchQuery))
+                startInlineSearch(searchQuery.trim(), Session.generation());
+            return true;
+        });
+        searchInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                setSearchQuery(s.toString());
+                if (!changingSearchInput) inlineSearchChanged(s.toString());
             }
-            @Override public void afterTextChanged(Editable editable) {}
+            @Override public void afterTextChanged(Editable editable) { }
         });
-        searchDialog = new AlertDialog.Builder(audioTheme())
-                .setTitle(R.string.audio_list_search_title).setView(input)
-                .setPositiveButton(R.string.audio_search_network, (dialog, which) -> {
-                    String query = input.getText().toString().trim();
-                    if (!query.isEmpty()) {
-                        suppressAutomaticLoad = false;
-                        actionMessage = 0;
-                        offlineMode = false;
-                        searchQuery = query;
-                        queueAdapter.setQuery("");
-                        catalog.search(query);
-                        list.scrollToPosition(0);
-                    }
-                })
-                .setNegativeButton(R.string.audio_list_search_clear, (dialog, which) -> {
-                    volatileSearch = false;
-                    volatileSearchSession = -1;
-                    setSearchQuery("");
-                    if (catalog.isSearch() || catalog.isRecommendations()) catalog.showLibrary();
-                })
-                .create();
-        searchDialog.setOnDismissListener(dialog -> {
-            if (queueAdapter != null && catalog.isSearch()) {
-                searchQuery = catalog.getQuery();
-                queueAdapter.setQuery("");
-                render();
-            }
-        });
-        searchDialog.show();
-        input.requestFocus();
+    }
+
+    private void inlineSearchChanged(String value) {
+        if (queueAdapter == null) return;
+        cancelInlineSearch();
+        searchQuery = value;
+        inlineSearch.query = value;
+        inlineSearch.session = Session.generation();
+        volatileSearch = !value.trim().isEmpty();
+        volatileSearchSession = volatileSearch ? inlineSearch.session : -1;
+        actionMessage = 0;
+        if (!offlineMode && !searchRateLimited && (catalog.isSearch() || catalog.isRecommendations())) {
+            catalog.clearSource(); // Cancel the previous query as soon as the text changes.
+            searchNeedsLibraryRestore = true;
+        }
+        queueAdapter.setQuery(value);
+        if (!offlineMode && value.trim().isEmpty() && searchNeedsLibraryRestore && !searchRateLimited) {
+            searchNeedsLibraryRestore = false;
+            catalog.showLibrary();
+        } else if (!offlineMode && canSearchVk(value) && !searchRateLimited) {
+            scheduleInlineSearch(value.trim());
+        }
+        renderSearchSuggestions();
+        render();
+    }
+
+    private void scheduleInlineSearch(String query) {
+        cancelInlineSearch();
+        long session = Session.generation();
+        pendingSearch = () -> {
+            pendingSearch = null;
+            if (query.equals(searchQuery.trim())) startInlineSearch(query, session);
+        };
+        searchHandler.postDelayed(pendingSearch, 600);
+    }
+
+    private void cancelInlineSearch() {
+        if (pendingSearch != null) searchHandler.removeCallbacks(pendingSearch);
+        pendingSearch = null;
+    }
+
+    private void startInlineSearch(String query, long expectedSession) {
+        if (!isAdded() || getView() == null || offlineMode || searchRateLimited || !canSearchVk(query)) return;
+        synchronized (Session.class) {
+            if (expectedSession != Session.generation() || !Session.isAuthorized(requireContext())
+                    || com.vktea.pin.PinGuard.isLocked(requireContext())) return;
+            if (catalog.isSearch() && query.equals(catalog.getQuery())) return;
+            suppressAutomaticLoad = false;
+            actionMessage = 0;
+            searchNeedsLibraryRestore = true;
+            volatileSearch = true;
+            volatileSearchSession = expectedSession;
+            queueAdapter.setQuery("");
+            catalog.search(query);
+            list.scrollToPosition(0);
+        }
+    }
+
+    private static boolean canSearchVk(String query) {
+        String trimmed = query == null ? "" : query.trim();
+        return trimmed.codePointCount(0, trimmed.length()) >= 2;
+    }
+
+    private void renderSearchSuggestions() {
+        if (searchSuggestions == null || searchSuggestionsScroll == null || searchInput == null) return;
+        searchSuggestions.removeAllViews();
+        if (!searchInput.hasFocus() || inlineSearch.session != Session.generation()) {
+            searchSuggestionsScroll.setVisibility(View.GONE);
+            return;
+        }
+        TextView recommendations = newSuggestion(getString(R.string.audio_personal_recommendations));
+        recommendations.setOnClickListener(v -> showPersonalRecommendations(Session.generation()));
+        searchSuggestions.addView(recommendations);
+        List<String> hints = AudioSearchSuggestions.select(inlineSearch.hints, searchQuery, 4);
+        if (!hints.isEmpty()) {
+            TextView label = new TextView(requireContext());
+            label.setText(R.string.audio_search_local_hints);
+            label.setTextSize(12);
+            label.setTextColor(com.vktea.ui.TeaColors.get(requireContext(), R.color.audio_secondary));
+            label.setGravity(android.view.Gravity.CENTER_VERTICAL);
+            int margin = Math.round(8 * getResources().getDisplayMetrics().density);
+            label.setPadding(margin, 0, margin, 0);
+            searchSuggestions.addView(label);
+        }
+        for (String hint : hints) {
+            TextView suggestion = newSuggestion(hint);
+            suggestion.setOnClickListener(v -> {
+                if (searchInput != null) { searchInput.setText(hint); searchInput.setSelection(searchInput.length()); }
+            });
+            searchSuggestions.addView(suggestion);
+        }
+        searchSuggestionsScroll.setVisibility(View.VISIBLE);
+    }
+
+    private TextView newSuggestion(String label) {
+        TextView view = new TextView(requireContext());
+        view.setText(label);
+        view.setSingleLine(true);
+        view.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        view.setMaxWidth(Math.round(180 * getResources().getDisplayMetrics().density));
+        view.setTextColor(com.vktea.ui.TeaColors.get(requireContext(), R.color.audio_accent));
+        view.setBackgroundResource(AppearanceSettings.isStyleB(requireContext())
+                ? R.drawable.style_b_audio_field : android.R.drawable.list_selector_background);
+        int pad = Math.round(10 * getResources().getDisplayMetrics().density);
+        view.setPadding(pad, pad / 2, pad, pad / 2);
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        params.setMarginEnd(pad / 2);
+        view.setLayoutParams(params);
+        view.setClickable(true);
+        view.setFocusable(true);
+        return view;
     }
 
     private Context audioTheme() {
-        return new android.view.ContextThemeWrapper(requireContext(), R.style.Theme_VKTea_AudioPlayer);
+        android.view.ContextThemeWrapper themed = new android.view.ContextThemeWrapper(
+                requireContext(), R.style.Theme_VKTea_AudioPlayer);
+        if (AppearanceSettings.isStyleB(requireContext())) {
+            themed.getTheme().applyStyle(R.style.TeaPaletteStyleB, true);
+            themed.getTheme().applyStyle(R.style.StyleBAudioDialogOverlay, true);
+        }
+        return themed;
+    }
+
+    private void styleAudioInput(EditText input) {
+        if (!AppearanceSettings.isStyleB(requireContext())) return;
+        input.setBackgroundResource(R.drawable.style_b_audio_field);
+        input.setTextColor(0xFFF9F5FB);
+        input.setHintTextColor(0xFFC2B9C8);
+        int horizontal = Math.round(16 * getResources().getDisplayMetrics().density);
+        int vertical = Math.round(10 * getResources().getDisplayMetrics().density);
+        input.setPadding(horizontal, vertical, horizontal, vertical);
+        input.setMinHeight(Math.round(48 * getResources().getDisplayMetrics().density));
     }
 
     private void setSearchQuery(String query) {
+        cancelInlineSearch();
         searchQuery = query;
+        if (inlineSearch != null) { inlineSearch.query = query; inlineSearch.session = Session.generation(); }
+        syncSearchInput();
         if (queueAdapter != null) {
             queueAdapter.setQuery(query);
             render();
         }
     }
 
+    private void syncSearchInput() {
+        if (searchInput == null || searchInput.getText().toString().equals(searchQuery)) return;
+        changingSearchInput = true;
+        try { searchInput.setText(searchQuery); searchInput.setSelection(searchInput.length()); }
+        finally { changingSearchInput = false; }
+        renderSearchSuggestions();
+    }
+
     private void clearStaleArtistSearch() {
+        if (inlineSearch != null && inlineSearch.session != -1 && inlineSearch.session != Session.generation()) {
+            cancelInlineSearch();
+            inlineSearch.query = "";
+            inlineSearch.hints.clear();
+            inlineSearch.session = Session.generation();
+            searchRateLimited = false;
+            if (searchInput != null) {
+                searchQuery = "";
+                syncSearchInput();
+                renderSearchSuggestions();
+            }
+        }
         if (!volatileSearch || Session.generation() == volatileSearchSession) return;
         volatileSearch = false;
         volatileSearchSession = -1;
@@ -444,10 +903,7 @@ public class AudioFragment extends Fragment {
         actionMessage = R.string.audio_search_session_changed;
         if (queueAdapter != null) queueAdapter.setQuery("");
         if (catalog != null) catalog.clearSource();
-        if (searchDialog != null) {
-            searchDialog.dismiss();
-            searchDialog = null;
-        }
+        syncSearchInput();
     }
 
     @Nullable
@@ -494,7 +950,12 @@ public class AudioFragment extends Fragment {
     @Override
     public void onStart() {
         super.onStart();
+        if (!offlineMode && canSearchVk(searchQuery) && !searchRateLimited) {
+            if (catalog.isSearch() && searchQuery.trim().equals(catalog.getQuery())) catalog.ensureLoaded();
+            else scheduleInlineSearch(searchQuery.trim());
+        }
         connectionFailed = false;
+        final long connectionSession = Session.generation();
         ListenableFuture<MediaController> future = AudioPlayback.connect(requireContext(),
                 new MediaController.Listener() {
                     @Override public void onDisconnected(@NonNull MediaController disconnected) {
@@ -512,15 +973,41 @@ public class AudioFragment extends Fragment {
             try {
                 controller = future.get();
                 controller.addListener(playerListener);
+                showQueueNotice(connectionSession);
             } catch (ExecutionException | CancellationException ignored) {
                 connectionFailed = true;
             } catch (InterruptedException ignored) {
                 Thread.currentThread().interrupt();
                 connectionFailed = true;
             }
+            deliverLocalDocument();
             render();
         }, ContextCompat.getMainExecutor(requireContext()));
         render();
+    }
+
+    void showQueueNotice(long expectedSession) {
+        if (!isAdded()) return;
+        synchronized (Session.class) {
+            Session.Snapshot current = Session.snapshot(requireContext());
+            if (current.generation != expectedSession || current.token == null || current.token.isEmpty()
+                    || current.userId == null || current.userId.isEmpty()) return;
+            AudioQueueNotice.Notice notice = AudioQueueNotice.consume(requireContext(), current.userId);
+            if (notice == null) return;
+            StringBuilder message = new StringBuilder();
+            if (notice.excluded > 0 || notice.unavailable > 0)
+                message.append(getString(R.string.audio_queue_items_not_restored, notice.excluded, notice.unavailable));
+            if (notice.localFileError) {
+                if (message.length() > 0) message.append('\n');
+                message.append(getString(R.string.audio_local_item_unavailable));
+            }
+            if (notice.failed) {
+                if (message.length() > 0) message.append('\n');
+                message.append(getString(R.string.audio_queue_state_failed));
+            }
+            if (message.length() > 0)
+                android.widget.Toast.makeText(requireContext(), message.toString(), android.widget.Toast.LENGTH_LONG).show();
+        }
     }
 
     @Override
@@ -531,6 +1018,8 @@ public class AudioFragment extends Fragment {
 
     @Override
     public void onStop() {
+        cancelInlineSearch();
+        if (catalog != null) catalog.pauseSearch();
         if (controller != null) controller.removeListener(playerListener);
         controller = null;
         if (controllerFuture != null) {
@@ -554,8 +1043,14 @@ public class AudioFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
-        if (searchDialog != null) searchDialog.dismiss();
-        searchDialog = null;
+        cancelInlineSearch();
+        if (batchSelectionDialog != null) batchSelectionDialog.dismiss();
+        batchSelectionDialog = null;
+        if (batchProgressDialog != null) batchProgressDialog.dismiss();
+        batchProgressDialog = null;
+        searchInput = null;
+        searchSuggestions = null;
+        searchSuggestionsScroll = null;
         if (playlistDialog != null) playlistDialog.dismiss();
         playlistDialog = null;
         queueAdapter = null;
@@ -563,6 +1058,13 @@ public class AudioFragment extends Fragment {
         refresh = null;
         shuffle = null;
         sourceLabel = null;
+        styleBLibraryTab = null;
+        styleBRecommendationsTab = null;
+        styleBOfflineTab = null;
+        styleBPlaylistsTab = null;
+        styleBPlaylistHeader = null;
+        styleBPlaylistDescription = null;
+        styleBPlaylistPlay = null;
         status = null;
         empty = null;
         emptyState = null;
@@ -604,23 +1106,52 @@ public class AudioFragment extends Fragment {
                 : catalog.isPersonalRecommendations() ? getString(R.string.audio_personal_recommendations)
                 : catalog.isRecommendations() ? getString(R.string.audio_similar_title)
                 : catalog.getPlaylist() != null ? catalog.getPlaylist().title : getString(R.string.audio_list_my_audio));
+        if (AppearanceSettings.isStyleB(requireContext())) {
+            // Ordinary shortcuts label their sources; remote results and a chosen playlist need context.
+            sourceLabel.setVisibility(!offlineMode && (catalog.getPlaylist() != null || catalog.isSearch()
+                    || catalog.isRecommendations()) ? View.VISIBLE : View.GONE);
+            updateStyleBSourceTabs();
+            VkAudioPlaylist selectedPlaylist = !offlineMode ? catalog.getPlaylist() : null;
+            if (styleBPlaylistHeader != null) {
+                styleBPlaylistHeader.setVisibility(selectedPlaylist == null ? View.GONE : View.VISIBLE);
+                if (selectedPlaylist != null && styleBPlaylistDescription != null) {
+                    String description = selectedPlaylist.description;
+                    styleBPlaylistDescription.setText(description == null ? "" : description);
+                    styleBPlaylistDescription.setVisibility(description == null || description.trim().isEmpty()
+                            ? View.GONE : View.VISIBLE);
+                }
+            }
+        }
         Player player = playbackPlayer();
         MediaItem current = player == null ? null : player.getCurrentMediaItem();
         queueAdapter.submit(libraryItems, current == null ? null : current.mediaId);
         boolean noMatches = queueAdapter.getItemCount() == 0;
         boolean hasRows = !libraryItems.isEmpty();
-        boolean initialLoading = !offlineMode && !hasRows && (libraryState.loading
+        boolean shortQuery = !offlineMode && !searchQuery.trim().isEmpty() && !canSearchVk(searchQuery)
+                && !libraryState.loading && !hasRows;
+        boolean initialLoading = !shortQuery && !offlineMode && !hasRows && (libraryState.loading
                 || !libraryState.loaded && libraryState.error == null);
         boolean hasPlayableRows = false;
         for (MediaItem item : libraryItems) {
             if (!Boolean.FALSE.equals(item.mediaMetadata.isPlayable)) hasPlayableRows = true;
         }
-        shuffle.setText(!offlineMode && libraryState.hasMore ? R.string.audio_list_shuffle_loaded : R.string.audio_list_shuffle_all);
+        if (styleBPlaylistPlay != null) {
+            boolean canPlayPlaylist = player != null && hasPlayableRows;
+            styleBPlaylistPlay.setText(libraryState.hasMore ? R.string.audio_style_b_playlist_play_loaded
+                    : R.string.audio_style_b_playlist_play);
+            styleBPlaylistPlay.setEnabled(canPlayPlaylist);
+            styleBPlaylistPlay.setAlpha(canPlayPlaylist ? 1f : .45f);
+        }
+        int shuffleLabel = !offlineMode && libraryState.hasMore ? R.string.audio_list_shuffle_loaded : R.string.audio_list_shuffle_all;
+        if (AppearanceSettings.isStyleB(requireContext())) {
+            shuffle.setText("");
+            shuffle.setContentDescription(getString(shuffleLabel));
+        } else shuffle.setText(shuffleLabel);
         shuffle.setEnabled(player != null && hasPlayableRows);
         refresh.setRefreshing(!offlineMode && libraryState.loading && libraryState.refreshing && hasRows);
         loading.setVisibility(initialLoading ? View.VISIBLE : View.GONE);
         emptyState.setVisibility(noMatches && (offlineMode || libraryState.error == null) ? View.VISIBLE : View.GONE);
-        empty.setText(initialLoading ? R.string.audio_list_loading
+        empty.setText(shortQuery ? R.string.audio_search_minimum : initialLoading ? R.string.audio_list_loading
                 : offlineMode ? R.string.audio_offline_empty
                 : hasRows || !searchQuery.trim().isEmpty() || catalog.getPlaylist() != null
                         || catalog.isRecommendations() ? R.string.audio_list_no_results
@@ -738,13 +1269,21 @@ public class AudioFragment extends Fragment {
         int pad = Math.round(16 * getResources().getDisplayMetrics().density);
         TextView stateText = new TextView(themed);
         stateText.setPadding(pad, pad, pad, pad / 2);
-        stateText.setTextColor(ContextCompat.getColor(themed, R.color.almost_black));
+        stateText.setTextColor(com.vktea.ui.TeaColors.get(themed, R.color.almost_black));
         container.addView(stateText);
         ListView choices = new ListView(themed);
         choices.setId(R.id.audio_playlists_choices);
-        ArrayAdapter<String> adapter = new ArrayAdapter<>(themed, android.R.layout.simple_list_item_1, new ArrayList<>());
+        boolean styleB = AppearanceSettings.isStyleB(requireContext());
+        ArrayAdapter<String> adapter = new ArrayAdapter<>(themed,
+                styleB ? R.layout.item_audio_playlist_style_b : android.R.layout.simple_list_item_1,
+                android.R.id.text1, new ArrayList<>());
         adapter.setNotifyOnChange(false);
         choices.setAdapter(adapter);
+        if (styleB) {
+            choices.setDivider(null);
+            choices.setBackgroundColor(0xFF17131D);
+            choices.setClipToPadding(false);
+        }
         int height = Math.min(Math.round(400 * getResources().getDisplayMetrics().density),
                 Math.round(getResources().getDisplayMetrics().heightPixels * 0.45f));
         container.addView(choices, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, height));
@@ -823,6 +1362,7 @@ public class AudioFragment extends Fragment {
     private void createPlaylist(long pickerGeneration) {
         EditText input = new EditText(audioTheme());
         input.setSingleLine(true);
+        styleAudioInput(input);
         new AlertDialog.Builder(audioTheme()).setTitle(R.string.audio_create_playlist).setView(input)
                 .setPositiveButton(R.string.audio_create_playlist, (dialog, which) -> {
                     String title = input.getText().toString().trim();
@@ -857,6 +1397,7 @@ public class AudioFragment extends Fragment {
         if (actionPending || catalog.isPlaylistMutationPending() || !canRenamePlaylist(selected)) return;
         EditText input = new EditText(audioTheme());
         input.setSingleLine(true);
+        styleAudioInput(input);
         input.setFilters(new InputFilter[]{new InputFilter.LengthFilter(255)});
         input.setText(selected.title);
         input.setSelection(input.length());

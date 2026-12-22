@@ -2,7 +2,7 @@
 <com.vktea.ui.SwipeMenuDrawerLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:id="@+id/drawer"
-    android:background="@color/vk_blue"
+    android:background="?attr/teaBrandBar"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:fitsSystemWindows="true">
@@ -28,7 +28,7 @@
         android:layout_width="300dp"
         android:layout_height="match_parent"
         android:layout_gravity="start"
-        android:background="@color/menu_bg"
+        android:background="?attr/teaMenuBg"
         android:orientation="vertical">
 
         <androidx.recyclerview.widget.RecyclerView

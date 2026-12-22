@@ -3,14 +3,14 @@
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="@color/bg_window"
+    android:background="?attr/teaPageBackground"
     android:orientation="vertical">
 
     <com.google.android.material.tabs.TabLayout
         android:id="@+id/photos_tabs"
         android:layout_width="match_parent"
         android:layout_height="48dp"
-        android:background="@color/vk_blue"
+        android:background="?attr/teaBrandBar"
         app:tabGravity="fill"
         app:tabIndicatorColor="@color/text_on_color"
         app:tabMode="fixed"
@@ -27,6 +27,25 @@
             android:layout_height="wrap_content"
             android:text="@string/photos_tab_albums" />
     </com.google.android.material.tabs.TabLayout>
+
+    <HorizontalScrollView
+        android:id="@+id/photos_actions"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:fillViewport="true"
+        android:scrollbars="none"
+        android:visibility="gone">
+        <LinearLayout
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal">
+            <Button android:id="@+id/photos_back_albums" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/photos_back_albums" />
+            <Button android:id="@+id/photos_create_album" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/photos_create_album" />
+            <Button android:id="@+id/photos_upload" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/photos_upload" />
+            <Button android:id="@+id/photos_edit_album" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/photos_edit_album" />
+            <Button android:id="@+id/photos_delete_album" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/photos_delete_album" />
+        </LinearLayout>
+    </HorizontalScrollView>
 
     <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
         android:id="@+id/photos_refresh"
@@ -77,7 +96,7 @@
                 android:layout_width="32dp"
                 android:layout_height="32dp"
                 android:layout_gravity="center"
-                android:indeterminateTint="@color/vk_blue" />
+                android:indeterminateTint="?attr/teaVkBlue" />
         </FrameLayout>
     </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 </LinearLayout>

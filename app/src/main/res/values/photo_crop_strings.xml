@@ -1,0 +1,11 @@
+<resources>
+    <string name="photo_crop_title">Обрезать фотографию</string>
+    <string name="photo_crop_description">Рамка обрезки фотографии: перетаскивайте края или углы</string>
+    <string name="photo_crop_instruction">Перетащите края или углы рамки. Большие фотографии уменьшаются до 3072 пикселей по стороне и примерно 6 Мп.</string>
+    <string name="photo_crop_rotate">Повернуть</string>
+    <string name="photo_crop_done">Готово</string>
+    <string name="photo_crop_original">Без изменений</string>
+    <string name="photo_crop_loading">Подготовка фотографии…</string>
+    <string name="photo_crop_error">Не удалось обработать фотографию. Проверьте формат и размер файла.</string>
+    <string name="photo_crop_animated">Редактирование GIF и анимированных PNG/WebP не поддерживается. Можно загрузить оригинал без изменений.</string>
+</resources>

@@ -162,6 +162,75 @@ public class AudioNavigationTest {
         assertEquals(1, OfflineCatalogRepository.searchCalls);
     }
 
+    @Test public void styleBArtistAndSimilarHandoffsKeepTheirOneTimeBehavior() {
+        android.content.SharedPreferences prefs = RuntimeEnvironment.getApplication()
+                .getSharedPreferences("appearance", Context.MODE_PRIVATE);
+        boolean existed = prefs.contains("style_b"), previous = prefs.getBoolean("style_b", false);
+        prefs.edit().putBoolean("style_b", true).commit();
+        try {
+            launch(null);
+            Intent artist = ArtistSearchRequest.create(activity(), "Synthetic Artist", Session.generation());
+            Intent replay = new Intent(artist);
+            activityController.newIntent(artist);
+            shadowOf(android.os.Looper.getMainLooper()).idle();
+            executeNavigation();
+            assertTrue(currentFragment() instanceof AudioFragment);
+            assertEquals(1, OfflineCatalogRepository.searchCalls);
+            assertEquals("Synthetic Artist", OfflineCatalogRepository.lastQuery);
+            activityController.newIntent(replay);
+            shadowOf(android.os.Looper.getMainLooper()).idle();
+            executeNavigation();
+            assertEquals(1, OfflineCatalogRepository.searchCalls);
+
+            Intent similar = SimilarTracksRequest.create(activity(),
+                    new MediaItem.Builder().setMediaId("vk-audio:-42_9").build(), Session.generation());
+            activityController.newIntent(similar);
+            shadowOf(android.os.Looper.getMainLooper()).idle();
+            executeNavigation();
+            assertTrue(currentFragment() instanceof AudioFragment);
+            assertEquals(1, OfflineCatalogRepository.similarCalls);
+            assertEquals("-42_9", OfflineCatalogRepository.lastTarget);
+        } finally {
+            android.content.SharedPreferences.Editor restore = prefs.edit();
+            if (existed) restore.putBoolean("style_b", previous); else restore.remove("style_b");
+            restore.commit();
+        }
+    }
+
+    @Test public void styleBBottomShortcutAlwaysOpensMusicAndVideosRemainAccessible() {
+        android.content.SharedPreferences prefs = RuntimeEnvironment.getApplication()
+                .getSharedPreferences("appearance", Context.MODE_PRIVATE);
+        boolean existed = prefs.contains("style_b"), previous = prefs.getBoolean("style_b", false);
+        prefs.edit().putBoolean("style_b", true).commit();
+        try {
+            launch(null);
+            View music = activity().findViewById(R.id.style_b_nav_media);
+            assertNotNull(music);
+            assertEquals(activity().getString(R.string.style_b_nav_music), music.getContentDescription());
+            assertTrue(music.performClick());
+            shadowOf(android.os.Looper.getMainLooper()).idle();
+            executeNavigation();
+            assertTrue(currentFragment() instanceof AudioFragment);
+            assertTrue(music.isSelected());
+
+            select(R.id.menu_videos, R.drawable.ic_menu_videos, R.string.section_videos);
+            shadowOf(android.os.Looper.getMainLooper()).idle();
+            executeNavigation();
+            assertTrue(currentFragment() instanceof com.vktea.videos.VideosFragment);
+            assertEquals(activity().getString(R.string.style_b_nav_music), music.getContentDescription());
+            assertFalse(music.isSelected());
+            assertTrue(music.performClick());
+            shadowOf(android.os.Looper.getMainLooper()).idle();
+            executeNavigation();
+            assertTrue(currentFragment() instanceof AudioFragment);
+            assertTrue(music.isSelected());
+        } finally {
+            android.content.SharedPreferences.Editor restore = prefs.edit();
+            if (existed) restore.putBoolean("style_b", previous); else restore.remove("style_b");
+            restore.commit();
+        }
+    }
+
     @Test public void similarHandoffIsOneTimePrivateAndSurvivesRotation() {
         launch(null);
         Intent intent = SimilarTracksRequest.create(activity(),
@@ -276,16 +345,14 @@ public class AudioNavigationTest {
         AudioFragment fragment = (AudioFragment) currentFragment();
         VkAudioViewModel model = new ViewModelProvider(fragment).get(VkAudioViewModel.class);
         fragment.showAudioSearch();
-        AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
-        EditText input = findInput(dialog.getWindow().getDecorView());
+        EditText input = fragment.requireView().findViewById(R.id.audio_inline_search_input);
         assertNotNull(input);
         input.setText("Edited synthetic text");
-        dialog.dismiss();
         shadowOf(android.os.Looper.getMainLooper()).idle();
         Bundle saved = new Bundle();
         fragment.onSaveInstanceState(saved);
         assertFalse(saved.containsKey("audio_search_query"));
-        assertEquals("Synthetic Artist", model.getQuery());
+        assertFalse(model.isSearch()); // Editing immediately cancels the previous request.
         int libraryCalls = OfflineCatalogRepository.libraryCalls;
         Session.save(activity(), "synthetic-new-token", "2");
         shadowOf(android.os.Looper.getMainLooper()).idle();

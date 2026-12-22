@@ -3,6 +3,11 @@
     <string name="audio_list_shuffle_all">Перемешать все</string>
     <string name="audio_list_shuffle_loaded">Перемешать загруженные</string>
     <string name="audio_list_my_audio">Мои аудиозаписи</string>
+    <string name="audio_style_b_my_music">Моя музыка</string>
+    <string name="audio_style_b_for_you">Для вас</string>
+    <string name="audio_style_b_downloaded">Скачанное</string>
+    <string name="audio_style_b_playlist_play">Слушать</string>
+    <string name="audio_style_b_playlist_play_loaded">Слушать загруженные</string>
     <string name="audio_similar_title">Похожие аудиозаписи</string>
     <string name="audio_list_refresh">Обновить</string>
     <string name="audio_list_retry">Повторить</string>
@@ -11,8 +16,9 @@
     <string name="audio_list_empty">В вашем аккаунте VK нет аудиозаписей.</string>
     <string name="audio_list_empty_unavailable">Не удалось показать аудиозаписи из ответа VK.</string>
     <string name="audio_list_no_results">Аудиозаписи не найдены.</string>
-    <string name="audio_list_search_title">Поиск музыки</string>
     <string name="audio_list_search_hint">Название или исполнитель</string>
+    <string name="audio_search_minimum">Введите минимум 2 символа для поиска в VK.</string>
+    <string name="audio_search_local_hints">Из вашей музыки</string>
     <string name="audio_list_search_clear">Сбросить</string>
     <string name="audio_list_current_track">Текущая аудиозапись</string>
     <string name="audio_list_local_file">Файл на устройстве</string>
@@ -35,7 +41,6 @@
     <string name="audio_playlist_title_required">Введите название плейлиста.</string>
     <string name="audio_offline_library">Офлайн</string>
     <string name="audio_offline_empty">Нет сохранённых аудиозаписей.</string>
-    <string name="audio_search_network">Искать в VK</string>
     <string name="audio_search_results">Поиск в VK: %1$s</string>
     <string name="audio_create_playlist">Создать плейлист</string>
     <string name="audio_add_playlist">Добавить в плейлист</string>

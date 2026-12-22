@@ -35,6 +35,9 @@ public interface PhotoSocialRepository extends AutoCloseable {
     Request load(ViewerPhoto photo, Callback<ViewerPhoto> callback);
     Request like(ViewerPhoto photo, boolean liked, Callback<Integer> callback);
     Request comments(ViewerPhoto photo, Callback<Comments> callback);
+    default Request comments(ViewerPhoto photo, long startCommentId, Callback<Comments> callback) {
+        return comments(photo, callback);
+    }
     Request comment(ViewerPhoto photo, String text, Callback<Long> callback);
     Request repost(ViewerPhoto photo, String text, Callback<Integer> callback);
     default Request owner(ViewerPhoto photo, Callback<Owner> callback) {

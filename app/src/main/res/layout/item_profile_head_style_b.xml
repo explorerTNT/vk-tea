@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/profile_head" android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:clipChildren="false" android:clipToPadding="false" android:orientation="vertical" android:paddingStart="12dp" android:paddingEnd="12dp">
+    <FrameLayout android:id="@+id/cover_frame" android:layout_width="match_parent" android:layout_height="150dp" android:background="@drawable/style_b_profile_cover">
+        <ImageView android:id="@+id/cover_photo" android:layout_width="match_parent" android:layout_height="match_parent" android:contentDescription="@null" android:scaleType="centerCrop" android:src="@drawable/bg_profile_cover" />
+        <View android:layout_width="match_parent" android:layout_height="80dp" android:layout_gravity="bottom" android:alpha="0.5" android:background="@drawable/scrim_bottom" />
+    </FrameLayout>
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginTop="-32dp" android:gravity="bottom" android:orientation="horizontal" android:paddingStart="8dp" android:paddingEnd="8dp">
+        <ImageView android:id="@+id/profile_avatar" android:layout_width="88dp" android:layout_height="88dp" android:background="@drawable/bg_avatar" android:contentDescription="@null" android:elevation="4dp" android:padding="3dp" android:scaleType="centerCrop" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:layout_weight="1" android:orientation="vertical" android:paddingBottom="4dp">
+            <TextView android:id="@+id/profile_name" android:layout_width="match_parent" android:layout_height="wrap_content" android:fontFamily="sans-serif-medium" android:textColor="?attr/teaAlmostBlack" android:textSize="20sp" />
+            <TextView android:id="@+id/profile_last_seen" android:layout_width="match_parent" android:layout_height="wrap_content" android:textColor="?attr/teaPostTime" android:textSize="12sp" />
+        </LinearLayout>
+    </LinearLayout>
+    <TextView android:id="@+id/profile_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingStart="8dp" android:paddingTop="8dp" android:paddingEnd="8dp" android:textColor="?attr/teaPostTime" android:textSize="14sp" />
+    <LinearLayout android:id="@+id/profile_buttons_wrap" android:layout_width="match_parent" android:layout_height="wrap_content" android:gravity="center_vertical" android:orientation="horizontal" android:paddingTop="12dp" android:paddingBottom="12dp">
+        <Button android:id="@+id/profile_btn_message" style="@style/Widget.AppCompat.Button.Borderless" android:layout_width="0dp" android:layout_height="wrap_content" android:minHeight="48dp" android:layout_weight="1" android:layout_marginEnd="8dp" android:background="@drawable/style_b_profile_primary" android:ellipsize="end" android:singleLine="true" android:text="@string/message" android:textAllCaps="false" android:textColor="#1B1027" />
+        <Button android:id="@+id/profile_btn_friend" style="@style/Widget.AppCompat.Button.Borderless" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:minWidth="0dp" android:minHeight="48dp" android:background="@drawable/style_b_profile_secondary" android:ellipsize="end" android:singleLine="true" android:textAllCaps="false" android:textColor="?attr/teaAlmostBlack" />
+    </LinearLayout>
+    <LinearLayout android:id="@+id/profile_counters" android:layout_width="match_parent" android:layout_height="wrap_content" android:background="@drawable/style_b_profile_panel" android:orientation="horizontal" />
+    <include layout="@layout/profile_post_buttons_style_b" />
+</LinearLayout>

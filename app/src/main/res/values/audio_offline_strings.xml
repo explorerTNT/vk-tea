@@ -2,6 +2,12 @@
     <string name="audio_offline_download">Сохранить для прослушивания офлайн</string>
     <string name="audio_offline_remove">Удалить из офлайн-кеша</string>
     <string name="audio_offline_cancel">Отменить загрузку</string>
+    <string name="audio_offline_remove_queued">Убрать из очереди загрузки</string>
+    <string name="audio_offline_queued">Добавлено в очередь. Ход сохранения доступен в меню музыки.</string>
+    <string name="audio_offline_already_queued">Эта аудиозапись уже в очереди</string>
+    <string name="audio_offline_queue_full">Очередь сохранения заполнена</string>
+    <string name="audio_offline_queue_hint">Удерживайте кнопку загрузки, чтобы открыть очередь</string>
+    <string name="audio_offline_queue_empty">Очередь сохранения пуста</string>
     <string name="audio_offline_remove_confirm">Удалить сохранённую аудиозапись с устройства?</string>
     <string name="audio_offline_saved">Аудиозапись сохранена для прослушивания офлайн</string>
     <string name="audio_offline_removed">Аудиозапись удалена из офлайн-кеша</string>

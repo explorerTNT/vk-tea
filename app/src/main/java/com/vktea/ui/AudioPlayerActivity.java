@@ -52,20 +52,26 @@ import java.util.concurrent.Future;
 
 /** A controller-only player screen; the service owns the queue and audio lifetime. */
 @androidx.annotation.OptIn(markerClass = UnstableApi.class)
-public class AudioPlayerActivity extends AppCompatActivity {
+public class AudioPlayerActivity extends com.vktea.ui.TeaActivity {
     private static final int SEEK_STEPS = 1000;
     private static final int MAX_ARTWORK_BYTES = 8 * 1024 * 1024;
-    private static final String STATE_AUDIBLE_VOLUME = "audio_player_audible_volume";
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable downloadTick = new Runnable() {
         @Override public void run() {
-            com.vktea.audio.AudioOfflineCache.Progress progress = com.vktea.audio.AudioOfflineCache.progress();
             if (downloadProgress == null) return;
-            if (progress == null) {
+            MediaItem item = currentItem();
+            com.vktea.audio.AudioBatchDownload.EntryStatus status = item == null ? null
+                    : com.vktea.audio.AudioBatchDownload.status(item.mediaId);
+            boolean running = item != null && com.vktea.audio.AudioOfflineCache.isDownloading(item.mediaId);
+            boolean waiting = status == com.vktea.audio.AudioBatchDownload.EntryStatus.WAITING;
+            boolean pending = status == com.vktea.audio.AudioBatchDownload.EntryStatus.DOWNLOADING;
+            com.vktea.audio.AudioOfflineCache.Progress progress = running
+                    ? com.vktea.audio.AudioOfflineCache.progress() : null;
+            if (!running && !waiting && !pending) {
                 downloadProgress.setVisibility(View.GONE);
             } else {
-                int permille = progress.permille();
+                int permille = progress == null ? -1 : progress.permille();
                 downloadProgress.setIndeterminate(permille < 0);
                 if (permille >= 0) downloadProgress.setProgress(permille);
                 downloadProgress.setVisibility(View.VISIBLE);
@@ -77,6 +83,8 @@ public class AudioPlayerActivity extends AppCompatActivity {
     private final Player.Listener playerListener = new Player.Listener() {
         @Override
         public void onEvents(Player player, Player.Events events) {
+            if (lyricsVisible && (player.getCurrentMediaItem() == null
+                    || !player.getCurrentMediaItem().mediaId.equals(lyricsMediaId))) setLyricsVisible(false);
             render();
         }
     };
@@ -98,11 +106,15 @@ public class AudioPlayerActivity extends AppCompatActivity {
     @Nullable private byte[] artworkData;
     @Nullable private Uri artworkUri;
     private int artworkGeneration;
+    private final Runnable currentArtworkListener = () -> { if (this.started) updateArtwork(currentItem()); };
     private boolean started;
     private boolean connectionFailed;
     private boolean draggingSeek;
-    private float audibleVolume = 1f;
     private int topInset;
+    private boolean styleB;
+    private boolean lyricsVisible;
+    @Nullable private String lyricsMediaId;
+    @Nullable private Runnable cancelLyrics;
 
     private AudioPlayerLayout root;
     private FrameLayout cover;
@@ -119,34 +131,43 @@ public class AudioPlayerActivity extends AppCompatActivity {
     private ImageButton previous;
     private ImageButton play;
     private ImageButton next;
-    private ImageButton queue;
-    private ImageButton mute;
+    private View queue;
     private ImageButton shuffle;
     private ImageButton repeat;
     private View repeatOne;
     private ImageButton download;
     private ProgressBar downloadProgress;
     private ImageButton menu;
+    @Nullable private View queueShortcut;
+    @Nullable private View tabs;
+    @Nullable private View lyricsPanel;
+    @Nullable private TextView lyricsContent, trackTab, lyricsTab;
+    private long playbackSessionGeneration;
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (com.vktea.pin.PinGuard.interceptExternal(this, getIntent())) return;
         if (!Session.isAuthorized(this)) {
             finish();
             return;
         }
+        playbackSessionGeneration = Session.generation();
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         getWindow().setStatusBarColor(Color.TRANSPARENT);
-        getWindow().setNavigationBarColor(ContextCompat.getColor(this, R.color.vk_blue));
+        styleB = AppearanceSettings.isStyleB(this);
+        if (styleB) {
+            getWindow().setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.rgb(23, 19, 30)));
+        }
+        getWindow().setNavigationBarColor(styleB ? Color.rgb(23, 19, 30)
+                : com.vktea.ui.TeaColors.get(this, R.color.brand_bar));
         WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView())
                 .setAppearanceLightStatusBars(false);
         WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView())
                 .setAppearanceLightNavigationBars(false);
-        setContentView(R.layout.activity_audio_player);
-        if (savedInstanceState != null) {
-            audibleVolume = savedInstanceState.getFloat(STATE_AUDIBLE_VOLUME, 1f);
-        }
+        setContentView(styleB ? R.layout.activity_audio_player_b : R.layout.activity_audio_player);
         bindViews();
+        if (styleB) findViewById(R.id.audio_player_b_art_frame).setClipToOutline(true);
         bindActions();
         ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> {
             Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars()
@@ -156,6 +177,18 @@ public class AudioPlayerActivity extends AppCompatActivity {
             FrameLayout.LayoutParams back = (FrameLayout.LayoutParams) collapse.getLayoutParams();
             back.topMargin = bars.top + dp(4);
             collapse.setLayoutParams(back);
+            if (styleB) {
+                FrameLayout.LayoutParams menuParams = (FrameLayout.LayoutParams) menu.getLayoutParams();
+                menuParams.topMargin = bars.top + dp(4);
+                menu.setLayoutParams(menuParams);
+                FrameLayout.LayoutParams tabParams = (FrameLayout.LayoutParams) tabs.getLayoutParams();
+                tabParams.topMargin = bars.top + dp(4);
+                tabs.setLayoutParams(tabParams);
+                View artFrame = findViewById(R.id.audio_player_b_art_frame);
+                FrameLayout.LayoutParams artParams = (FrameLayout.LayoutParams) artFrame.getLayoutParams();
+                artParams.topMargin = bars.top + dp(60);
+                artFrame.setLayoutParams(artParams);
+            }
             adjustLayout();
             return insets;
         });
@@ -182,13 +215,21 @@ public class AudioPlayerActivity extends AppCompatActivity {
         play = findViewById(R.id.audio_player_play);
         next = findViewById(R.id.audio_player_next);
         queue = findViewById(R.id.audio_player_queue);
-        mute = findViewById(R.id.audio_player_mute);
         shuffle = findViewById(R.id.audio_player_shuffle);
         repeat = findViewById(R.id.audio_player_repeat);
         repeatOne = findViewById(R.id.audio_player_repeat_one);
         download = findViewById(R.id.audio_player_download);
         downloadProgress = findViewById(R.id.audio_player_download_progress);
         menu = findViewById(R.id.audio_player_menu);
+        if (styleB) {
+            queueShortcut = findViewById(R.id.audio_player_b_queue_shortcut);
+            tabs = findViewById(R.id.audio_player_b_tabs);
+            lyricsPanel = findViewById(R.id.audio_player_b_lyrics_panel);
+            lyricsContent = findViewById(R.id.audio_player_b_lyrics_content);
+            trackTab = findViewById(R.id.audio_player_b_track_tab);
+            lyricsTab = findViewById(R.id.audio_player_b_lyrics_tab);
+            trackTab.setSelected(true);
+        }
         root.bind(seek, body, this::finish);
         title.setSelected(true);
         artist.setSelected(true);
@@ -208,6 +249,11 @@ public class AudioPlayerActivity extends AppCompatActivity {
         queue.setOnClickListener(view -> {
             if (controller != null) AudioUi.showQueue(this, controller);
         });
+        if (queueShortcut != null) queueShortcut.setOnClickListener(view -> {
+            if (controller != null) AudioUi.showQueue(this, controller);
+        });
+        if (trackTab != null) trackTab.setOnClickListener(view -> setLyricsVisible(false));
+        if (lyricsTab != null) lyricsTab.setOnClickListener(view -> setLyricsVisible(true));
         menu.setOnClickListener(view -> {
             if (controller != null) AudioUi.showActions(this, view, controller);
         });
@@ -220,7 +266,14 @@ public class AudioPlayerActivity extends AppCompatActivity {
         });
         download.setOnClickListener(view -> {
             MediaItem item = currentItem();
-            if (item != null) AudioUi.manageOffline(this, item);
+            if (item != null) AudioUi.manageOffline(this, item, playbackSessionGeneration);
+        });
+        download.setOnLongClickListener(view -> {
+            if (com.vktea.pin.PinGuard.isLocked(this)) return true;
+            if (com.vktea.audio.AudioBatchDownload.state().total == 0) {
+                android.widget.Toast.makeText(this, R.string.audio_offline_queue_empty, android.widget.Toast.LENGTH_SHORT).show();
+            } else AudioBatchDialog.showProgress(this, Session.generation());
+            return true;
         });
         shuffle.setOnClickListener(view -> {
             if (hasCommand(Player.COMMAND_SET_SHUFFLE_MODE)) {
@@ -229,17 +282,6 @@ public class AudioPlayerActivity extends AppCompatActivity {
         });
         repeat.setOnClickListener(view -> {
             if (controller != null) AudioUi.toggleRepeat(controller);
-        });
-        mute.setOnClickListener(view -> {
-            if (hasCommand(Player.COMMAND_GET_VOLUME) && hasCommand(Player.COMMAND_SET_VOLUME)) {
-                float volume = controller.getVolume();
-                if (volume > 0) {
-                    audibleVolume = volume;
-                    controller.setVolume(0);
-                } else {
-                    controller.setVolume(audibleVolume > 0 ? audibleVolume : 1f);
-                }
-            }
         });
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             @Override
@@ -275,6 +317,7 @@ public class AudioPlayerActivity extends AppCompatActivity {
         super.onStart();
         if (root == null || isFinishing()) return;
         started = true;
+        com.vktea.audio.CurrentAudioArtwork.addListener(currentArtworkListener);
         handler.post(downloadTick);
         connectionFailed = false;
         ListenableFuture<MediaController> pending = connectController(
@@ -316,7 +359,9 @@ public class AudioPlayerActivity extends AppCompatActivity {
 
     @Override
     protected void onStop() {
+        setLyricsVisible(false);
         started = false;
+        com.vktea.audio.CurrentAudioArtwork.removeListener(currentArtworkListener);
         if (root != null) root.resetGesture();
         handler.removeCallbacks(progressTick);
         handler.removeCallbacks(downloadTick);
@@ -330,12 +375,6 @@ public class AudioPlayerActivity extends AppCompatActivity {
         artworkMediaId = null;
         draggingSeek = false;
         super.onStop();
-    }
-
-    @Override
-    protected void onSaveInstanceState(Bundle state) {
-        state.putFloat(STATE_AUDIBLE_VOLUME, audibleVolume);
-        super.onSaveInstanceState(state);
     }
 
     @Override
@@ -369,14 +408,31 @@ public class AudioPlayerActivity extends AppCompatActivity {
         enable(previous, hasItem && hasCommand(Player.COMMAND_SEEK_TO_PREVIOUS));
         enable(next, hasItem && hasCommand(Player.COMMAND_SEEK_TO_NEXT));
         enable(queue, hasCommand(Player.COMMAND_GET_TIMELINE) && controller.getMediaItemCount() > 0);
+        if (styleB) {
+            // Fade the pill, label and icon together, including the disabled state.
+            findViewById(R.id.audio_player_b_queue_container).setAlpha(queue.isEnabled() ? 1f : 0.3f);
+            queue.setAlpha(1f);
+            enable(queueShortcut, queue.isEnabled());
+            enable(lyricsTab, hasItem);
+            String queueLabel = controller != null && controller.getMediaItemCount() > 0
+                    ? getString(R.string.audio_player_b_queue_count, controller.getMediaItemCount())
+                    : getString(R.string.audio_player_b_queue_label);
+            if (!android.text.TextUtils.equals(((TextView) queue).getText(), queueLabel))
+                ((TextView) queue).setText(queueLabel);
+        }
         enable(save, AudioUi.canToggleSaved(item));
         boolean saved = hasItem && AudioUi.isSaved(this, item);
-        save.setImageResource(saved ? R.drawable.audio_player_saved : R.drawable.audio_player_add);
+        save.setImageResource(styleB
+                ? (saved ? R.drawable.audio_player_b_heart_filled : R.drawable.audio_player_b_heart)
+                : (saved ? R.drawable.audio_player_saved : R.drawable.audio_player_add));
         save.setContentDescription(getString(saved ? R.string.audio_player_unsave : R.string.audio_player_save));
         tint(save, saved);
         enable(menu, hasItem);
         enable(download, hasItem && (AudioUi.canManageOffline(item) || AudioUi.canExport(item)));
-        download.setContentDescription(getString(AudioUi.offlineActionLabel(this, item)));
+        String downloadDescription = getString(AudioUi.offlineActionLabel(this, item));
+        if (com.vktea.audio.AudioBatchDownload.state().total > 0)
+            downloadDescription += ". " + getString(R.string.audio_offline_queue_hint);
+        download.setContentDescription(downloadDescription);
         enable(shuffle, hasItem && hasCommand(Player.COMMAND_SET_SHUFFLE_MODE));
         boolean shuffled = controller != null && controller.getShuffleModeEnabled();
         shuffle.setSelected(shuffled);
@@ -389,12 +445,29 @@ public class AudioPlayerActivity extends AppCompatActivity {
         repeat.setContentDescription(getString(repeatMode == Player.REPEAT_MODE_ONE
                 ? R.string.audio_player_repeat_one : repeatMode == Player.REPEAT_MODE_ALL
                 ? R.string.audio_player_repeat_all : R.string.audio_player_repeat_off));
-        boolean canReadVolume = hasCommand(Player.COMMAND_GET_VOLUME);
-        float volume = canReadVolume ? controller.getVolume() : 1f;
-        if (canReadVolume && volume > 0) audibleVolume = volume;
-        enable(mute, hasItem && canReadVolume && hasCommand(Player.COMMAND_SET_VOLUME));
-        mute.setImageResource(volume == 0 ? R.drawable.audio_player_muted : R.drawable.audio_player_volume);
-        mute.setContentDescription(getString(volume == 0 ? R.string.audio_player_unmute : R.string.audio_player_mute));
+    }
+
+    /** Selecting lyrics makes one guarded request; returning to the track cancels it. */
+    private void setLyricsVisible(boolean visible) {
+        if (!styleB || lyricsPanel == null || lyricsContent == null || trackTab == null || lyricsTab == null) return;
+        if (visible && (lyricsVisible || controller == null || currentItem() == null)) return;
+        if (cancelLyrics != null) { cancelLyrics.run(); cancelLyrics = null; }
+        lyricsVisible = visible;
+        lyricsMediaId = visible && currentItem() != null ? currentItem().mediaId : null;
+        lyricsPanel.setVisibility(visible ? View.VISIBLE : View.GONE);
+        trackTab.setSelected(!visible);
+        lyricsTab.setSelected(visible);
+        trackTab.setBackgroundResource(visible ? android.R.color.transparent : R.drawable.audio_player_b_tab_selected);
+        lyricsTab.setBackgroundResource(visible ? R.drawable.audio_player_b_tab_selected : android.R.color.transparent);
+        trackTab.setTextColor(visible ? 0xFFF9F7FC : 0xFF17131E);
+        lyricsTab.setTextColor(visible ? 0xFF17131E : 0xFFF9F7FC);
+        trackTab.setContentDescription(getString(visible ? R.string.audio_player_b_track : R.string.audio_player_b_track_selected));
+        lyricsTab.setContentDescription(getString(visible ? R.string.audio_player_b_lyrics_selected : R.string.audio_lyrics));
+        if (visible) {
+            cancelLyrics = AudioUi.showLyricsInline(this, controller, lyricsContent, playbackSessionGeneration);
+        } else {
+            lyricsContent.setText("");
+        }
     }
 
     private void updateProgress() {
@@ -461,8 +534,9 @@ public class AudioPlayerActivity extends AppCompatActivity {
     }
 
     private void tint(ImageView view, boolean selected) {
-        ImageViewCompat.setImageTintList(view, ColorStateList.valueOf(ContextCompat.getColor(this,
-                selected ? R.color.audio_accent : R.color.audio_text)));
+        int color = styleB ? Color.parseColor(selected ? "#B47DFF" : "#F9F7FC")
+                : ContextCompat.getColor(this, selected ? R.color.audio_accent : R.color.audio_text);
+        ImageViewCompat.setImageTintList(view, ColorStateList.valueOf(color));
     }
 
     private static void enable(View view, boolean enabled) {
@@ -481,14 +555,39 @@ public class AudioPlayerActivity extends AppCompatActivity {
         LinearLayout.LayoutParams controls = (LinearLayout.LayoutParams) body.getLayoutParams();
         int coverWidth = landscape ? Math.min(height, Math.round(width * 0.43f))
                 : ViewGroup.LayoutParams.MATCH_PARENT;
-        int minimumControls = dp(166 + 116 * Math.max(1f, getResources().getConfiguration().fontScale));
+        int minimumControls = styleB
+                ? dp(250 + 46 * Math.max(1f, getResources().getConfiguration().fontScale))
+                : dp(166 + 116 * Math.max(1f, getResources().getConfiguration().fontScale));
         int coverHeight = landscape ? ViewGroup.LayoutParams.MATCH_PARENT
+                : styleB ? Math.min(width + topInset + dp(24),
+                        Math.max(Math.min(dp(160), height / 2), height - minimumControls))
                 : Math.min(width, Math.max(Math.min(dp(96), height / 2), height - minimumControls));
         if (art.width != coverWidth || art.height != coverHeight) {
             art.width = coverWidth;
             art.height = coverHeight;
             art.weight = 0;
             cover.setLayoutParams(art);
+        }
+        if (styleB) {
+            // In portrait, reserve enough room for every control on short screens.
+            // The square artwork then shrinks and stays centred inside that area.
+            if (landscape && lyricsVisible) setLyricsVisible(false);
+            View frame = findViewById(R.id.audio_player_b_art_frame);
+            FrameLayout.LayoutParams frameParams = (FrameLayout.LayoutParams) frame.getLayoutParams();
+            int measuredCoverWidth = landscape ? coverWidth : width;
+            int measuredCoverHeight = landscape ? height : coverHeight;
+            int horizontal = measuredCoverWidth - frameParams.getMarginStart() - frameParams.getMarginEnd();
+            int vertical = measuredCoverHeight - frameParams.topMargin - frameParams.bottomMargin;
+            int side = Math.max(1, Math.min(horizontal, vertical));
+            tabs.setVisibility(landscape ? View.GONE : View.VISIBLE);
+            queueShortcut.setVisibility(side < dp(164) ? View.GONE : View.VISIBLE);
+            int gravity = android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL;
+            if (frameParams.width != side || frameParams.height != side || frameParams.gravity != gravity) {
+                frameParams.width = side;
+                frameParams.height = side;
+                frameParams.gravity = gravity;
+                frame.setLayoutParams(frameParams);
+            }
         }
         int controlsWidth = landscape ? 0 : ViewGroup.LayoutParams.MATCH_PARENT;
         int controlsHeight = landscape ? ViewGroup.LayoutParams.MATCH_PARENT : 0;
@@ -509,11 +608,15 @@ public class AudioPlayerActivity extends AppCompatActivity {
     private void updateArtwork(@Nullable MediaItem item) {
         MediaMetadata metadata = item == null ? MediaMetadata.EMPTY : item.mediaMetadata;
         String mediaId = item == null ? "" : item.mediaId;
-        if (mediaId.equals(artworkMediaId) && Arrays.equals(artworkData, metadata.artworkData)
+        byte[] selectedData = metadata.artworkData;
+        if ((selectedData == null || selectedData.length == 0)
+                && (metadata.artworkUri == null || !"content".equals(metadata.artworkUri.getScheme())))
+            selectedData = com.vktea.audio.CurrentAudioArtwork.get(mediaId);
+        if (mediaId.equals(artworkMediaId) && Arrays.equals(artworkData, selectedData)
                 && java.util.Objects.equals(artworkUri, metadata.artworkUri)) return;
         cancelArtwork();
         artworkMediaId = mediaId;
-        artworkData = metadata.artworkData;
+        artworkData = selectedData;
         artworkUri = metadata.artworkUri;
         artwork.setImageDrawable(null);
         artwork.setVisibility(View.GONE);

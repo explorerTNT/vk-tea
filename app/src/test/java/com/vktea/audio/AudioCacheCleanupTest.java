@@ -36,6 +36,7 @@ public class AudioCacheCleanupTest {
 
     @Before public void setup() throws Exception {
         context = RuntimeEnvironment.getApplication();
+        com.vktea.pin.PinGuard.unlock();
         AudioOfflineCache.setAccountCleanerForTests((app, hash) -> {
             if (!hash.equals(Session.audioAccountHash(ACCOUNT))) return false;
             cleaned.incrementAndGet();

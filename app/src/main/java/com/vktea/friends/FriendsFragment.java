@@ -92,6 +92,12 @@ public class FriendsFragment extends Fragment {
     }
 
     @Override public void onViewCreated(@NonNull View view, @Nullable Bundle saved) {
+        if (com.vktea.ui.AppearanceSettings.isStyleB(requireContext())) {
+            view.setBackgroundColor(com.vktea.ui.TeaColors.get(requireContext(), R.color.page_background));
+            com.vktea.ui.StyleBCards.tabs(view.findViewById(R.id.friends_tabs));
+            com.vktea.ui.StyleBCards.card(view.findViewById(R.id.friends_search_row), false, 12, 8);
+        }
+
         tabs = view.findViewById(R.id.friends_tabs);
         search = view.findViewById(R.id.friends_search);
         clear = view.findViewById(R.id.friends_clear_search);
@@ -144,7 +150,7 @@ public class FriendsFragment extends Fragment {
         };
         search.addTextChangedListener(watcher);
         clear.setOnClickListener(v -> model.setQuery(""));
-        refresh.setColorSchemeResources(R.color.vk_blue);
+        refresh.setColorSchemeColors(com.vktea.ui.TeaColors.get(refresh.getContext(), R.color.vk_blue));
         refresh.setOnRefreshListener(() -> { if (showingRequests) requests.refresh(); else model.refresh(); });
         refresh.setOnChildScrollUpCallback((parent, child) -> list != null && list.canScrollVertically(-1));
         view.findViewById(R.id.friends_retry).setOnClickListener(v -> { if (showingRequests) requests.retry(); else model.retry(); });

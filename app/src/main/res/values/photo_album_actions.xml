@@ -1,0 +1,22 @@
+<resources>
+    <string name="photos_back_albums">К альбомам</string>
+    <string name="photos_create_album">Создать альбом</string>
+    <string name="photos_upload">Загрузить фото</string>
+    <string name="photos_edit_album">Изменить</string>
+    <string name="photos_delete_album">Удалить</string>
+    <string name="photos_album_title_hint">Название альбома</string>
+    <string name="photos_album_description_hint">Описание</string>
+    <string name="photos_album_delete_confirm">Удалить альбом «%1$s» и все фотографии в нём?</string>
+    <string name="photos_upload_confirm">Загрузить выбранную фотографию в альбом «%1$s»?</string>
+    <string name="photos_confirm">Подтвердить</string>
+    <string name="photos_working">Выполняется…</string>
+    <string name="photos_action_success">Готово</string>
+    <string name="photos_action_failed">Не удалось выполнить действие</string>
+    <string name="photos_invalid_file">Выберите поддерживаемое изображение</string>
+    <string name="photos_file_too_large">Размер изображения не должен превышать 20 МБ</string>
+    <string name="photos_action_unknown">Результат неизвестен. Проверьте альбом в VK перед повтором.</string>
+    <string name="photos_unknown_title">Проверьте результат в VK</string>
+    <string name="photos_unknown_explanation">Результат предыдущего действия неизвестен. Проверьте альбом в VK. Только после проверки можно разрешить повтор.</string>
+    <string name="photos_unknown_acknowledge">Я проверил</string>
+    <string name="photos_session_changed">Аккаунт изменился. Повторите выбор действия.</string>
+</resources>

@@ -1,4 +1,6 @@
 <resources>
+    <string name="groups_cache_notice">Сохранённый список от %1$s. Данные могут устареть; управление недоступно.</string>
+    <string name="groups_management_unavailable">Управление недоступно офлайн</string>
     <string name="groups_all">Все</string>
     <string name="groups_management">Управление</string>
     <string name="groups_all_count">Все (%1$d)</string>

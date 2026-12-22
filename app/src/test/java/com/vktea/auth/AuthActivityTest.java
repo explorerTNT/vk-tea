@@ -100,6 +100,22 @@ public class AuthActivityTest {
     }
 
     @Test
+    public void styleBLoginStillOffersExistingTokenFlowWithoutAutomaticRequest() {
+        RuntimeEnvironment.getApplication().getSharedPreferences("appearance", Context.MODE_PRIVATE)
+                .edit().putBoolean("style_b", true).commit();
+        launch();
+        assertNotNull(activity().findViewById(R.id.auth_style_b_root));
+        assertNotNull(activity().findViewById(R.id.auth_login));
+        assertNotNull(activity().findViewById(R.id.auth_pass));
+        assertEquals(0, client.totalCalls());
+        activity().findViewById(R.id.auth_token_btn).performClick();
+        AlertDialog entry = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertNotNull(entry);
+        assertNotNull(findInput(entry.getWindow().getDecorView()));
+        assertEquals(0, client.totalCalls());
+    }
+
+    @Test
     public void repeatedTapsKeepOneRequestAndDisableCredentialControls() throws Exception {
         client.block();
         launch();
@@ -356,6 +372,7 @@ public class AuthActivityTest {
         Context context = RuntimeEnvironment.getApplication();
         context.getSharedPreferences("session", Context.MODE_PRIVATE).edit().clear().commit();
         context.getSharedPreferences("auth", Context.MODE_PRIVATE).edit().clear().commit();
+        context.getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().remove("style_b").commit();
     }
 
     private static void await(BooleanSupplier condition) throws Exception {

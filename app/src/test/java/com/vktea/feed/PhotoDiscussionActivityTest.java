@@ -53,6 +53,21 @@ public class PhotoDiscussionActivityTest {
         assertEquals(0, repository.loads + repository.owners + repository.reads + repository.writes);
     }
 
+    @Test @Config(qualifiers = "night") public void commentsAndComposerFollowDarkPalette() {
+        OfflineDiscussion screen = open(photo());
+        repository.metadata.success(metadata(true));
+        repository.comments.success(comments());
+        int foreground = com.google.android.material.color.MaterialColors.getColor(screen, R.attr.teaAlmostBlack, 0);
+        int page = com.google.android.material.color.MaterialColors.getColor(screen, R.attr.teaPageBackground, 0);
+        TextView author = screen.findViewById(R.id.discussion_author);
+        TextView input = screen.findViewById(R.id.discussion_input);
+        TextView comment = (TextView) ((LinearLayout) screen.findViewById(R.id.discussion_comments)).getChildAt(0);
+        assertEquals(foreground, author.getCurrentTextColor());
+        assertEquals(foreground, input.getCurrentTextColor());
+        assertEquals(foreground, comment.getCurrentTextColor());
+        assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(foreground, page) >= 4.5);
+    }
+
     @Test public void photoEntityHeaderAndCommentsAreInlineAndNeverSubmitOnOpening() {
         OfflineDiscussion screen = open(photo());
         assertEquals(1, repository.loads);
@@ -73,6 +88,38 @@ public class PhotoDiscussionActivityTest {
         assertEquals(0, repository.writes);
     }
 
+    @Test public void targetCommentIsHighlightedOnlyWhenItsIdMatches() {
+        OfflineDiscussion screen = open(photo(), 1);
+        repository.metadata.success(metadata(true));
+        assertEquals(1, repository.targetCommentId);
+        repository.comments.success(comments());
+        LinearLayout rows = screen.findViewById(R.id.discussion_comments);
+        assertNotNull(rows.getChildAt(0).getBackground());
+        assertEquals(View.GONE, screen.findViewById(R.id.discussion_status).getVisibility());
+        assertEquals(1, repository.reads);
+        assertEquals(0, repository.writes);
+    }
+
+    @Test public void missingTargetExplainsItWithoutSelectingAnotherComment() {
+        OfflineDiscussion screen = open(photo(), 55);
+        repository.metadata.success(metadata(true));
+        repository.comments.success(comments());
+        LinearLayout rows = screen.findViewById(R.id.discussion_comments);
+        assertNull(rows.getChildAt(0).getBackground());
+        assertEquals(screen.getString(R.string.photo_discussion_target_missing), text(screen, R.id.discussion_status));
+        assertEquals(1, repository.reads);
+        assertEquals(0, repository.writes);
+    }
+
+    @Test public void loadingErrorIsNotMisreportedAsMissingTarget() {
+        OfflineDiscussion screen = open(photo(), 55);
+        repository.metadata.success(metadata(true));
+        repository.comments.error(new PhotoSocialError(PhotoSocialError.Kind.NETWORK));
+        assertEquals(screen.getString(R.string.photo_social_error_network), text(screen, R.id.discussion_status));
+        screen.findViewById(R.id.discussion_retry).performClick();
+        assertEquals(55, repository.targetCommentId);
+        assertEquals(2, repository.reads);
+    }
     @Test public void rotationRetainsReadAndDraftAndDoesNotResubmitPendingWrite() {
         OfflineDiscussion screen = open(photo());
         repository.metadata.success(metadata(true));
@@ -173,8 +220,10 @@ public class PhotoDiscussionActivityTest {
         assertTrue(composer.getHeight() >= 48);
     }
 
-    private OfflineDiscussion open(ViewerPhoto photo) {
-        Intent intent = new Intent(RuntimeEnvironment.getApplication(), OfflineDiscussion.class);
+    private OfflineDiscussion open(ViewerPhoto photo) { return open(photo, 0); }
+    private OfflineDiscussion open(ViewerPhoto photo, long targetCommentId) {
+        Intent intent = new Intent(RuntimeEnvironment.getApplication(), OfflineDiscussion.class)
+                .putExtra(PhotoDiscussionActivity.EXTRA_TARGET_COMMENT_ID, targetCommentId);
         if (photo != null) intent.putExtra(PhotoDiscussionActivity.EXTRA_PHOTO, photo);
         controller = Robolectric.buildActivity(OfflineDiscussion.class, intent).setup().visible();
         shadowOf(Looper.getMainLooper()).idle();
@@ -220,6 +269,7 @@ public class PhotoDiscussionActivityTest {
 
     private static final class FakeRepo implements PhotoSocialRepository {
         int loads, owners, reads, writes;
+        long targetCommentId;
         String sent;
         ViewerPhoto lastPhoto;
         Callback<ViewerPhoto> metadata;
@@ -234,6 +284,10 @@ public class PhotoDiscussionActivityTest {
         }
         @Override public Request comments(ViewerPhoto photo, Callback<Comments> callback) {
             reads++; lastPhoto = photo; comments = callback; return () -> { };
+        }
+        @Override public Request comments(ViewerPhoto photo, long targetCommentId, Callback<Comments> callback) {
+            this.targetCommentId = targetCommentId;
+            return comments(photo, callback);
         }
         @Override public Request comment(ViewerPhoto photo, String text, Callback<Long> callback) {
             writes++; lastPhoto = photo; sent = text; write = callback; return () -> { };

@@ -13,7 +13,6 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
-import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -121,8 +120,9 @@ public class FeedAdapter extends RecyclerView.Adapter<FeedAdapter.PostViewHolder
     @NonNull
     @Override
     public PostViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        return new PostViewHolder(LayoutInflater.from(parent.getContext())
-                .inflate(R.layout.item_post, parent, false));
+        View item = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_post, parent, false);
+        StyleBPostCard.apply(item);
+        return new PostViewHolder(item);
     }
 
     @Override
@@ -157,7 +157,7 @@ public class FeedAdapter extends RecyclerView.Adapter<FeedAdapter.PostViewHolder
         holder.more.setOnClickListener(toggleContent);
         holder.collapseTop.setOnClickListener(toggleContent);
         updateStickyCollapse(holder);
-        int linkColor = ContextCompat.getColor(holder.text.getContext(), R.color.post_name);
+        int linkColor = com.vktea.ui.TeaColors.get(holder.text.getContext(), R.color.post_name);
 
         holder.name.setText(post.sourceName);
         holder.time.setText(com.vktea.util.RuDate.format(post.date));
@@ -201,7 +201,9 @@ public class FeedAdapter extends RecyclerView.Adapter<FeedAdapter.PostViewHolder
         holder.reposts.setEnabled(PostSharing.attachment(post).hasIdentity());
         holder.reposts.setOnClickListener(v -> PostSharing.open(v.getContext(), post));
         holder.itemView.setOnClickListener(v -> PostActivity.start(v.getContext(), post));
-        holder.options.setOnClickListener(v -> showPostMenu(v, post, holder.getAdapterPosition()));
+        long boundSession = com.vktea.auth.Session.generation();
+        holder.options.setContentDescription(holder.options.getContext().getString(R.string.post_photo_actions));
+        holder.options.setOnClickListener(v -> showPostMenu(v, post, holder.getAdapterPosition(), boundSession));
         if (post.comments > 0) {
             holder.showComments.setVisibility(View.VISIBLE);
             holder.showComments.setText(String.format(
@@ -239,7 +241,7 @@ public class FeedAdapter extends RecyclerView.Adapter<FeedAdapter.PostViewHolder
         anchor.startAnimation(sa);
     }
 
-    private void showPostMenu(View anchor, Post post, int position) {
+    private void showPostMenu(View anchor, Post post, int position, long boundSession) {
         android.widget.PopupMenu pm = new android.widget.PopupMenu(anchor.getContext(), anchor);
         java.util.List<String> acts = new ArrayList<>();
         android.content.Context ctx = anchor.getContext();
@@ -262,8 +264,14 @@ public class FeedAdapter extends RecyclerView.Adapter<FeedAdapter.PostViewHolder
             pm.getMenu().add(0, acts.size(), 0, R.string.menu_report);
             acts.add("report");
         }
+        if (PostPhotoBatchUi.hasPhotos(post)) {
+            pm.getMenu().add(0, acts.size(), 0, R.string.post_photos_save_all);
+            acts.add("save_photos");
+        }
         pm.setOnMenuItemClickListener(item -> {
-            performPostAction(ctx, acts.get(item.getItemId()), post, position);
+            String action = acts.get(item.getItemId());
+            if ("save_photos".equals(action)) PostPhotoBatchUi.start(ctx, post, boundSession);
+            else performPostAction(ctx, action, post, position);
             return true;
         });
         pm.show();
@@ -355,7 +363,7 @@ public class FeedAdapter extends RecyclerView.Adapter<FeedAdapter.PostViewHolder
     }
 
     private void applyLikeState(TextView view, Post post) {
-        int color = ContextCompat.getColor(view.getContext(),
+        int color = com.vktea.ui.TeaColors.get(view.getContext(),
                 post.userLikes ? R.color.vk_blue : R.color.post_icons);
         view.setTextColor(color);
         androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(view, ColorStateList.valueOf(color));

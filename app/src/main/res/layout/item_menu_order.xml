@@ -5,9 +5,9 @@
     android:minHeight="56dp" android:gravity="center_vertical" android:orientation="horizontal"
     android:paddingStart="16dp" android:paddingEnd="8dp">
     <ImageView android:id="@+id/order_icon" android:layout_width="24dp" android:layout_height="24dp"
-        android:contentDescription="@null" app:tint="@color/menu_icon_normal" />
+        android:contentDescription="@null" app:tint="?attr/teaMenuIconNormal" />
     <TextView android:id="@+id/order_title" android:layout_width="0dp" android:layout_height="wrap_content"
-        android:layout_weight="1" android:layout_marginStart="16dp" android:textColor="@color/almost_black"
+        android:layout_weight="1" android:layout_marginStart="16dp" android:textColor="?attr/teaAlmostBlack"
         android:textSize="16sp" />
     <ImageButton android:id="@+id/order_up" android:layout_width="48dp" android:layout_height="48dp"
         android:background="?attr/selectableItemBackgroundBorderless" android:contentDescription="@string/menu_order_up_generic"

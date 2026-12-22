@@ -1,0 +1,6 @@
+<resources>
+    <string name="audio_queue_items_not_saved">Некоторые записи очереди (%1$d) не будут восстановлены: их нельзя безопасно сохранить.</string>
+    <string name="audio_queue_items_not_restored">Очередь восстановлена не полностью: не сохранено записей — %1$d, недоступно — %2$d.</string>
+    <string name="audio_local_item_unavailable">Локальная аудиозапись недоступна: файл удалён или доступ к нему закрыт.</string>
+    <string name="audio_queue_state_failed">Не удалось сохранить или восстановить очередь. Может остаться предыдущая версия.</string>
+</resources>

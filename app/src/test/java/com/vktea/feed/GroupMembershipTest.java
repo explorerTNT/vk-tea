@@ -38,7 +38,11 @@ public class GroupMembershipTest {
         controller = Robolectric.buildActivity(Host.class).setup();
         profile = controller.get().profile;
     }
-    @After public void close() { controller.close(); }
+    @After public void close() {
+        controller.get().getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE)
+                .edit().remove("style_b").commit();
+        controller.close();
+    }
 
     @Test public void joinRequiresConfirmationAndReloadsMembership() throws Exception {
         complete(0, true);
@@ -58,6 +62,22 @@ public class GroupMembershipTest {
         profile.profiles.get(1).success(group(1, true));
         profile.walls.get(1).success(wall());
         assertEquals(controller.get().getString(R.string.group_leave), head().friendBtn.getText().toString());
+    }
+
+    @Test public void styleBGroupKeepsTheMembershipConfirmation() throws Exception {
+        controller.get().getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("style_b", true).commit();
+        complete(0, true);
+        ProfileFragment.HeadHolder holder = head();
+        assertTrue(holder.itemView.findViewById(R.id.cover_frame).getClipToOutline());
+        assertEquals(View.GONE, holder.messageBtn.getVisibility());
+        assertEquals(View.VISIBLE, holder.friendBtn.getVisibility());
+        holder.friendBtn.performClick();
+        assertTrue(profile.actions.isEmpty());
+        latestDialog().getButton(DialogInterface.BUTTON_POSITIVE).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(1, profile.actions.size());
+        assertTrue(profile.join);
     }
 
     @Test public void unknownOrUnavailableMembershipDoesNotOfferJoin() throws Exception {

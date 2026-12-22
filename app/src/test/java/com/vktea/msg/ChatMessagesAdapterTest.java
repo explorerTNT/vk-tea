@@ -45,6 +45,228 @@ public class ChatMessagesAdapterTest {
         @Override public void onAuthorClicked(long fromId) { authorClicks.add(fromId); }
     }, images);
 
+    @Test public void styleBLeavesStandaloneStickersTransparentWhenRowsAreReused() {
+        Context context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VKTea);
+        android.content.SharedPreferences prefs = context.getSharedPreferences("appearance", Context.MODE_PRIVATE);
+        prefs.edit().putBoolean("style_b", true).commit();
+        try {
+            ChatAttachment sticker = attachment("sticker", "Стикер", "https://example.invalid/sticker.png", 128, 128, 0);
+            ChatMessagesAdapter.Holder holder = adapter.onCreateViewHolder(new FrameLayout(context), 1);
+            assertEquals(android.view.ViewGroup.LayoutParams.WRAP_CONTENT, holder.date.getLayoutParams().width);
+            assertNotNull(holder.date.getBackground());
+            adapter.replaceAll(Collections.singletonList(message(true, 1, "Текст")));
+            adapter.onBindViewHolder(holder, 0);
+            assertNotNull(holder.bubble.getBackground());
+            adapter.replaceAll(Collections.singletonList(message(true, 2, "", sticker)));
+            adapter.onBindViewHolder(holder, 0);
+            assertNull(holder.bubble.getBackground());
+            assertTrue(holder.attachments.getChildAt(0).performClick());
+            assertSame(sticker, clicked.get(clicked.size() - 1));
+        } finally {
+            prefs.edit().remove("style_b").commit();
+        }
+    }
+
+    @Test public void standaloneStickersAreTransparentAndRecyclingRestoresPhotoBubbles() {
+        Context context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VKTea);
+        ChatAttachment sticker = attachment("sticker", "Стикер", "https://example.invalid/sticker.png", 128, 128, 0);
+        ChatAttachment photo = attachment("photo", "Фото", "https://example.invalid/photo.png", 128, 128, 0);
+        for (boolean out : new boolean[]{false, true}) {
+            ChatMessagesAdapter.Holder holder = adapter.onCreateViewHolder(new FrameLayout(context), out ? 1 : 0);
+            adapter.replaceAll(Collections.singletonList(message(out, 1, "  ", sticker)));
+            adapter.onBindViewHolder(holder, 0);
+            assertNull(holder.bubble.getBackground());
+            assertEquals(View.GONE, holder.text.getVisibility());
+            assertFalse(holder.time.getText().toString().isEmpty());
+            View child = holder.attachments.getChildAt(0);
+            ChatMediaPreview preview = child.findViewById(R.id.chat_attachment_media);
+            ImageView image = child.findViewById(R.id.chat_attachment_image);
+            assertNull(preview.getBackground());
+            assertNull(image.getDrawable());
+            measure(holder.itemView, 380);
+            assertTrue(preview.getWidth() <= dp(context, 160));
+            assertEquals(preview.getWidth(), preview.getHeight());
+            assertInsideRow(holder, 380);
+            assertTrue(child.performClick());
+            assertSame(sticker, clicked.get(clicked.size() - 1));
+
+            Object statePayload = org.robolectric.util.ReflectionHelpers.getStaticField(ChatMessagesAdapter.class, "PAYLOAD_STATE");
+            adapter.setSelectedIds(Collections.singleton(1L));
+            adapter.onBindViewHolder(holder, 0, Collections.singletonList(statePayload));
+            assertNull(holder.bubble.getBackground());
+            assertTrue(holder.row.isSelected());
+            assertNotNull(holder.row.getBackground());
+            adapter.setSelectedIds(null);
+            adapter.onBindViewHolder(holder, 0, Collections.singletonList(statePayload));
+            assertNull(holder.bubble.getBackground());
+            assertNull(holder.row.getBackground());
+
+            adapter.onViewRecycled(holder);
+            adapter.replaceAll(Collections.singletonList(message(out, 2, "", photo)));
+            adapter.onBindViewHolder(holder, 0);
+            assertNotNull(holder.bubble.getBackground());
+            assertNotNull(holder.attachments.getChildAt(0).findViewById(R.id.chat_attachment_media).getBackground());
+        }
+    }
+
+    @Test public void stickerWithContextKeepsBubbleAndSelectionActsOnMessage() {
+        Context context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VKTea);
+        ChatAttachment sticker = attachment("sticker", "Стикер", "https://example.invalid/sticker.png", 128, 128, 0);
+        List<Long> messageClicks = new ArrayList<>(), longClicks = new ArrayList<>();
+        List<ChatAttachment> attachmentClicks = new ArrayList<>();
+        ChatMessagesAdapter local = new ChatMessagesAdapter(new ChatMessagesAdapter.Callback() {
+            @Override public void onAttachmentClicked(ChatAttachment value) { attachmentClicks.add(value); }
+            @Override public void onMessageClicked(ChatMessage value) { messageClicks.add(value.id); }
+            @Override public void onMessageLongClicked(ChatMessage value) { longClicks.add(value.id); }
+        }, images);
+        ChatMessagesAdapter.Holder holder = local.onCreateViewHolder(new FrameLayout(context), 1);
+        local.replaceAll(Collections.singletonList(message(true, 7, "", sticker)));
+        local.onBindViewHolder(holder, 0);
+        assertTrue(holder.attachments.getChildAt(0).performLongClick());
+        assertEquals(Collections.singletonList(7L), longClicks);
+        local.setSelectionMode(true);
+        local.onBindViewHolder(holder, 0);
+        assertTrue(holder.attachments.getChildAt(0).performClick());
+        assertEquals(Collections.singletonList(7L), messageClicks);
+        assertTrue(attachmentClicks.isEmpty());
+
+        local.setSelectionMode(false);
+        local.replaceAll(Collections.singletonList(message(true, 8, "Текст", sticker)));
+        local.onBindViewHolder(holder, 0);
+        assertNotNull(holder.bubble.getBackground());
+        ChatMessage quote = message(false, 40, "Цитата");
+        ChatMessage withReply = new ChatMessage(9, true, 42, "", "", "", time(),
+                Collections.singletonList(sticker), -1, Collections.emptyList(), quote);
+        local.replaceAll(Collections.singletonList(withReply));
+        local.onBindViewHolder(holder, 0);
+        assertNotNull(holder.bubble.getBackground());
+        ChatMessage withForward = new ChatMessage(10, true, 42, "", "", "", time(),
+                Collections.singletonList(sticker), -1, Collections.singletonList(quote), null);
+        local.replaceAll(Collections.singletonList(withForward));
+        local.onBindViewHolder(holder, 0);
+        assertNotNull(holder.bubble.getBackground());
+        ChatAttachment noPreview = attachment("sticker", "Стикер", "", 0, 0, 0);
+        local.replaceAll(Collections.singletonList(message(true, 11, "", noPreview)));
+        local.onBindViewHolder(holder, 0);
+        assertNotNull(holder.bubble.getBackground());
+    }
+
+    @Test public void amoledMessageTextRemainsReadableForBothDirectionsAndSelection() {
+        ContextThemeWrapper context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VKTea);
+        context.getTheme().applyStyle(R.style.TeaPaletteNight, true);
+        context.getTheme().applyStyle(R.style.TeaPaletteAMOLED, true);
+        for (boolean outgoing : new boolean[]{false, true}) {
+            adapter.replaceAll(Collections.singletonList(message(outgoing, 12, "Synthetic")));
+            ChatMessagesAdapter.Holder holder = adapter.onCreateViewHolder(new FrameLayout(context), outgoing ? 1 : 0);
+            adapter.setSelectedIds(null);
+            adapter.onBindViewHolder(holder, 0);
+            assertEquals(0xffe4e8ec, holder.text.getCurrentTextColor());
+            adapter.setSelectedIds(Collections.singleton(12L));
+            adapter.onBindViewHolder(holder, 0);
+            assertEquals(0xffe4e8ec, holder.text.getCurrentTextColor());
+        }
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void selectedIndicatorSurvivesUnchangedOrUnreadableHighlightAndIsClearedWhenRecycled() {
+        int dark = 0xff767676, white = 0xffffffff;
+        assertEquals(dark, ChatMessagesAdapter.selectionBackground(dark, white, dark));
+        assertEquals(dark, ChatMessagesAdapter.selectionBackground(dark, white, white));
+        ContextThemeWrapper context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VKTea);
+        context.getTheme().applyStyle(R.style.TeaPaletteNight, true);
+        context.getTheme().applyStyle(R.style.TeaPaletteAMOLED, true);
+        adapter.replaceAll(Collections.singletonList(message(false, 12, "Synthetic")));
+        ChatMessagesAdapter.Holder holder = adapter.onCreateViewHolder(new FrameLayout(context), 0);
+        adapter.setSelectedIds(Collections.singleton(12L));
+        adapter.onBindViewHolder(holder, 0);
+        assertTrue(holder.row.isSelected());
+        assertTrue(holder.row.getBackground() instanceof android.graphics.drawable.GradientDrawable);
+        android.graphics.Bitmap rendered = android.graphics.Bitmap.createBitmap(80, 40, android.graphics.Bitmap.Config.ARGB_8888);
+        android.graphics.drawable.Drawable outline = holder.row.getBackground();
+        outline.setBounds(0, 0, rendered.getWidth(), rendered.getHeight());
+        outline.draw(new android.graphics.Canvas(rendered));
+        int borderPixel = rendered.getPixel(40, 0);
+        assertTrue("Outline must be visible against the black page", android.graphics.Color.alpha(borderPixel) > 0);
+        assertEquals(white & 0x00ffffff, borderPixel & 0x00ffffff);
+        assertEquals(0, android.graphics.Color.alpha(rendered.getPixel(40, 20)));
+        adapter.setSelectedIds(null);
+        adapter.onBindViewHolder(holder, 0);
+        assertFalse(holder.row.isSelected());
+        assertNull(holder.row.getBackground());
+    }
+
+    @Test public void linksUseReadableFallbackWhenAccentMatchesBubble() {
+        assertEquals(0xffffffff, ChatMessagesAdapter.readableLinkColor(0xff242728, 0xff242728, 0xffffffff));
+        assertEquals(0xff91b9df, ChatMessagesAdapter.readableLinkColor(0xff91b9df, 0xff242728, 0xffffffff));
+        ContextThemeWrapper context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VKTea);
+        context.getTheme().applyStyle(R.style.TeaPaletteNight, true);
+        context.getTheme().applyStyle(R.style.TeaPaletteAMOLED, true);
+        adapter.replaceAll(Collections.singletonList(message(false, 12, "https://example.invalid")));
+        ChatMessagesAdapter.Holder holder = adapter.onCreateViewHolder(new FrameLayout(context), 0);
+        adapter.onBindViewHolder(holder, 0);
+        android.text.Spanned body = (android.text.Spanned) holder.text.getText();
+        android.text.style.ForegroundColorSpan[] links = body.getSpans(0, body.length(), android.text.style.ForegroundColorSpan.class);
+        assertEquals(1, links.length);
+        int background = holder.bubble.getBackgroundTintList().getDefaultColor();
+        assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(links[0].getForegroundColor(), background) >= 4.5);
+    }
+
+    @Test @Config(qualifiers = "night") public void quotesAndNestedForwardsAreReadableInBothBubbleDirections() {
+        ContextThemeWrapper context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VKTea);
+        context.getTheme().applyStyle(R.style.TeaPaletteNight, true);
+        assertQuoteAndForwardsReadable(context);
+    }
+
+    @Test public void customPaletteQuotesAndForwardsUseSemanticBubbleText() {
+        ContextThemeWrapper context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VKTea);
+        context.getTheme().applyStyle(R.style.TeaPaletteCustom, true);
+        assertQuoteAndForwardsReadable(context);
+        // A valid custom palette may choose an accent or summary color equal to its bubble.
+        // Fall back to the main text for both normal and selected bubble backgrounds.
+        assertEquals(0xff202020, ChatMessagesAdapter.readableHeaderColor(0xffeeeeee,
+                0xffeeeeee, 0xffdddddd, 0xff202020));
+        assertEquals(0xff202020, ChatMessagesAdapter.readableHeaderColor(0xff999999,
+                0xffeeeeee, 0xff999999, 0xff202020));
+    }
+
+    private void assertQuoteAndForwardsReadable(Context context) {
+        ChatMessage quote = new ChatMessage(80, false, 1, "Автор цитаты", "", "Цитата", 100,
+                Collections.emptyList());
+        ChatMessage nested = new ChatMessage(91, false, 2, "Вложенный автор", "", "Вложенный текст", 101,
+                Collections.emptyList());
+        ChatMessage fwd = new ChatMessage(90, false, 3, "Автор", "", "Пересланный текст", 102,
+                Collections.emptyList(), -1, Collections.singletonList(nested), null);
+        for (boolean outgoing : new boolean[]{false, true}) {
+            ChatMessage message = new ChatMessage(12, outgoing, 0, "", "", "Текст", 103,
+                    Collections.emptyList(), -1, Collections.singletonList(fwd), quote);
+            adapter.replaceAll(Collections.singletonList(message));
+            adapter.setSelectedIds(null);
+            ChatMessagesAdapter.Holder holder = adapter.onCreateViewHolder(new FrameLayout(context), outgoing ? 1 : 0);
+            adapter.onBindViewHolder(holder, 0);
+            int bubble = holder.bubble.getBackgroundTintList().getDefaultColor();
+            TextView replyName = holder.header.findViewById(R.id.reply_name);
+            TextView replyText = holder.header.findViewById(R.id.reply_text);
+            TextView forwardName = holder.header.findViewById(R.id.fwd_name);
+            TextView forwardTime = holder.header.findViewById(R.id.fwd_time);
+            TextView forwardText = holder.header.findViewById(R.id.fwd_text);
+            View nestedBlock = holder.header.findViewById(R.id.fwd_nested);
+            TextView nestedText = nestedBlock.findViewById(R.id.fwd_text);
+            assertNotNull(replyName); assertNotNull(replyText); assertNotNull(forwardText); assertNotNull(nestedText);
+            assertEquals(holder.text.getCurrentTextColor(), forwardText.getCurrentTextColor());
+            assertEquals(holder.text.getCurrentTextColor(), nestedText.getCurrentTextColor());
+            for (TextView text : new TextView[]{replyName, replyText, forwardName, forwardTime, forwardText, nestedText})
+                assertTrue("Unreadable " + text.getText(),
+                        androidx.core.graphics.ColorUtils.calculateContrast(text.getCurrentTextColor(), bubble) >= 4.5);
+            adapter.setSelectedIds(Collections.singleton(12L));
+            adapter.onBindViewHolder(holder, 0);
+            int selected = holder.bubble.getBackgroundTintList().getDefaultColor();
+            for (int id : new int[]{R.id.reply_name, R.id.reply_text, R.id.fwd_name, R.id.fwd_time, R.id.fwd_text}) {
+                TextView text = holder.header.findViewById(id);
+                assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(text.getCurrentTextColor(), selected) >= 4.5);
+            }
+        }
+    }
+
     @Test public void appendingHistoryKeepsExistingRowsInsteadOfRemovingThem() {
         List<ChatMessage> history = new ArrayList<>();
         for (int i = 1; i <= 40; i++) history.add(message(false, i, "Сообщение " + i));
@@ -225,6 +447,60 @@ public class ChatMessagesAdapterTest {
         assertInsideRow(holder, 280);
     }
 
+    @Test public void sharedPostDisplaysAllPhotosAndEachOpensItsOwnTarget() {
+        ChatAttachment wide = attachment("photo", "Фото", "https://images.invalid/wide", 1200, 600, 0);
+        ChatAttachment tall = attachment("photo", "Фото", "https://images.invalid/tall", 500, 1000, 0);
+        ChatAttachment wall = new ChatAttachment("wall", "Запись на стене", "Synthetic post", wide.previewUrl,
+                "https://vk.com/wall-3_99", 1200, 600, 0, 99, -3, "", null, null, "", Arrays.asList(wide, tall));
+        adapter.replaceAll(Collections.singletonList(message(false, 1, "", wall)));
+        ChatMessagesAdapter.Holder holder = bind(0, 320, 1f);
+        assertEquals(3, holder.attachments.getChildCount());
+        assertTrue(holder.attachments.getChildAt(0).performClick());
+        assertTrue(holder.attachments.getChildAt(1).performClick());
+        assertTrue(holder.attachments.getChildAt(2).performClick());
+        assertEquals(Arrays.asList(wall, wide, tall), clicked);
+        ChatMediaPreview wideView = holder.attachments.getChildAt(1).findViewById(R.id.chat_attachment_media);
+        ChatMediaPreview tallView = holder.attachments.getChildAt(2).findViewById(R.id.chat_attachment_media);
+        assertTrue(wideView.getWidth() > wideView.getHeight());
+        assertTrue(tallView.getHeight() > tallView.getWidth());
+        assertInsideRow(holder, 320);
+    }
+
+    @Test public void largeSharedPhotoSetLimitsViewsAndOpensTheRemainder() {
+        List<ChatAttachment> photos = new ArrayList<>();
+        for (int i = 0; i < 10; i++) photos.add(attachment("photo", "Фото", "https://images.invalid/" + i, 100, 100, 0));
+        ChatAttachment wall = new ChatAttachment("wall", "Запись на стене", "", "", "https://vk.com/wall-3_99",
+                0, 0, 0, 99, -3, "", null, null, "", photos);
+        adapter.replaceAll(Collections.singletonList(message(false, 1, "", wall)));
+        ChatMessagesAdapter.Holder holder = bind(0, 320, 1f);
+        assertEquals(8, holder.attachments.getChildCount());
+        TextView more = (TextView) holder.attachments.getChildAt(7);
+        assertEquals("Ещё фото: 4", more.getText().toString());
+        assertTrue(more.performClick());
+        assertEquals(photos.get(6), clicked.get(clicked.size() - 1));
+    }
+
+    @Test public void musicIsDisplayedAsPlayableTrackInsteadOfFile() {
+        ChatAttachment music = new ChatAttachment("audio", "Synthetic song", "Synthetic artist · 2:05", "",
+                "https://audio.invalid/track", 0, 0, 125, 22, -9, "synthetic_key");
+        ChatAttachment unavailable = new ChatAttachment("audio", "Unavailable", "", "",
+                "", 0, 0, 0, 0, 0, "");
+        for (boolean outgoing : new boolean[]{false, true}) {
+            adapter.replaceAll(Collections.singletonList(message(outgoing, 1, "", music, unavailable)));
+            ChatMessagesAdapter.Holder holder = bind(0, 280, 1.5f);
+            View row = holder.attachments.getChildAt(0);
+            assertNotNull(row.findViewById(R.id.chat_audio_play_icon));
+            assertEquals("Synthetic song", ((TextView) row.findViewById(R.id.chat_attachment_title)).getText().toString());
+            assertEquals("Synthetic artist · 2:05", ((TextView) row.findViewById(R.id.chat_attachment_subtitle)).getText().toString());
+            assertTrue(row.getContentDescription().toString().contains("Воспроизвести"));
+            assertTrue(row.performClick());
+            assertFalse(row.performLongClick());
+            assertEquals(music, clicked.get(clicked.size() - 1));
+            assertFalse(holder.attachments.getChildAt(1).performClick());
+            assertInsideRow(holder, 280);
+        }
+    }
+
     @Test public void voiceIsDisplayedAsPlayableAudioAndRecyclingRestoresDocumentAppearance() {
         ChatAttachment voice = new ChatAttachment("audio_message", "Голосовое сообщение", "0:17", "",
                 "https://example.invalid/voice.ogg", 0, 0, 17, 1, 42, "");
@@ -402,6 +678,10 @@ public class ChatMessagesAdapterTest {
         @Override public void load(ImageView target, String url, boolean circle, ChatMessagesAdapter.ImageSize size) {
             if (size != null) lastSize = size;
             target.setImageResource(circle ? R.drawable.chat_avatar_placeholder : R.drawable.chat_attachment_placeholder);
+        }
+        @Override public void loadSticker(ImageView target, String url, ChatMessagesAdapter.ImageSize size) {
+            if (size != null) lastSize = size;
+            target.setImageDrawable(null);
         }
         @Override public void clear(ImageView target) { cleared.add(target); target.setImageDrawable(null); }
     }

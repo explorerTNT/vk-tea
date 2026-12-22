@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:orientation="vertical" android:paddingStart="16dp" android:paddingEnd="16dp">
+    <EditText android:id="@+id/location_query" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:hint="@string/search_location_query"
+        android:inputType="text" android:singleLine="true" android:importantForAutofill="no" />
+    <TextView android:id="@+id/location_status" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:padding="8dp"
+        android:accessibilityLiveRegion="polite" android:visibility="gone" />
+    <ListView android:id="@+id/location_list" android:layout_width="match_parent"
+        android:layout_height="240dp" />
+    <Button android:id="@+id/location_more" android:layout_width="match_parent"
+        android:layout_height="wrap_content" android:text="@string/search_more" android:visibility="gone" />
+</LinearLayout>

@@ -1,0 +1,36 @@
+<resources>
+    <color name="tea_custom_almost_black">@color/almost_black</color>
+    <color name="tea_custom_audio_accent">@color/audio_accent</color>
+    <color name="tea_custom_audio_artwork">@color/audio_artwork</color>
+    <color name="tea_custom_audio_divider">@color/audio_divider</color>
+    <color name="tea_custom_audio_secondary">@color/audio_secondary</color>
+    <color name="tea_custom_audio_surface">@color/audio_surface</color>
+    <color name="tea_custom_audio_text">@color/audio_text</color>
+    <color name="tea_custom_avatar_placeholder">@color/avatar_placeholder</color>
+    <color name="tea_custom_brand_bar">@color/brand_bar</color>
+    <color name="tea_custom_button_gray_background">@color/button_gray_background</color>
+    <color name="tea_custom_button_gray_pressed">@color/button_gray_pressed</color>
+    <color name="tea_custom_button_gray_text">@color/button_gray_text</color>
+    <color name="tea_custom_chat_background">@color/chat_background</color>
+    <color name="tea_custom_chat_bubble_in">@color/chat_bubble_in</color>
+    <color name="tea_custom_chat_bubble_out">@color/chat_bubble_out</color>
+    <color name="tea_custom_chat_bubble_text">@color/chat_bubble_text</color>
+    <color name="tea_custom_counter_text">@color/counter_text</color>
+    <color name="tea_custom_menu_bg">@color/menu_bg</color>
+    <color name="tea_custom_menu_header_bg">@color/menu_header_bg</color>
+    <color name="tea_custom_menu_icon_normal">@color/menu_icon_normal</color>
+    <color name="tea_custom_menu_selected_bg">@color/menu_selected_bg</color>
+    <color name="tea_custom_msg_in_bg">@color/msg_in_bg</color>
+    <color name="tea_custom_page_background">@color/page_background</color>
+    <color name="tea_custom_post_divider">@color/post_divider</color>
+    <color name="tea_custom_post_icons">@color/post_icons</color>
+    <color name="tea_custom_post_name">@color/post_name</color>
+    <color name="tea_custom_post_time">@color/post_time</color>
+    <color name="tea_custom_section_header">@color/section_header</color>
+    <color name="tea_custom_surface">@color/surface</color>
+    <color name="tea_custom_surface_divider">@color/surface_divider</color>
+    <color name="tea_custom_surface_secondary">@color/surface_secondary</color>
+    <color name="tea_custom_tea_on_accent">@color/tea_on_accent</color>
+    <color name="tea_custom_toolbar_bg">@color/toolbar_bg</color>
+    <color name="tea_custom_vk_blue">@color/vk_blue</color>
+</resources>

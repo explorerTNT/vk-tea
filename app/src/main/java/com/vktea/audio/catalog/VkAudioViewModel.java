@@ -248,6 +248,18 @@ public final class VkAudioViewModel extends ViewModel {
         if (!current.loaded && !current.loading && current.error == null) load(true);
     }
 
+    /** Stop an unfinished search when its screen leaves, without retaining its callback. */
+    public void pauseSearch() {
+        requireMain();
+        State current = getCurrentState();
+        if (cleared || !isSearch() || !current.loading) return;
+        generation++;
+        if (request != null) request.cancel();
+        request = null;
+        state.setValue(new State(current.items, current.totalCount, current.nextOffset,
+                false, false, current.hasMore, current.loaded, null));
+    }
+
     public void refresh() {
         requireMain();
         if (!cleared && !getCurrentState().loading) load(true);

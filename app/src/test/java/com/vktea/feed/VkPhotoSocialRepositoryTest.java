@@ -132,6 +132,13 @@ public class VkPhotoSocialRepositoryTest {
         assertEquals("Вложение", result.value.items.get(1).text); assertEquals("Synthetic group", result.value.items.get(2).author);
         assertEquals(3, result.value.total);
     }
+    @Test public void photoCommentStartIsSentOnlyForAnExplicitTarget() throws Exception {
+        create(chain -> response(chain, 200, "{\"response\":{\"count\":0,\"items\":[]}}"));
+        Result<PhotoSocialRepository.Comments> target = new Result<>(); repository.comments(photo(), 13, target); await(target);
+        assertEquals("13", request.get().url().queryParameter("start_comment_id"));
+        Result<PhotoSocialRepository.Comments> ordinary = new Result<>(); repository.comments(photo(), ordinary); await(ordinary);
+        assertNull(request.get().url().queryParameter("start_comment_id"));
+    }
     @Test public void failuresExposeNoPayloadAndNeverReplayMutation() throws Exception {
         create(chain -> { throw new IOException("SYNTHETIC_PRIVATE_TOKEN_OR_DRAFT"); });
         Result<Integer> result = new Result<>(); repository.repost(photo(), "Synthetic", result); await(result);

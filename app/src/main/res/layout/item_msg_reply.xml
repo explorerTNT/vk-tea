@@ -6,10 +6,11 @@
     android:orientation="horizontal">
 
     <View
+        android:id="@+id/reply_stripe"
         android:layout_width="2dp"
         android:layout_height="match_parent"
         android:layout_marginEnd="6dp"
-        android:background="#FF7AA0CC" />
+        android:background="?attr/teaPostName" />
 
     <LinearLayout
         android:layout_width="0dp"
@@ -23,7 +24,7 @@
             android:layout_height="wrap_content"
             android:fontFamily="sans-serif-medium"
             android:includeFontPadding="false"
-            android:textColor="#FF4774A8"
+            android:textColor="?attr/teaPostName"
             android:textSize="13sp" />
 
         <TextView
@@ -33,7 +34,7 @@
             android:ellipsize="end"
             android:includeFontPadding="false"
             android:maxLines="3"
-            android:textColor="#FF8A939C"
+            android:textColor="?attr/teaSectionHeader"
             android:textSize="13sp" />
     </LinearLayout>
 </LinearLayout>

@@ -358,6 +358,21 @@ public class AudioUiTest {
         context.getSharedPreferences("session", Context.MODE_PRIVATE).edit().clear().commit();
     }
 
+    @Test public void staleAudioMenuCannotQueueTrackInAnotherAccount() {
+        Session.save(context, "synthetic-token", "41");
+        AppCompatActivity activity = activity();
+        View anchor = new View(activity);
+        activity.setContentView(anchor);
+        activityController.visible();
+        MediaItem selected = new MediaItem.Builder().setMediaId("vk-audio:41_9").build();
+        AudioUi.showCatalogActions(activity, anchor, selected);
+        PopupMenu popup = ShadowPopupMenu.getLatestPopupMenu();
+        Session.save(context, "new-synthetic-token", "42");
+        assertTrue(shadowOf(popup).getOnMenuItemClickListener().onMenuItemClick(popup.getMenu().findItem(2)));
+        assertEquals(0, AudioBatchDownload.state().total);
+        assertEquals(context.getString(R.string.audio_search_session_changed), ShadowToast.getTextOfLatestToast());
+    }
+
     @Test public void similarTracksHandoffPreservesPlaybackAndRejectsStaleMenu() {
         context.getSharedPreferences("session", Context.MODE_PRIVATE).edit()
                 .putString("access_token", "synthetic-token").putString("user_id", "41").commit();

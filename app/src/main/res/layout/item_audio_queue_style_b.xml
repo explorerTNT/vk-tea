@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/queue_style_b_card"
+    android:layout_width="match_parent" android:layout_height="wrap_content"
+    android:minHeight="74dp" android:background="@drawable/style_b_audio_queue_card_inset" android:gravity="center_vertical" android:orientation="horizontal"
+    android:paddingStart="12dp" android:paddingEnd="12dp" android:paddingTop="3dp" android:paddingBottom="3dp">
+        <LinearLayout android:id="@+id/queue_select" android:layout_width="0dp" android:layout_height="wrap_content"
+            android:layout_weight="1" android:minHeight="68dp" android:gravity="center_vertical" android:orientation="vertical"
+            android:paddingStart="14dp" android:paddingEnd="4dp" android:paddingTop="8dp" android:paddingBottom="8dp"
+            android:background="?attr/selectableItemBackground" android:focusable="true" android:clickable="true">
+            <TextView android:id="@+id/queue_style_b_current" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:ellipsize="end" android:maxLines="1" android:text="@string/audio_style_b_now_playing" android:textColor="#D0A4FF" android:textSize="12sp" android:visibility="gone"/>
+            <TextView android:id="@+id/queue_title" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:ellipsize="end" android:maxLines="1" android:textColor="#F9F5FB" android:textSize="15sp" android:textStyle="bold"/>
+            <TextView android:id="@+id/queue_artist" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:ellipsize="end" android:maxLines="1" android:textColor="#C2B9C8" android:textSize="13sp"/>
+            <TextView android:id="@+id/queue_style_b_duration" android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:ellipsize="end" android:maxLines="1" android:textColor="#C2B9C8" android:textSize="12sp" android:visibility="gone"/>
+        </LinearLayout>
+        <ImageButton android:id="@+id/queue_up" android:layout_width="48dp" android:layout_height="48dp" android:background="?attr/selectableItemBackgroundBorderless" android:src="@drawable/ic_menu_order_up" android:contentDescription="@string/menu_order_up_generic"/>
+        <ImageButton android:id="@+id/queue_down" android:layout_width="48dp" android:layout_height="48dp" android:background="?attr/selectableItemBackgroundBorderless" android:src="@drawable/ic_menu_order_down" android:contentDescription="@string/menu_order_down_generic"/>
+        <ImageButton android:id="@+id/queue_delete" android:layout_width="48dp" android:layout_height="48dp" android:background="?attr/selectableItemBackgroundBorderless" android:src="@drawable/ic_queue_remove" android:contentDescription="@string/queue_remove_button"/>
+</LinearLayout>

@@ -50,12 +50,55 @@ public class ShareActivityTest {
     private ActivityController<OfflineShare> controller;
     private FakeRepository repository;
     @Before public void setup() { OfflineShare.repository = repository = new FakeRepository(); }
-    @After public void close() { if (controller != null) controller.close(); OfflineShare.repository = null; }
+    @After public void close() {
+        if (controller != null) controller.close();
+        OfflineShare.repository = null;
+        RuntimeEnvironment.getApplication().getSharedPreferences("appearance", Context.MODE_PRIVATE)
+                .edit().remove("style_b").commit();
+    }
 
     @Test public void missingIdentityClosesWithoutLoadingOrSending() {
         OfflineShare activity = open(new ShareAttachment("photo", 0, 0, "", false));
         assertTrue(activity.isFinishing());
         assertEquals(0, repository.lookups()); assertEquals(0, repository.writes.size());
+    }
+
+    @Test @Config(qualifiers = "night") public void darkSheetUsesPaletteForBackgroundAndDynamicLabels() {
+        OfflineShare activity = open(attachment());
+        int foreground = com.google.android.material.color.MaterialColors.getColor(activity, R.attr.teaAlmostBlack, 0);
+        int page = com.google.android.material.color.MaterialColors.getColor(activity, R.attr.teaPageBackground, 0);
+        TextView header = view(activity, R.id.share_header_title);
+        assertEquals(foreground, header.getCurrentTextColor());
+        assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(foreground, page) >= 4.5);
+        LinearLayout actions = view(activity, R.id.share_actions);
+        int surface = com.google.android.material.color.MaterialColors.getColor(activity, R.attr.teaSurface, 0);
+        assertEquals(surface, ((ColorDrawable) actions.getBackground()).getColor());
+        TextView actionLabel = (TextView) ((LinearLayout) actions.getChildAt(0)).getChildAt(1);
+        assertEquals(foreground, actionLabel.getCurrentTextColor());
+        assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(foreground, surface) >= 4.5);
+        // BottomSheetBehavior may replace the container background with a MaterialShapeDrawable.
+        // The root covers the visible sheet; its background is the palette color under test.
+        View root = view(activity, R.id.share_root);
+        assertEquals(page, ((ColorDrawable) root.getBackground()).getColor());
+    }
+
+    @Test public void styleBRealPhotoShareKeepsRoundedSheetAndExplicitConfirm() {
+        RuntimeEnvironment.getApplication().getSharedPreferences("appearance", Context.MODE_PRIVATE)
+                .edit().putBoolean("style_b", true).commit();
+        OfflineShare activity = open(ShareAttachment.photo(-42, 17, "synthetic-key", true));
+        assertTrue(dialog().isShowing());
+        View root = view(activity, R.id.share_root);
+        assertEquals(android.graphics.Color.TRANSPARENT, ((ColorDrawable) root.getBackground()).getColor());
+        View container = dialog().findViewById(com.google.android.material.R.id.design_bottom_sheet);
+        assertNotNull(container.getBackground());
+        view(activity, R.id.share_own_wall).performClick();
+        assertEquals(0, repository.writes.size());
+        assertEquals(View.VISIBLE, view(activity, R.id.share_confirmation_panel).getVisibility());
+        View confirm = view(activity, R.id.share_confirm);
+        assertTrue(confirm.getBackground().isStateful());
+        confirm.performClick();
+        assertEquals(1, repository.writes.size());
+        assertEquals("photo-42_17", repository.attachments.get(0).object());
     }
 
     @Test public void compactBottomPanelPreloadsRecentsAndOwnWallStillNeedsFinalConfirmation() {

@@ -24,6 +24,9 @@ public final class VkAudioTrack {
     public final String accessKey;
     public final boolean available;
     public final long lyricsId;
+    /** VK CDN image address, kept in memory only and never sent to MediaSession. */
+    public final String artworkUrl;
+    private final long artworkSession;
 
     public VkAudioTrack(long id, long ownerId, String artist, String title,
                         long durationSeconds, String url, String accessKey, boolean available) {
@@ -32,6 +35,12 @@ public final class VkAudioTrack {
 
     public VkAudioTrack(long id, long ownerId, String artist, String title,
                         long durationSeconds, String url, String accessKey, boolean available, long lyricsId) {
+        this(id, ownerId, artist, title, durationSeconds, url, accessKey, available, lyricsId, "");
+    }
+
+    public VkAudioTrack(long id, long ownerId, String artist, String title,
+                        long durationSeconds, String url, String accessKey, boolean available, long lyricsId,
+                        String artworkUrl) {
         if (id <= 0 || ownerId == 0) throw new IllegalArgumentException("Invalid VK audio identity");
         this.id = id;
         this.ownerId = ownerId;
@@ -42,6 +51,8 @@ public final class VkAudioTrack {
         this.accessKey = accessKey != null && accessKey.matches("[A-Za-z0-9_-]{1,256}") ? accessKey : "";
         this.available = available;
         this.lyricsId = Math.max(0, lyricsId);
+        this.artworkUrl = com.vktea.audio.AudioArtworkSources.safeUrl(artworkUrl) ? artworkUrl : "";
+        this.artworkSession = com.vktea.auth.Session.generation();
     }
 
     public String mediaId() {
@@ -57,6 +68,7 @@ public final class VkAudioTrack {
     }
 
     public MediaItem toMediaItem() {
+        if (!artworkUrl.isEmpty()) com.vktea.audio.AudioArtworkSources.remember(mediaId(), artworkUrl, artworkSession);
         Bundle extras = new Bundle();
         extras.putLong(AudioUi.EXTRA_DURATION_MS, durationSeconds * 1000);
         MediaItem.Builder item = new MediaItem.Builder().setMediaId(mediaId())
@@ -86,11 +98,11 @@ public final class VkAudioTrack {
         VkAudioTrack track = (VkAudioTrack) other;
         return id == track.id && ownerId == track.ownerId && durationSeconds == track.durationSeconds
                 && available == track.available && lyricsId == track.lyricsId && artist.equals(track.artist) && title.equals(track.title)
-                && url.equals(track.url) && accessKey.equals(track.accessKey);
+                && url.equals(track.url) && accessKey.equals(track.accessKey) && artworkUrl.equals(track.artworkUrl);
     }
 
     @Override
     public int hashCode() {
-        return Objects.hash(id, ownerId, artist, title, durationSeconds, url, accessKey, available, lyricsId);
+        return Objects.hash(id, ownerId, artist, title, durationSeconds, url, accessKey, available, lyricsId, artworkUrl);
     }
 }

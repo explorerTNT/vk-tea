@@ -9,6 +9,9 @@ import static org.robolectric.Shadows.shadowOf;
 
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.Intent;
+import android.app.Activity;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Looper;
 import android.view.View;
@@ -53,6 +56,7 @@ import org.robolectric.annotation.Config;
 import org.robolectric.annotation.LooperMode;
 import org.robolectric.shadows.ShadowDialog;
 import org.robolectric.shadows.ShadowToast;
+import org.robolectric.shadows.ShadowActivity;
 
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -73,6 +77,79 @@ public class AudioListUiTest {
     private FakeRepository repository;
     private VkAudioViewModel model;
     private RecordingPlayer playback;
+
+    @Test public void localPickerResultAfterRotationWaitsForControllerAndAddsOnce() throws Exception {
+        java.lang.reflect.Method launch = AudioFragment.class.getDeclaredMethod("chooseLocalDocument", long.class);
+        launch.setAccessible(true);
+        launch.invoke(fragment, Session.generation());
+        ShadowActivity.IntentForResult request = shadowOf(activity).getNextStartedActivityForResult();
+        assertNotNull(request);
+        assertEquals(Intent.ACTION_OPEN_DOCUMENT, request.intent.getAction());
+        assertTrue(request.intent.hasCategory(Intent.CATEGORY_OPENABLE));
+        assertEquals("audio/*", request.intent.getType());
+        assertTrue((request.intent.getFlags() & Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION) != 0);
+
+        controller.recreate();
+        activity = controller.get();
+        fragment = (CatalogFragment) activity.getSupportFragmentManager().findFragmentById(R.id.content);
+        playback.available = false;
+        java.lang.reflect.Field connectionFailed = AudioFragment.class.getDeclaredField("connectionFailed");
+        connectionFailed.setAccessible(true);
+        connectionFailed.setBoolean(fragment, false);
+        Uri uri = Uri.parse("content://synthetic.documents/document/rotation");
+        Intent result = new Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        try {
+            shadowOf(activity).callOnActivityResult(request.requestCode, Activity.RESULT_OK, result);
+            assertEquals(1, playback.items.size());
+            assertTrue(activity.getContentResolver().getPersistedUriPermissions().stream()
+                    .anyMatch(p -> uri.equals(p.getUri()) && p.isReadPermission()));
+            playback.available = true;
+            java.lang.reflect.Method deliver = AudioFragment.class.getDeclaredMethod("deliverLocalDocument");
+            deliver.setAccessible(true);
+            deliver.invoke(fragment);
+            deliver.invoke(fragment);
+            assertEquals(2, playback.items.size());
+            assertEquals(uri, playback.items.get(1).localConfiguration.uri);
+            assertFalse(playback.playWhenReady);
+            assertEquals(0, playback.prepares);
+        } finally {
+            if (activity.getContentResolver().getPersistedUriPermissions().stream().anyMatch(p -> uri.equals(p.getUri())))
+                activity.getContentResolver().releasePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        }
+    }
+
+    @Test public void localPickerResultAfterSessionChangeNeverKeepsGrantOrQueuesTrack() throws Exception {
+        java.lang.reflect.Method launch = AudioFragment.class.getDeclaredMethod("chooseLocalDocument", long.class);
+        launch.setAccessible(true);
+        launch.invoke(fragment, Session.generation());
+        ShadowActivity.IntentForResult request = shadowOf(activity).getNextStartedActivityForResult();
+        assertNotNull(request);
+        Session.save(RuntimeEnvironment.getApplication(), "other-synthetic-token", "2");
+        Uri uri = Uri.parse("content://synthetic.documents/document/stale");
+        Intent result = new Intent().setData(uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION
+                | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        shadowOf(activity).callOnActivityResult(request.requestCode, Activity.RESULT_OK, result);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(1, playback.items.size());
+        assertFalse(activity.getContentResolver().getPersistedUriPermissions().stream()
+                .anyMatch(p -> uri.equals(p.getUri())));
+    }
+
+    @Test public void queueWarningCombinesFailureAndLocalFileForCurrentAccountOnly() {
+        Context context = RuntimeEnvironment.getApplication();
+        context.getSharedPreferences("audio_queue_notice", Context.MODE_PRIVATE).edit().clear()
+                .putString("account", "1").putInt("excluded", 2).putInt("unavailable", 1)
+                .putBoolean("local_file_error", true).putBoolean("failed", true).commit();
+        fragment.showQueueNotice(Session.generation() - 1);
+        assertTrue(context.getSharedPreferences("audio_queue_notice", Context.MODE_PRIVATE).contains("account"));
+        fragment.showQueueNotice(Session.generation());
+        String message = String.valueOf(ShadowToast.getTextOfLatestToast());
+        assertTrue(message.contains(context.getString(R.string.audio_queue_items_not_restored, 2, 1)));
+        assertTrue(message.contains(context.getString(R.string.audio_local_item_unavailable)));
+        assertTrue(message.contains(context.getString(R.string.audio_queue_state_failed)));
+        assertFalse(context.getSharedPreferences("audio_queue_notice", Context.MODE_PRIVATE).contains("account"));
+    }
 
     @Before
     public void prepareSyntheticCatalogAndPlayer() {
@@ -125,6 +202,50 @@ public class AudioListUiTest {
         adapter.submit(Arrays.asList(first, second), "vk-audio:17_9999");
         adapter.onBindViewHolder(holder, 1);
         assertEquals(View.GONE, holder.current.getVisibility());
+    }
+
+    @Test
+    public void styleBMusicRowsKeepSelectionAndActionsAndMiniPlayerShowsCurrentTrack() {
+        Context context = RuntimeEnvironment.getApplication();
+        android.content.SharedPreferences appearance = context.getSharedPreferences("appearance", Context.MODE_PRIVATE);
+        boolean oldStyle = appearance.getBoolean("style_b", false);
+        appearance.edit().putBoolean("style_b", true).commit();
+        try {
+            AtomicInteger clicked = new AtomicInteger(-1);
+            AtomicInteger held = new AtomicInteger(-1);
+            AudioQueueAdapter adapter = adapter(clicked, held);
+            MediaItem item = track(1, "Synthetic track", "Synthetic artist").toMediaItem();
+            adapter.submit(Collections.singletonList(item), item.mediaId);
+            RecyclerView list = new RecyclerView(activity);
+            list.setLayoutManager(new LinearLayoutManager(activity));
+            list.setItemAnimator(null);
+            list.setAdapter(adapter);
+            activity.addContentView(list, new ViewGroup.LayoutParams(400, 600));
+            layout(list);
+
+            AudioQueueAdapter.Holder row = (AudioQueueAdapter.Holder) list.findViewHolderForAdapterPosition(0);
+            assertNotNull(row);
+            assertNotNull(row.artwork);
+            assertEquals(View.VISIBLE, row.current.getVisibility());
+            assertEquals("2:18", row.duration.getText().toString());
+            row.itemView.performClick();
+            row.itemView.findViewById(R.id.audio_style_b_actions).performClick();
+            assertEquals(0, clicked.get());
+            assertEquals(0, held.get());
+
+            AudioMiniPlayerView mini = new AudioMiniPlayerView(activity, null);
+            mini.render(playback.player);
+            assertEquals(View.VISIBLE, mini.getVisibility());
+            assertEquals("Other queue item", ((TextView) mini.findViewById(R.id.audio_mini_title)).getText().toString());
+            assertEquals(activity.getString(R.string.audio_style_b_open, "Other queue item", "Other artist"),
+                    mini.findViewById(R.id.audio_mini_open).getContentDescription().toString());
+            assertNotNull(mini.findViewById(R.id.audio_style_b_next));
+            assertNotNull(mini.findViewById(R.id.audio_style_b_progress));
+            mini.render(null);
+            assertEquals(View.GONE, mini.getVisibility());
+        } finally {
+            appearance.edit().putBoolean("style_b", oldStyle).commit();
+        }
     }
 
     @Test public void personalRecommendationsOpenWithoutChangingPlaybackQueueAndRejectStaleMenu() {
@@ -592,18 +713,181 @@ public class AudioListUiTest {
         repository.success(new VkAudioPage(3, Arrays.asList(track(1, "First", "Artist"),
                 track(2, "Second", "Target artist"), track(3, "Third", "Artist")), 3));
         fragment.showAudioSearch();
-        EditText input = findInput(ShadowDialog.getLatestDialog().getWindow().getDecorView());
+        EditText input = root().findViewById(R.id.audio_inline_search_input);
         assertNotNull(input);
         input.setText("TARGET ARTIST");
         assertEquals(1, list().getAdapter().getItemCount());
         assertEquals(1, repository.calls.size());
-        ShadowDialog.getLatestDialog().dismiss();
-
         clickRow(0);
 
         assertEquals(3, playback.items.size());
         assertEquals(1, playback.currentIndex);
         assertEquals("vk-audio:17_2", playback.items.get(playback.currentIndex).mediaId);
+    }
+
+    @Test public void inlineSearchDebouncesAndCancelsStaleVkRequests() {
+        repository.success(new VkAudioPage(2, Arrays.asList(track(1, "First", "Artist"),
+                track(2, "Second", "Target artist")), 2));
+        fragment.showAudioSearch();
+        EditText input = root().findViewById(R.id.audio_inline_search_input);
+        input.setText("t");
+        shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+        assertTrue(repository.searchQueries.isEmpty());
+        input.setText("ta");
+        input.setText("tar");
+        assertTrue(repository.searchQueries.isEmpty());
+        shadowOf(Looper.getMainLooper()).idleFor(700, TimeUnit.MILLISECONDS);
+        assertEquals(Collections.singletonList("tar"), repository.searchQueries);
+        Call stale = repository.last();
+        input.setText("target");
+        assertTrue(stale.canceled);
+        stale.callback.onSuccess(new VkAudioPage(1, Collections.singletonList(track(7, "Stale", "Artist")), 1));
+        shadowOf(Looper.getMainLooper()).idleFor(700, TimeUnit.MILLISECONDS);
+        assertEquals(Arrays.asList("tar", "target"), repository.searchQueries);
+        assertEquals("target", model.getQuery());
+        assertEquals(0, playback.replacements);
+    }
+
+    @Test public void pendingInlineSearchIsDroppedWhenTheSessionChanges() {
+        repository.success(new VkAudioPage(1, Collections.singletonList(track(1, "First", "Artist")), 1));
+        fragment.showAudioSearch();
+        EditText input = root().findViewById(R.id.audio_inline_search_input);
+        input.setText("Artist");
+        Session.save(activity, "other-synthetic-token", "2");
+        shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.SECONDS);
+        assertTrue(repository.searchQueries.isEmpty());
+        assertEquals("", input.getText().toString());
+        assertEquals(0, playback.replacements);
+    }
+
+    @Test public void leavingScreenCancelsAnInFlightSearch() {
+        repository.success(new VkAudioPage(0, Collections.emptyList(), 0));
+        fragment.showAudioSearch();
+        ((EditText) root().findViewById(R.id.audio_inline_search_input)).setText("target");
+        shadowOf(Looper.getMainLooper()).idleFor(700, TimeUnit.MILLISECONDS);
+        Call pending = repository.last();
+        controller.pause().stop();
+        assertTrue(pending.canceled);
+        pending.callback.onSuccess(new VkAudioPage(1, Collections.singletonList(track(3, "Stale", "Artist")), 1));
+        assertFalse(model.getCurrentState().loading);
+        assertTrue(model.getCurrentState().items.isEmpty());
+    }
+
+    @Test public void recommendationChipUsesActualRepositoryAction() {
+        repository.success(new VkAudioPage(1, Collections.singletonList(track(1, "First", "Artist")), 1));
+        fragment.showAudioSearch();
+        ViewGroup hints = root().findViewById(R.id.audio_inline_suggestions);
+        assertTrue(hints.getChildCount() > 0);
+        hints.getChildAt(0).performClick();
+        assertEquals(1, repository.personalRequests);
+        assertTrue(model.isPersonalRecommendations());
+    }
+
+    @Test public void rateLimitedInlineSearchWaitsForExplicitRetry() {
+        repository.success(new VkAudioPage(0, Collections.emptyList(), 0));
+        fragment.showAudioSearch();
+        EditText input = root().findViewById(R.id.audio_inline_search_input);
+        input.setText("target");
+        shadowOf(Looper.getMainLooper()).idleFor(700, TimeUnit.MILLISECONDS);
+        assertEquals(Collections.singletonList("target"), repository.searchQueries);
+        repository.error(new VkAudioError(VkAudioError.Kind.RATE_LIMITED, 6, 429));
+        shadowOf(Looper.getMainLooper()).idleFor(1, TimeUnit.MINUTES);
+        assertEquals(1, repository.searchQueries.size());
+        root().findViewById(R.id.audio_list_retry).performClick();
+        assertEquals(Arrays.asList("target", "target"), repository.searchQueries);
+    }
+
+    @Test public void styleBShortcutsUseRealSourcesWithoutChangingThePlayer() {
+        android.content.SharedPreferences prefs = RuntimeEnvironment.getApplication()
+                .getSharedPreferences("appearance", Context.MODE_PRIVATE);
+        boolean old = prefs.getBoolean("style_b", false);
+        prefs.edit().putBoolean("style_b", true).commit();
+        try {
+            controller.recreate();
+            activity = controller.get();
+            fragment = (CatalogFragment) activity.getSupportFragmentManager().findFragmentById(R.id.content);
+            repository.success(new VkAudioPage(1, Collections.singletonList(track(1, "First", "Artist")), 1));
+            View library = root().findViewById(R.id.style_b_music_library_tab);
+            View recommendations = root().findViewById(R.id.style_b_music_recommendations_tab);
+            View offline = root().findViewById(R.id.style_b_music_offline_tab);
+            View playlists = root().findViewById(R.id.style_b_music_playlists_tab);
+            assertNotNull(library); assertNotNull(recommendations); assertNotNull(offline); assertNotNull(playlists);
+            assertTrue(library.isSelected());
+            recommendations.performClick();
+            assertEquals(1, repository.personalRequests);
+            repository.success(new VkAudioPage(1, Collections.singletonList(track(2, "Suggested", "Artist")), 1));
+            assertTrue(recommendations.isSelected());
+            offline.performClick();
+            assertTrue(offline.isSelected());
+            library.performClick();
+            assertTrue(library.isSelected());
+            playlists.performClick();
+            assertEquals(1, repository.playlistCallbacks.size());
+            assertEquals(0, playback.replacements);
+        } finally { prefs.edit().putBoolean("style_b", old).commit(); }
+    }
+
+    @Test public void styleBPlaylistLabelsPartialPlaybackAccurately() {
+        android.content.SharedPreferences prefs = RuntimeEnvironment.getApplication()
+                .getSharedPreferences("appearance", Context.MODE_PRIVATE);
+        boolean old = prefs.getBoolean("style_b", false);
+        prefs.edit().putBoolean("style_b", true).commit();
+        try {
+            controller.recreate();
+            activity = controller.get();
+            fragment = (CatalogFragment) activity.getSupportFragmentManager().findFragmentById(R.id.content);
+            model.showPlaylist(new VkAudioPlaylist(1, 7, "Playlist", ""));
+            repository.success(new VkAudioPage(2, Collections.singletonList(track(8, "Loaded", "Artist")), 1));
+            TextView listen = root().findViewById(R.id.style_b_playlist_play);
+            assertEquals(activity.getString(R.string.audio_style_b_playlist_play_loaded), listen.getText().toString());
+            assertTrue(listen.isEnabled());
+        } finally { prefs.edit().putBoolean("style_b", old).commit(); }
+    }
+
+    @Test public void styleBSearchAndPlaylistPickerKeepRealFilteringAndNavigation() throws Exception {
+        android.content.SharedPreferences prefs = RuntimeEnvironment.getApplication()
+                .getSharedPreferences("appearance", Context.MODE_PRIVATE);
+        boolean old = prefs.getBoolean("style_b", false);
+        prefs.edit().putBoolean("style_b", true).commit();
+        try {
+            controller.recreate();
+            activity = controller.get();
+            fragment = (CatalogFragment) activity.getSupportFragmentManager().findFragmentById(R.id.content);
+            repository.success(new VkAudioPage(2, Arrays.asList(track(1, "First", "Artist"),
+                    track(2, "Second", "Target")), 2));
+            fragment.showAudioSearch();
+            EditText input = root().findViewById(R.id.audio_inline_search_input);
+            assertEquals(0xFFF9F5FB, input.getCurrentTextColor());
+            assertNotNull(input.getBackground());
+            input.setText("Target");
+            assertEquals(1, list().getAdapter().getItemCount());
+            assertEquals(1, repository.calls.size());
+            java.lang.reflect.Method show = AudioFragment.class.getDeclaredMethod("showPlaylists", VkAudioTrack.class);
+            show.setAccessible(true);
+            show.invoke(fragment, new Object[]{null});
+            AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
+            repository.playlistCallbacks.get(0).onSuccess(new VkAudioPlaylistPage(1, 1,
+                    Collections.singletonList(new VkAudioPlaylist(1, 7, "Real playlist", ""))));
+            ListView choices = dialog.findViewById(R.id.audio_playlists_choices);
+            View row = choices.getAdapter().getView(0, null, choices);
+            TextView label = row.findViewById(android.R.id.text1);
+            assertEquals("Real playlist", label.getText().toString());
+            assertNotNull(label.getBackground());
+            choices.performItemClick(row, 0, 0);
+            assertEquals(7, model.getPlaylist().id);
+            assertEquals(0, playback.replacements);
+            assertEquals(View.VISIBLE, root().findViewById(R.id.style_b_playlist_header).getVisibility());
+            assertEquals("Real playlist", ((TextView) root().findViewById(R.id.audio_source_label)).getText().toString());
+            repository.success(new VkAudioPage(1, Collections.singletonList(track(8, "Playlist track", "Artist")), 1));
+            View listen = root().findViewById(R.id.style_b_playlist_play);
+            assertTrue(listen.isEnabled());
+            assertEquals(activity.getString(R.string.audio_style_b_playlist_play), ((TextView) listen).getText().toString());
+            listen.performClick();
+            assertEquals(1, playback.replacements);
+            assertEquals("vk-audio:17_8", playback.items.get(0).mediaId);
+        } finally {
+            prefs.edit().putBoolean("style_b", old).commit();
+        }
     }
 
     @Test
@@ -687,12 +971,13 @@ public class AudioListUiTest {
                 @Override public <T extends ViewModel> T create(Class<T> type) { return type.cast(model); }
             };
         }
-        @Override protected Player playbackPlayer() { return playback.player; }
+        @Override protected Player playbackPlayer() { return playback.available ? playback.player : null; }
         @Override protected void openPlayer() { opened++; }
     }
 
     static class FakeRepository implements VkAudioRepository {
         final List<Call> calls = new ArrayList<>();
+        final List<String> searchQueries = new ArrayList<>();
         final List<Integer> playlistOffsets = new ArrayList<>();
         final List<Callback<VkAudioPlaylistPage>> playlistCallbacks = new ArrayList<>();
         int playlistChanges;
@@ -738,6 +1023,10 @@ public class AudioListUiTest {
             calls.add(call);
             return call;
         }
+        @Override public Request search(String query, int offset, int count, Callback<VkAudioPage> callback) {
+            searchQueries.add(query);
+            return getMyAudio(offset, count, callback);
+        }
         @Override public Request getPersonalRecommendations(Callback<VkAudioPage> callback) {
             personalRequests++;
             return getMyAudio(0, 200, callback);
@@ -769,6 +1058,7 @@ public class AudioListUiTest {
         int replacements;
         int prepares;
         boolean playWhenReady;
+        boolean available = true;
         final Player player = (Player) Proxy.newProxyInstance(Player.class.getClassLoader(),
                 new Class<?>[]{Player.class}, (proxy, method, args) -> {
                     switch (method.getName()) {

@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
+    <LinearLayout android:id="@+id/menu_header_profile" android:layout_width="match_parent" android:layout_height="wrap_content" android:minHeight="80dp" android:layout_marginStart="8dp" android:layout_marginTop="8dp" android:layout_marginEnd="8dp" android:layout_marginBottom="8dp" android:background="@drawable/style_b_menu_header" android:foreground="?attr/selectableItemBackground" android:gravity="center_vertical" android:orientation="horizontal" android:padding="12dp">
+        <ImageView android:id="@+id/menu_header_avatar" android:layout_width="56dp" android:layout_height="56dp" android:contentDescription="@null" android:scaleType="centerCrop" />
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginStart="12dp" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:id="@+id/menu_header_name" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:fontFamily="sans-serif-medium" android:maxLines="2" android:text="@string/menu_user_name" android:textColor="?attr/teaAlmostBlack" android:textSize="16sp" />
+            <TextView android:id="@+id/menu_header_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="2" android:text="@string/menu_user_status" android:textColor="?attr/teaPostTime" android:textSize="13sp" />
+        </LinearLayout>
+        <ImageView android:id="@+id/menu_header_cover" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="@null" android:visibility="gone" />
+        <ImageView android:id="@+id/menu_header_search" android:layout_width="0dp" android:layout_height="0dp" android:contentDescription="@null" android:visibility="gone" />
+    </LinearLayout>
+    <LinearLayout
+        android:id="@+id/menu_birthdays"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="?attr/teaMenuBg"
+        android:orientation="vertical"
+        android:paddingTop="8dp"
+        android:visibility="gone">
+        <TextView
+            android:id="@+id/menu_birthdays_title"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:textColor="?attr/teaAlmostBlack"
+            android:textSize="14sp" />
+        <HorizontalScrollView
+            android:id="@+id/menu_birthdays_scroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:fillViewport="false"
+            android:scrollbars="none">
+            <LinearLayout
+                android:id="@+id/menu_birthdays_people"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+        <TextView
+            android:id="@+id/menu_birthdays_retry"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:gravity="center_vertical"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:background="?attr/selectableItemBackground"
+            android:text="@string/menu_birthdays_retry"
+            android:textColor="?attr/teaAlmostBlack"
+            android:visibility="gone" />
+    </LinearLayout>
+</LinearLayout>

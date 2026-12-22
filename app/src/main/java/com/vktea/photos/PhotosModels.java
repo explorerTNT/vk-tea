@@ -26,11 +26,22 @@ final class PhotosModels {
         final String title;
         final int size;
         final String coverUrl;
+        final long ownerId;
+        final String description;
+        final boolean descriptionKnown;
+        final boolean canUpload;
         AlbumEntry(long id, String title, int size, String coverUrl) {
+            this(id, title, size, coverUrl, 0, "", false, false);
+        }
+        AlbumEntry(long id, String title, int size, String coverUrl, long ownerId, String description, boolean canUpload, boolean descriptionKnown) {
             this.id = id;
             this.title = title == null || title.trim().isEmpty() ? "Альбом" : title;
             this.size = Math.max(0, size);
             this.coverUrl = coverUrl == null ? "" : coverUrl;
+            this.ownerId = ownerId;
+            this.description = description == null ? "" : description;
+            this.descriptionKnown = descriptionKnown;
+            this.canUpload = canUpload;
         }
     }
 
@@ -86,7 +97,10 @@ final class PhotosModels {
             if (cover.isEmpty()) cover = album.optString("thumb_256",
                     album.optString("thumb_128", ""));
             albums.add(new AlbumEntry(album.optLong("id", 0),
-                    album.optString("title", ""), album.optInt("size", 0), cover));
+                    album.optString("title", ""), album.optInt("size", 0), cover,
+                    album.optLong("owner_id", 0), album.optString("description", ""),
+                    album.optInt("can_upload", 0) == 1 || album.optBoolean("can_upload", false),
+                    album.has("description") && !album.isNull("description")));
         }
         return albums;
     }

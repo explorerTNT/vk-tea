@@ -105,8 +105,12 @@ final class VkPhotoSocialRepository implements PhotoSocialRepository {
                 root -> Math.max(0, root.getJSONObject("response").getInt("likes")));
     }
     @Override public Request comments(ViewerPhoto photo, Callback<Comments> callback) {
+        return comments(photo, 0, callback);
+    }
+    @Override public Request comments(ViewerPhoto photo, long startCommentId, Callback<Comments> callback) {
         if (photo == null || !photo.hasIdentity()) return invalid(callback);
         LinkedHashMap<String, String> args = identity(photo, "photo_id");
+        if (startCommentId > 0) args.put("start_comment_id", Long.toString(startCommentId));
         args.put("count", "50"); args.put("sort", "desc"); args.put("extended", "1");
         args.put("fields", "first_name,last_name"); args.put("need_likes", "0");
         return execute(photo, "photos.getComments", args, false, callback, root -> parseComments(root.getJSONObject("response")));

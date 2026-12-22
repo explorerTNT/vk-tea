@@ -67,6 +67,9 @@ public class FaveFragment extends Fragment {
         refresh = view.findViewById(R.id.fave_refresh);
         stateView = view.findViewById(R.id.fave_state);
         stateText = view.findViewById(R.id.fave_state_text);
+        if (com.vktea.ui.AppearanceSettings.isStyleB(requireContext()))
+            stateText.setTextColor(com.vktea.ui.TeaColors.get(requireContext(), R.color.post_time));
+
         loadingView = view.findViewById(R.id.fave_loading);
         retry = view.findViewById(R.id.fave_retry);
         LinearLayoutManager layout = new LinearLayoutManager(requireContext());
@@ -300,8 +303,15 @@ public class FaveFragment extends Fragment {
 
     private final class Adapter extends RecyclerView.Adapter<Adapter.Holder> {
         @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-            return new Holder(LayoutInflater.from(parent.getContext())
-                    .inflate(R.layout.item_fave_row, parent, false));
+            View item = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_fave_row, parent, false);
+            if (com.vktea.ui.AppearanceSettings.isStyleB(parent.getContext())) {
+                com.vktea.ui.StyleBCards.card(item, true, 12, 4);
+                ((TextView) item.findViewById(R.id.fave_title)).setTextColor(
+                        com.vktea.ui.TeaColors.get(parent.getContext(), R.color.almost_black));
+                ((TextView) item.findViewById(R.id.fave_subtitle)).setTextColor(
+                        com.vktea.ui.TeaColors.get(parent.getContext(), R.color.post_time));
+            }
+            return new Holder(item);
         }
 
         @Override public void onBindViewHolder(@NonNull Holder holder, int position) {

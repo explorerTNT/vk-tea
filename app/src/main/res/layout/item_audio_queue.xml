@@ -9,10 +9,10 @@
         android:background="?attr/selectableItemBackground" android:focusable="true" android:clickable="true">
         <TextView android:id="@+id/queue_title" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1"
-            android:textColor="@color/almost_black" android:textSize="15sp" />
+            android:textColor="?attr/teaAlmostBlack" android:textSize="15sp" />
         <TextView android:id="@+id/queue_artist" android:layout_width="match_parent"
             android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1"
-            android:textColor="@color/post_time" android:textSize="13sp" />
+            android:textColor="?attr/teaPostTime" android:textSize="13sp" />
     </LinearLayout>
     <ImageButton android:id="@+id/queue_up" android:layout_width="48dp" android:layout_height="48dp"
         android:background="?attr/selectableItemBackgroundBorderless" android:src="@drawable/ic_menu_order_up"

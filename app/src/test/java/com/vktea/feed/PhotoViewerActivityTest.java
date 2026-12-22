@@ -40,7 +40,53 @@ import java.util.List;
 public class PhotoViewerActivityTest {
     private ActivityController<OfflineViewer> controller;
 
-    @After public void destroy() { if (controller != null) controller.close(); }
+    @After public void destroy() {
+        if (controller != null) controller.close();
+        RuntimeEnvironment.getApplication().getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE)
+                .edit().clear().commit();
+    }
+
+    @Test public void styleBPreservesPagingAndChromeControls() {
+        RuntimeEnvironment.getApplication().getSharedPreferences("appearance", android.content.Context.MODE_PRIVATE)
+                .edit().putBoolean("style_b", true).commit();
+        OfflineViewer viewer = open(0, "a", "b");
+        assertTrue(viewer.findViewById(R.id.viewer_like).getClipToOutline());
+        viewer.findViewById(R.id.viewer_next).performClick();
+        settle(viewer);
+        assertEquals("2 из 2", counter(viewer));
+        viewer.callback.onToggleChrome();
+        assertEquals(View.GONE, viewer.findViewById(R.id.viewer_bottom).getVisibility());
+        viewer.callback.onToggleChrome();
+        assertEquals(View.VISIBLE, viewer.findViewById(R.id.viewer_bottom).getVisibility());
+    }
+
+    @Test public void styleBDetailsFollowPhotoAndDoNotConsumeTouch() {
+        RuntimeEnvironment.getApplication().getSharedPreferences("appearance", Context.MODE_PRIVATE)
+                .edit().putBoolean("style_b", true).commit();
+        ArrayList<ViewerPhoto> photos = new ArrayList<>();
+        photos.add(new ViewerPhoto("a", 101, -51, "", 0, 0, 0, false, false, false, false,
+                "Тестовый автор", "", 123456, "Подпись к фото"));
+        photos.add(photo("b", 102));
+        Intent intent = new Intent(RuntimeEnvironment.getApplication(), OfflineViewer.class)
+                .putParcelableArrayListExtra(ViewerPhoto.EXTRA_PHOTOS, photos).putExtra("index", 0);
+        controller = Robolectric.buildActivity(OfflineViewer.class, intent).setup().visible();
+        OfflineViewer viewer = controller.get(); settle(viewer);
+        View details = viewer.findViewById(R.id.viewer_b_details);
+        assertEquals(View.VISIBLE, details.getVisibility());
+        assertEquals("Тестовый автор", ((TextView) viewer.findViewById(R.id.viewer_b_owner)).getText().toString());
+        assertEquals("Подпись к фото", ((TextView) viewer.findViewById(R.id.viewer_b_text)).getText().toString());
+        assertFalse(details.isClickable());
+        android.view.MotionEvent down = android.view.MotionEvent.obtain(0, 0, android.view.MotionEvent.ACTION_DOWN, 10, 10, 0);
+        try { assertFalse(details.dispatchTouchEvent(down)); } finally { down.recycle(); }
+        viewer.findViewById(R.id.viewer_next).performClick(); settle(viewer);
+        assertEquals(View.GONE, details.getVisibility());
+        viewer.findViewById(R.id.viewer_previous).performClick(); settle(viewer);
+        assertEquals(View.VISIBLE, details.getVisibility());
+        viewer.callback.onToggleChrome();
+        assertEquals(View.GONE, details.getVisibility());
+        viewer.callback.onToggleChrome();
+        assertEquals(View.VISIBLE, details.getVisibility());
+    }
 
     @Test public void emptyInputClosesSafely() {
         OfflineViewer viewer = open(0);

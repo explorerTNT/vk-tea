@@ -119,15 +119,20 @@ public final class ChatHistoryParser {
         JSONObject value = row.optJSONObject(type);
         if (value == null) return unavailable(type);
         long id = value.optLong("id", value.optLong("video_id", value.optLong("sticker_id", value.optLong("pid", 0))));
+        if ("sticker".equals(type) && value.optLong("sticker_id", 0) > 0) id = value.optLong("sticker_id", 0);
+        if ("audio".equals(type) && id <= 0) id = value.optLong("aid", 0);
         long owner = value.optLong("owner_id", value.optLong("from_id", value.optLong("to_id", 0)));
         String key = string(value, "access_key", "");
         int duration = positiveInt(value, "duration");
         Image image = null;
         String title = string(value, "title", "");
         String subtitle = "";
+        String audioArtist = "";
+        long stickerPackId = "sticker".equals(type) ? Math.max(0, value.optLong("product_id", 0)) : 0;
         String url = string(value, "url", "");
         int[] waveform = null;
         boolean nestedVoiceRestricted = false;
+        List<ChatAttachment> wallPhotos = Collections.emptyList();
         switch (type) {
             case "photo": case "posted_photo":
                 image = photo(value);
@@ -182,7 +187,8 @@ public final class ChatHistoryParser {
                 break;
             case "audio":
                 title = nonempty(title, "Аудиозапись");
-                subtitle = join(string(value, "artist", ""), duration > 0 ? time(duration) : "");
+                audioArtist = string(value, "artist", "");
+                subtitle = join(audioArtist, duration > 0 ? time(duration) : "");
                 break;
             case "audio_message":
                 title = "Голосовое сообщение";
@@ -199,7 +205,11 @@ public final class ChatHistoryParser {
                 title = "wall".equals(type) ? "Запись на стене" : "Комментарий";
                 subtitle = excerpt(string(value, "text", ""));
                 url = first(url, owner != 0 && id != 0 ? "https://vk.com/wall" + owner + "_" + id : "");
-                image = nestedPhoto(value.optJSONArray("attachments"));
+                wallPhotos = wallPhotos(value);
+                if (!wallPhotos.isEmpty()) {
+                    ChatAttachment firstPhoto = wallPhotos.get(0);
+                    image = new Image(firstPhoto.previewUrl, firstPhoto.width, firstPhoto.height, false);
+                }
                 break;
             case "gift":
                 title = "Подарок";
@@ -238,7 +248,9 @@ public final class ChatHistoryParser {
         }
         boolean restricted = flag(value, "is_deleted", false) || flag(value, "deleted", false)
                 || value.optInt("content_restricted", 0) != 0
-                || flag(value, "content_restricted", false) || nestedVoiceRestricted;
+                || flag(value, "content_restricted", false) || nestedVoiceRestricted
+                || "audio".equals(type) && (flag(value, "is_restricted", false)
+                || !flag(value, "is_available", true));
         if (restricted) {
             title = nonempty(title, label(type)) + " · недоступно";
             url = "";
@@ -247,12 +259,15 @@ public final class ChatHistoryParser {
             owner = 0;
             key = "";
             waveform = null;
+            wallPhotos = Collections.emptyList();
+            stickerPackId = 0;
         }
         int width = image != null && image.width > 0 && image.height > 0 ? image.width : positiveInt(value, "width");
         int height = image != null && image.width > 0 && image.height > 0 ? image.height : positiveInt(value, "height");
         if (width == 0 || height == 0) { width = 0; height = 0; }
         return new ChatAttachment(type, title, subtitle, image == null ? "" : image.url,
-                url, width, height, duration, id, owner, key, restricted ? null : viewerPhoto(type, value), waveform);
+                url, width, height, duration, id, owner, key, restricted || "wall".equals(type) || "wall_reply".equals(type)
+                        ? null : viewerPhoto(type, value), waveform, audioArtist, wallPhotos, stickerPackId);
     }
 
     /** VK supplies per-sample heights from 0 to 31. Preserve the recording's full time span. */
@@ -313,16 +328,31 @@ public final class ChatHistoryParser {
         }
     }
 
-    private static Image nestedPhoto(JSONArray attachments) {
-        if (attachments == null) return null;
-        for (int index = 0; index < attachments.length(); index++) {
-            JSONObject row = attachments.optJSONObject(index);
-            if (row != null && "photo".equals(string(row, "type", ""))) {
-                Image image = photo(row.optJSONObject("photo"));
-                if (image != null) return image;
-            }
+    /** Parse only direct photos; use copy_history when the forwarded post has no direct media. */
+    private static List<ChatAttachment> wallPhotos(JSONObject wall) {
+        List<ChatAttachment> result = photosFromWall(wall.optJSONArray("attachments"));
+        if (!result.isEmpty()) return result;
+        JSONArray copies = wall.optJSONArray("copy_history");
+        if (copies != null) for (int i = 0; i < Math.min(copies.length(), 20); i++) {
+            JSONObject copy = copies.optJSONObject(i);
+            if (copy == null || flag(copy, "is_deleted", false) || flag(copy, "deleted", false)
+                    || copy.optInt("content_restricted", 0) != 0 || flag(copy, "content_restricted", false)) continue;
+            result = photosFromWall(copy.optJSONArray("attachments"));
+            if (!result.isEmpty()) return result;
         }
-        return null;
+        return result;
+    }
+
+    private static List<ChatAttachment> photosFromWall(JSONArray rows) {
+        List<ChatAttachment> result = new ArrayList<>();
+        if (rows == null) return result;
+        for (int i = 0; i < Math.min(rows.length(), 100); i++) {
+            JSONObject row = rows.optJSONObject(i);
+            if (row == null || !"photo".equals(string(row, "type", ""))) continue;
+            ChatAttachment photo = attachment(row);
+            if (!photo.previewUrl.isEmpty()) result.add(photo);
+        }
+        return result;
     }
 
     private static Image photo(JSONObject photo) {

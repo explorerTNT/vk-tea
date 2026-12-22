@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="audio_batch_select_list" type="id" />
+    <item name="audio_batch_select_info" type="id" />
+    <item name="audio_batch_select_all_button" type="id" />
+    <item name="audio_batch_progress_list" type="id" />
+    <item name="audio_batch_progress_info" type="id" />
+    <string name="audio_batch_select_menu">Сохранить несколько</string>
+    <string name="audio_batch_progress_menu">Ход сохранения</string>
+    <string name="audio_batch_select_title">Выберите аудиозаписи</string>
+    <string name="audio_batch_select_info">Выбрано: %1$d из %2$d. Только загруженные видимые записи, не более 200 за раз.</string>
+    <string name="audio_batch_more_available">В каталоге есть незагруженные страницы.</string>
+    <string name="audio_batch_select_all">Выбрать всё</string>
+    <string name="audio_batch_clear_selection">Снять выбор</string>
+    <string name="audio_batch_start">Сохранить выбранные</string>
+    <string name="audio_batch_selection_cancel">Отмена</string>
+    <string name="audio_batch_selection_empty">На экране нет доступных записей VK для сохранения.</string>
+    <string name="audio_batch_too_many">Можно выбрать не более 200 записей.</string>
+    <string name="audio_batch_unavailable">Не удалось начать сохранение. Проверьте сессию и попробуйте снова.</string>
+    <string name="audio_batch_busy">Хранилище занято другой операцией. Попробуйте позже.</string>
+    <string name="audio_batch_progress_title">Сохранение аудиозаписей</string>
+    <string name="audio_batch_progress_summary">Обработано: %1$d из %2$d\nСохранено: %3$d · уже сохранено: %4$d · ошибок: %5$d</string>
+    <string name="audio_batch_progress_running">Загрузка продолжается после закрытия окна, пока работает приложение. При завершении процесса она может остановиться.</string>
+    <string name="audio_batch_progress_done">Пакетное сохранение завершено.</string>
+    <string name="audio_batch_progress_cancelled">Пакетное сохранение отменено.</string>
+    <string name="audio_batch_progress_stopped">Сохранение остановлено после ошибки. Проверьте список ниже.</string>
+    <string name="audio_batch_cancel">Отменить загрузку</string>
+    <string name="audio_batch_close">Закрыть</string>
+    <string name="audio_batch_waiting">Ожидает</string>
+    <string name="audio_batch_downloading">Сохраняется</string>
+    <string name="audio_batch_saved">Сохранено</string>
+    <string name="audio_batch_already_saved">Уже сохранено</string>
+    <string name="audio_batch_failed">Ошибка</string>
+    <string name="audio_batch_cancelled">Отменено</string>
+    <string name="audio_batch_row">%1$s — %2$s\n%3$s</string>
+    <string name="audio_batch_row_error">%1$s: %2$s</string>
+</resources>

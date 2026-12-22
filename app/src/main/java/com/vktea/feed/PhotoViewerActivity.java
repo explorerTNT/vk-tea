@@ -33,7 +33,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.List;
 
-public class PhotoViewerActivity extends AppCompatActivity {
+public class PhotoViewerActivity extends com.vktea.ui.TeaActivity {
     public static final String EXTRA_PHOTOS = "photos", EXTRA_INDEX = "index";
     private static final String STATE_INDEX = "photo_index", STATE_CHROME = "photo_chrome",
             STATE_DOCUMENT = "photo_document", STATE_DISCUSSION = "photo_discussion";
@@ -52,22 +52,51 @@ public class PhotoViewerActivity extends AppCompatActivity {
     private PhotoSocialController socialController;
     private PhotoSocialViewModel.State socialState;
     private TextView counter;
+    private View detailsPanel;
+    private TextView detailsOwner, detailsDate, detailsText;
+    private ImageView detailsAvatar;
+    private String detailsAvatarUrl = "";
     private boolean chromeVisible = true, zoomed;
     private PhotoPagerAdapter.LoadState[] loads;
     private PopupMenu menu;
     private String pendingDocument;
+    private Uri deferredDocument;
+    private long documentSession;
+    private boolean foreground;
+    private final Runnable resumeDocument = this::resumeDeferredDocument;
     private boolean refreshAfterDiscussion;
 
     private final ActivityResultLauncher<Intent> document = registerForActivityResult(
             new ActivityResultContracts.StartActivityForResult(), result -> {
                 String staged = pendingDocument;
-                pendingDocument = null;
                 Uri target = result.getData() == null ? null : result.getData().getData();
                 if (staged == null) return;
-                if (result.getResultCode() == RESULT_OK && target != null) exports.copyDocument(staged, target);
-                else deleteStaged(staged);
+                if (result.getResultCode() == RESULT_OK && target != null
+                        && documentSession == com.vktea.auth.Session.generation()) {
+                    if (com.vktea.pin.PinGuard.isLocked(this)) {
+                        deferredDocument = target;
+                        com.vktea.pin.PinGuard.addUnlockListener(resumeDocument);
+                        return;
+                    }
+                    pendingDocument = null;
+                    exports.copyDocument(staged, target);
+                } else { pendingDocument = null; deleteStaged(staged); }
                 updateControls();
             });
+
+    private void resumeDeferredDocument() {
+        if (!foreground || deferredDocument == null || isDestroyed() || isFinishing() || com.vktea.pin.PinGuard.isLocked(this)) return;
+        Uri target = deferredDocument; deferredDocument = null;
+        String staged = pendingDocument; pendingDocument = null;
+        com.vktea.pin.PinGuard.removeUnlockListener(resumeDocument);
+        if (staged == null) return;
+        if (documentSession != com.vktea.auth.Session.generation() || !"content".equalsIgnoreCase(target.getScheme())
+                || checkUriPermission(target, android.os.Process.myPid(), android.os.Process.myUid(), Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            deleteStaged(staged); toast(R.string.pin_result_cancelled);
+        } else exports.copyDocument(staged, target);
+        updateControls();
+    }
 
     private final ViewPager2.OnPageChangeCallback pages = new ViewPager2.OnPageChangeCallback() {
         private int last = -1;
@@ -108,6 +137,11 @@ public class PhotoViewerActivity extends AppCompatActivity {
                 : Math.max(0, state.getInt(STATE_INDEX, filteredIndex)));
         chromeVisible = state == null || state.getBoolean(STATE_CHROME, true);
         pendingDocument = state == null ? null : state.getString(STATE_DOCUMENT);
+        documentSession = state == null ? com.vktea.auth.Session.generation() : state.getLong("pin_document_session", -1);
+        if (state != null && state.getBoolean("pin_document_deferred")) {
+            deleteStaged(pendingDocument); pendingDocument = null;
+            Toast.makeText(this, R.string.pin_result_cancelled, Toast.LENGTH_LONG).show();
+        }
         refreshAfterDiscussion = state != null && state.getBoolean(STATE_DISCUSSION, false);
         setContentView(R.layout.activity_photo_viewer);
         View root = findViewById(R.id.viewer_root);
@@ -118,6 +152,27 @@ public class PhotoViewerActivity extends AppCompatActivity {
         });
         top = findViewById(R.id.viewer_top);
         bottom = findViewById(R.id.viewer_bottom);
+        if (com.vktea.ui.AppearanceSettings.isStyleB(this)) {
+            top.setBackgroundColor(0xff17131d);
+            bottom.setBackgroundColor(0xff141119);
+            for (int id : new int[]{R.id.viewer_like, R.id.viewer_comments, R.id.viewer_repost}) {
+                View action = findViewById(id);
+                android.graphics.drawable.Drawable ripple = action.getBackground();
+                android.graphics.drawable.GradientDrawable pill = new android.graphics.drawable.GradientDrawable();
+                pill.setColor(0xff302a37);
+                pill.setCornerRadius(24 * getResources().getDisplayMetrics().density);
+                action.setBackground(pill);
+                if (ripple != null) action.setForeground(ripple);
+                action.setClipToOutline(true);
+                android.view.ViewGroup.MarginLayoutParams margins =
+                        (android.view.ViewGroup.MarginLayoutParams) action.getLayoutParams();
+                int inset = Math.round(4 * getResources().getDisplayMetrics().density);
+                margins.setMarginStart(inset); margins.setMarginEnd(inset);
+                margins.topMargin = inset; margins.bottomMargin = inset;
+                action.setLayoutParams(margins);
+            }
+        }
+
         previous = findViewById(R.id.viewer_previous);
         next = findViewById(R.id.viewer_next);
         like = findViewById(R.id.viewer_like);
@@ -150,6 +205,19 @@ public class PhotoViewerActivity extends AppCompatActivity {
         pager.setCurrentItem(initial, false);
         pager.registerOnPageChangeCallback(pages);
         dismissLayout = findViewById(R.id.viewer_middle);
+        if (com.vktea.ui.AppearanceSettings.isStyleB(this)) {
+            detailsPanel = getLayoutInflater().inflate(R.layout.view_photo_details_style_b, dismissLayout, false);
+            android.widget.FrameLayout.LayoutParams params = new android.widget.FrameLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+                    android.view.Gravity.BOTTOM);
+            int margin = Math.round(12 * getResources().getDisplayMetrics().density);
+            params.setMargins(margin, 0, margin, margin);
+            dismissLayout.addView(detailsPanel, params);
+            detailsOwner = detailsPanel.findViewById(R.id.viewer_b_owner);
+            detailsDate = detailsPanel.findViewById(R.id.viewer_b_date);
+            detailsText = detailsPanel.findViewById(R.id.viewer_b_text);
+            detailsAvatar = detailsPanel.findViewById(R.id.viewer_b_avatar);
+        }
         dismissLayout.bind(pager, new PhotoDismissLayout.Listener() {
             @Override public boolean canDismiss() {
                 return !zoomed && pager.getScrollState() == ViewPager2.SCROLL_STATE_IDLE;
@@ -157,6 +225,7 @@ public class PhotoViewerActivity extends AppCompatActivity {
             @Override public void onProgress(float fraction) {
                 top.setAlpha(1f - fraction);
                 bottom.setAlpha(1f - fraction);
+                if (detailsPanel != null) detailsPanel.setAlpha(1f - fraction);
                 previous.setAlpha(1f - fraction);
                 next.setAlpha(1f - fraction);
                 pager.setUserInputEnabled(fraction == 0f && !zoomed);
@@ -181,6 +250,7 @@ public class PhotoViewerActivity extends AppCompatActivity {
             updateControls();
             if (value == null || value.busy || value.handled) return;
             value.handled = true;
+            if (!value.validForConsumption()) { toast(R.string.photo_action_error); return; }
             if (value.kind == PhotoExportViewModel.Kind.ERROR) toast(R.string.photo_action_error);
             else if (value.kind == PhotoExportViewModel.Kind.SAVED) toast(R.string.photo_action_saved);
             else if (value.kind == PhotoExportViewModel.Kind.DOCUMENT) chooseDocument(value.photo);
@@ -224,6 +294,7 @@ public class PhotoViewerActivity extends AppCompatActivity {
         boolean samePhoto = socialState != null && socialState.photo != null
                 && socialState.photo.ownerId == currentPhoto().ownerId && socialState.photo.id == currentPhoto().id;
         ViewerPhoto photo = samePhoto ? socialState.photo : currentPhoto();
+        updateDetails(photo);
         boolean available = samePhoto && photo.hasIdentity() && !socialState.loading && !socialState.busy;
         enabled(like, available && (photo.canLike || photo.liked));
         enabled(comments, available);
@@ -231,13 +302,33 @@ public class PhotoViewerActivity extends AppCompatActivity {
         count(like, likeCount, photo.likes, photo.liked ? R.string.photo_viewer_unlike : R.string.photo_viewer_like);
         count(comments, commentsCount, photo.comments, R.string.photo_viewer_comments);
         count(repost, repostCount, photo.reposts, R.string.photo_viewer_repost);
-        ImageViewCompat.setImageTintList(likeIcon, ColorStateList.valueOf(photo.liked ? 0xffff6b7d : 0xffffffff));
+        ImageViewCompat.setImageTintList(likeIcon, ColorStateList.valueOf(photo.liked
+                ? (com.vktea.ui.AppearanceSettings.isStyleB(this) ? 0xffc69aff : 0xffff6b7d) : 0xffffffff));
         likeIcon.setAlpha(like.getAlpha());
         likeCount.setAlpha(like.getAlpha());
         findViewById(R.id.viewer_comments_icon).setAlpha(comments.getAlpha());
         commentsCount.setAlpha(comments.getAlpha());
         findViewById(R.id.viewer_repost_icon).setAlpha(repost.getAlpha());
         repostCount.setAlpha(repost.getAlpha());
+    }
+
+    private void updateDetails(ViewerPhoto photo) {
+        if (detailsPanel == null) return;
+        String owner = photo.ownerName.trim(), description = photo.text.trim(), avatar = photo.ownerPhoto.trim();
+        boolean hasDetails = !owner.isEmpty() || !description.isEmpty() || photo.date > 0 || !avatar.isEmpty();
+        detailsPanel.setVisibility(chromeVisible && hasDetails ? View.VISIBLE : View.GONE);
+        detailsOwner.setText(owner);
+        detailsOwner.setVisibility(owner.isEmpty() ? View.GONE : View.VISIBLE);
+        detailsText.setText(description);
+        detailsText.setVisibility(description.isEmpty() ? View.GONE : View.VISIBLE);
+        detailsDate.setText(photo.date > 0 ? com.vktea.util.RuDate.format(Math.min(photo.date, Long.MAX_VALUE / 1000)) : "");
+        detailsDate.setVisibility(photo.date > 0 ? View.VISIBLE : View.GONE);
+        detailsAvatar.setVisibility(avatar.isEmpty() ? View.GONE : View.VISIBLE);
+        if (!avatar.equals(detailsAvatarUrl)) {
+            detailsAvatarUrl = avatar;
+            if (avatar.isEmpty()) com.vktea.msg.MessageAvatars.clear(detailsAvatar);
+            else com.vktea.msg.MessageAvatars.bind(detailsAvatar, avatar, photo.ownerId < 0);
+        }
     }
 
     private void count(View target, TextView label, int number, int action) {
@@ -310,6 +401,7 @@ public class PhotoViewerActivity extends AppCompatActivity {
 
     private void chooseDocument(PhotoExports.SavedPhoto photo) {
         pendingDocument = Uri.fromFile(photo.file).toString();
+        documentSession = com.vktea.auth.Session.generation();
         try {
             document.launch(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                     .setType(photo.mimeType).putExtra(Intent.EXTRA_TITLE, photo.file.getName()));
@@ -334,19 +426,28 @@ public class PhotoViewerActivity extends AppCompatActivity {
         if (pager != null) state.putInt(STATE_INDEX, pager.getCurrentItem());
         state.putBoolean(STATE_CHROME, chromeVisible);
         state.putString(STATE_DOCUMENT, pendingDocument);
+        state.putLong("pin_document_session", documentSession);
+        state.putBoolean("pin_document_deferred", deferredDocument != null);
         state.putBoolean(STATE_DISCUSSION, refreshAfterDiscussion);
         super.onSaveInstanceState(state);
     }
 
     @Override protected void onResume() {
         super.onResume();
+        foreground = true;
+        resumeDeferredDocument();
         if (refreshAfterDiscussion && social != null) {
             refreshAfterDiscussion = false;
             social.refresh();
         }
     }
 
+    @Override protected void onPause() { foreground = false; super.onPause(); }
+
     @Override protected void onDestroy() {
+        if (detailsAvatar != null) com.vktea.msg.MessageAvatars.clear(detailsAvatar);
+        com.vktea.pin.PinGuard.removeUnlockListener(resumeDocument);
+        if (deferredDocument != null) { deleteStaged(pendingDocument); pendingDocument = null; deferredDocument = null; }
         if (menu != null) menu.dismiss();
         if (pager != null) pager.unregisterOnPageChangeCallback(pages);
         if (adapter != null) adapter.release();

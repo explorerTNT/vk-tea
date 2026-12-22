@@ -69,6 +69,12 @@ public final class VoiceMessageRecorder {
     private final PreviewFactory previewFactory;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ActivityResultLauncher<String> permission;
+    private boolean permissionGrantedWhileLocked;
+    private boolean guardSubscribed, recordingInterruptedByLock, sendInterruptedByLock;
+    private boolean permissionRequested;
+    private long recordingRequestEpoch;
+    @androidx.annotation.VisibleForTesting static Runnable beforeSubscribeForTests, afterRecorderStartForTests;
+    private final Runnable lockListener = this::onAppLocked;
     private final OkHttpClient client;
 
     private static OkHttpClient defaultClient() {
@@ -96,6 +102,7 @@ public final class VoiceMessageRecorder {
     @Nullable private SendStage sendingStage;
     private String token, secret, user;
     private long sessionGeneration;
+    private long pinEpoch;
 
     /** Construct in onCreate, before the activity reaches STARTED. */
     public VoiceMessageRecorder(AppCompatActivity activity, long peerId, Runnable sent) {
@@ -113,22 +120,58 @@ public final class VoiceMessageRecorder {
         this.sent = sent;
         this.previewFactory = previewFactory;
         permission = activity.registerForActivityResult(new ActivityResultContracts.RequestPermission(), granted -> {
-            if (granted && !activity.isFinishing() && !activity.isDestroyed()) begin();
+            boolean expected = permissionRequested;
+            permissionRequested = false;
+            if (!expected || !com.vktea.pin.PinGuard.operationAllowed(activity, recordingRequestEpoch)) {
+                permissionGrantedWhileLocked = granted;
+                if (!com.vktea.pin.PinGuard.isLocked(activity)) onActivityResumed();
+                return;
+            }
+            if (granted && !activity.isFinishing() && !activity.isDestroyed()) begin(recordingRequestEpoch);
             else if (!granted) toast("Для записи нужно разрешение на микрофон");
         });
     }
 
     public void start() {
+        long epoch = com.vktea.pin.PinGuard.operationEpoch();
+        if (!com.vktea.pin.PinGuard.operationAllowed(activity, epoch)) return;
         if (peerId == 0 || recorder != null || dialog != null || sending) return;
         if (Build.VERSION.SDK_INT < 29) { toast("Запись голосовых доступна с Android 10"); return; }
+        if (beforeSubscribeForTests != null) beforeSubscribeForTests.run();
+        subscribeLock();
+        if (!com.vktea.pin.PinGuard.operationAllowed(activity, epoch)) { interruptedStart(); return; }
+        recordingRequestEpoch = epoch;
         if (ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            permission.launch(Manifest.permission.RECORD_AUDIO);
-        } else begin();
+            permissionRequested = true;
+            try { permission.launch(Manifest.permission.RECORD_AUDIO); }
+            catch (RuntimeException failure) {
+                permissionRequested = false; close(); toast("Не удалось запросить разрешение на микрофон");
+            }
+        } else begin(epoch);
     }
 
-    private void begin() {
+    /** Do not start a microphone automatically after a delayed unlock. */
+    public void onActivityResumed() {
+        if (sendInterruptedByLock && !com.vktea.pin.PinGuard.isLocked(activity)) {
+            sendInterruptedByLock = false;
+            toast("Отправка прервана блокировкой. Проверьте чат перед повтором.");
+        }
+        if (recordingInterruptedByLock && !com.vktea.pin.PinGuard.isLocked(activity)) {
+            recordingInterruptedByLock = false;
+            toast("Запись прервана из-за блокировки. Запишите сообщение заново.");
+        }
+        if (permissionGrantedWhileLocked && !com.vktea.pin.PinGuard.isLocked(activity)) {
+            permissionGrantedWhileLocked = false;
+            toast("Разрешение получено. Нажмите запись ещё раз.");
+        }
+    }
+
+    private void begin(long epoch) {
+        if (!com.vktea.pin.PinGuard.operationAllowed(activity, epoch)) { interruptedStart(); return; }
         if (Build.VERSION.SDK_INT < 29) return;
         if (dialog != null || recorder != null || peerId == 0) return;
+        subscribeLock();
+        if (!com.vktea.pin.PinGuard.operationAllowed(activity, epoch)) { interruptedStart(); return; }
         try {
             waveform.clear();
             recordedWaveform = null;
@@ -143,7 +186,10 @@ public final class VoiceMessageRecorder {
             created.setAudioEncodingBitRate(32000);
             created.setOutputFile(file.getAbsolutePath());
             created.prepare();
+            if (!com.vktea.pin.PinGuard.operationAllowed(activity, epoch)) { interruptedStart(); return; }
             created.start();
+            if (afterRecorderStartForTests != null) afterRecorderStartForTests.run();
+            if (!com.vktea.pin.PinGuard.operationAllowed(activity, epoch)) { interruptedStart(); return; }
             started = SystemClock.elapsedRealtime();
             startWaveformSampling(created);
             // Stop ourselves: setMaxDuration stops asynchronously, so calling stop() in
@@ -215,6 +261,8 @@ public final class VoiceMessageRecorder {
     }
 
     private void send(@Nullable String expectedUser) {
+        if (com.vktea.pin.PinGuard.isLocked(activity)) { deleteFile(); return; }
+        pinEpoch = com.vktea.pin.PinGuard.operationEpoch();
         dialog = null;
         final int operation = ++generation;
         sending = true;
@@ -357,6 +405,7 @@ public final class VoiceMessageRecorder {
     private boolean active(int operation) {
         Session.Snapshot session = Session.snapshot(activity);
         return operation == generation && !activity.isFinishing() && !activity.isDestroyed()
+                && com.vktea.pin.PinGuard.operationAllowed(activity, pinEpoch)
                 && sessionGeneration == session.generation
                 && token != null && token.equals(session.token)
                 && java.util.Objects.equals(secret, session.secret)
@@ -542,12 +591,35 @@ public final class VoiceMessageRecorder {
 
     /** Call from onStop; never keep the microphone or a private recording in the background. */
     public void close() {
+        if (guardSubscribed) {
+            com.vktea.pin.PinGuard.removeLockListener(lockListener);
+            guardSubscribed = false;
+        }
         Call call;
         synchronized (this) { generation++; call = upload; upload = null; }
         sending = false;
         sendingStage = null;
         if (call != null) call.cancel();
         cancelRecording();
+    }
+
+    private void subscribeLock() {
+        if (guardSubscribed) return;
+        guardSubscribed = true;
+        com.vktea.pin.PinGuard.addLockListener(lockListener);
+    }
+
+    private void onAppLocked() {
+        if (recorder != null || dialog != null || preview != null || file != null || sending) {
+            if (sending) sendInterruptedByLock = true; else recordingInterruptedByLock = true;
+            close();
+        }
+    }
+
+    private void interruptedStart() {
+        recordingInterruptedByLock = true;
+        close();
+        if (!com.vktea.pin.PinGuard.isLocked(activity)) onActivityResumed();
     }
 
     private synchronized boolean registerCall(int operation, Call call) {

@@ -8,7 +8,6 @@ import android.view.ViewGroup;
 
 import android.widget.ImageView;
  import android.widget.TextView;
- import android.widget.Toast;
  import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
@@ -27,13 +26,10 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.nio.charset.StandardCharsets;
-import java.security.MessageDigest;
 
 public class NewsFeedFragment extends Fragment {
 
     private static final int PAGE_SIZE = 20;
-
     public static NewsFeedFragment newInstance(long listId, boolean sortRecent) {
         Bundle args = new Bundle();
         args.putLong("list_id", listId);
@@ -57,6 +53,8 @@ public class NewsFeedFragment extends Fragment {
     private long newestDate = 0;
     private long lastCheckTime = 0;
     private TextView newPostsButton;
+    private TextView cacheStatus;
+    private boolean showingCache;
     private RecyclerView storiesRow;
     private final List<Story> stories = new ArrayList<>();
     private final Runnable sessionCheck = this::refreshSessionIfChanged;
@@ -64,6 +62,9 @@ public class NewsFeedFragment extends Fragment {
     private int feedRequestGeneration;
     private int storiesRequestGeneration;
     private boolean feedStarted;
+
+    // Accessed only from main-thread feed callbacks and cache delivery.
+    private static final class FeedRequestState { boolean appliedLive; boolean failed; }
 
     static class Story {
         final String name;
@@ -88,9 +89,25 @@ public class NewsFeedFragment extends Fragment {
         super.onViewCreated(view, savedInstanceState);
         displayedSessionGeneration = Session.generation();
         listId = requireArguments().getLong("list_id", 0);
+        sortRecent = requireArguments().getBoolean("sort_recent", false);
         refresh = view.findViewById(R.id.feed_refresh);
         newPostsButton = view.findViewById(R.id.feed_new_posts);
+        cacheStatus = view.findViewById(R.id.feed_cache_status);
         storiesRow = view.findViewById(R.id.stories_row);
+        if (com.vktea.ui.AppearanceSettings.isStyleB(requireContext())) {
+            storiesRow.setBackgroundColor(com.vktea.ui.TeaColors.get(requireContext(), R.color.page_background));
+            view.findViewById(R.id.news_action_panel).setVisibility(View.GONE);
+            if (getActivity() instanceof com.vktea.MainActivity) {
+                ViewGroup content = (ViewGroup) storiesRow.getParent();
+                com.google.android.material.tabs.TabLayout navigation = createStyleBNavigation(requireContext(), destination -> {
+                    if (getActivity() instanceof com.vktea.MainActivity)
+                        ((com.vktea.MainActivity) getActivity()).onMenuClick(new com.vktea.menu.MenuEntry(destination, 0, 0));
+                });
+                content.addView(navigation, content.indexOfChild(storiesRow), new android.widget.LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, Math.round(48 * getResources().getDisplayMetrics().density)));
+            }
+        }
+
         list = view.findViewById(R.id.feed_list);
         list.setLayoutManager(new LinearLayoutManager(requireContext()));
         adapter = new FeedAdapter(sourceId -> {
@@ -116,7 +133,7 @@ public class NewsFeedFragment extends Fragment {
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
-                if (dy <= 0 || loading) {
+                if (dy <= 0 || loading || showingCache) {
                     return;
                 }
                 LinearLayoutManager lm = (LinearLayoutManager) rv.getLayoutManager();
@@ -143,6 +160,25 @@ public class NewsFeedFragment extends Fragment {
         refresh.setRefreshing(true);
         load();
         loadStories();
+    }
+
+    static com.google.android.material.tabs.TabLayout createStyleBNavigation(
+            Context context, java.util.function.IntConsumer navigate) {
+        com.google.android.material.tabs.TabLayout tabs = new com.google.android.material.tabs.TabLayout(context);
+        int[] labels = {R.string.style_b_nav_feed, R.string.style_b_nav_video,
+                R.string.style_b_nav_music, R.string.style_b_nav_groups};
+        int[] destinations = {R.id.menu_news, R.id.menu_videos, R.id.menu_audios, R.id.menu_groups};
+        for (int label : labels) tabs.addTab(tabs.newTab().setText(label));
+        com.vktea.ui.StyleBCards.tabs(tabs);
+        tabs.addOnTabSelectedListener(new com.google.android.material.tabs.TabLayout.OnTabSelectedListener() {
+            @Override public void onTabSelected(com.google.android.material.tabs.TabLayout.Tab tab) {
+                int position = tab.getPosition();
+                if (position > 0 && position < destinations.length) navigate.accept(destinations[position]);
+            }
+            @Override public void onTabUnselected(com.google.android.material.tabs.TabLayout.Tab tab) { }
+            @Override public void onTabReselected(com.google.android.material.tabs.TabLayout.Tab tab) { }
+        });
+        return tabs;
     }
 
     @Override public void onStart() {
@@ -176,6 +212,8 @@ public class NewsFeedFragment extends Fragment {
         newestDate = 0;
         lastCheckTime = 0;
         adapter.clear();
+        showingCache = false;
+        cacheStatus.setVisibility(View.GONE);
         stories.clear();
         storiesRow.setAdapter(null);
         com.vktea.util.RecyclerSteady.steady(storiesRow);
@@ -234,25 +272,8 @@ public class NewsFeedFragment extends Fragment {
                 try {
                     stories.clear();
                     JSONObject data = response.getJSONObject("response");
-                    JSONArray countArr = data.optJSONArray("count");
-                    JSONArray items = data.optJSONArray("items");
-                    if (items == null || countArr == null || countArr.length() != items.length()) {
-                        return;
-                    }
-                    for (int i = 0; i < items.length(); i++) {
-                        JSONObject owner = items.getJSONObject(i);
-                        JSONArray ownerStories = owner.getJSONArray("stories");
-                        if (ownerStories.length() == 0) {
-                            continue;
-                        }
-                        JSONObject first = ownerStories.getJSONObject(0);
-                        String name = owner.optBoolean("is_group")
-                                ? owner.optString("name")
-                                : owner.optString("first_name") + " " + owner.optString("last_name");
-                        stories.add(new Story(name,
-                                owner.optString("photo_100", ""),
-                                "https://m.vk.com/story" + first.optLong("owner_id") + "_" + first.optLong("id")));
-                    }
+                    stories.addAll(parseStories(data));
+                    storiesRow.setVisibility(stories.isEmpty() ? View.GONE : View.VISIBLE);
                     if (!stories.isEmpty() && isAdded()) {
                         storiesRow.setVisibility(View.VISIBLE);
                         storiesRow.setLayoutManager(
@@ -270,30 +291,57 @@ public class NewsFeedFragment extends Fragment {
         });
     }
 
+    static List<Story> parseStories(JSONObject data) throws Exception {
+        List<Story> parsed = new ArrayList<>();
+        JSONArray items = data == null ? null : data.optJSONArray("items");
+        if (items == null) return parsed;
+        Map<Long, Source> sources = parseSources(data);
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject owner = items.optJSONObject(i);
+            JSONArray entries = owner == null ? null : owner.optJSONArray("stories");
+            JSONObject first = entries == null ? null : entries.optJSONObject(0);
+            if (first == null) continue;
+            long ownerId = first.optLong("owner_id"), storyId = first.optLong("id");
+            if (ownerId == 0 || storyId <= 0) continue;
+            Source source = sources.get(ownerId);
+            String name = source == null ? (owner.optBoolean("is_group") ? owner.optString("name", "")
+                    : (owner.optString("first_name", "") + " " + owner.optString("last_name", "")).trim()) : source.name.trim();
+            String avatar = source == null ? owner.optString("photo_100", "") : source.photo;
+            parsed.add(new Story(name == null ? "" : name, avatar == null ? "" : avatar,
+                    "https://m.vk.com/story" + ownerId + "_" + storyId));
+        }
+        return parsed;
+    }
+
     class StoriesAdapter extends RecyclerView.Adapter<StoriesAdapter.Holder> {
 
         @NonNull
         @Override
         public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
             return new Holder(LayoutInflater.from(parent.getContext())
-                    .inflate(R.layout.item_story, parent, false));
+                    .inflate(com.vktea.ui.AppearanceSettings.isStyleB(parent.getContext())
+                            ? R.layout.item_story_style_b : R.layout.item_story, parent, false));
         }
 
         @Override
         public void onBindViewHolder(@NonNull Holder holder, int position) {
             Story story = stories.get(position);
-            holder.name.setText(story.name);
-            if (!story.avatar.isEmpty()) {
-                com.bumptech.glide.Glide.with(holder.avatar).load(story.avatar)
-                        .apply(com.bumptech.glide.request.RequestOptions.circleCropTransform())
-                        .into(holder.avatar);
-            }
+            String name = story.name.trim().isEmpty() ? holder.itemView.getContext().getString(R.string.feed_b_story_unknown) : story.name.trim();
+            holder.name.setText(name);
+            holder.itemView.setContentDescription(holder.itemView.getContext().getString(R.string.feed_b_story_description, name));
+            com.vktea.msg.MessageAvatars.bind(holder.avatar, story.avatar, false);
             holder.itemView.setOnClickListener(v -> {
                 android.content.Intent intent = new android.content.Intent(v.getContext(),
                         com.vktea.auth.AuthWebViewActivity.class);
                 intent.setData(android.net.Uri.parse(story.link));
                 v.getContext().startActivity(intent);
             });
+        }
+
+        @Override public void onViewRecycled(@NonNull Holder holder) {
+            com.vktea.msg.MessageAvatars.clear(holder.avatar);
+            holder.itemView.setOnClickListener(null);
+            super.onViewRecycled(holder);
         }
 
         @Override
@@ -314,8 +362,14 @@ public class NewsFeedFragment extends Fragment {
     }
 
     public void setSortRecent(boolean recent) {
+        boolean changed = sortRecent != recent;
         sortRecent = recent;
         nextFrom = "";
+        if (changed && adapter != null) {
+            adapter.clear();
+            showingCache = false;
+            cacheStatus.setVisibility(View.GONE);
+        }
         if (refresh != null) {
             refresh.setRefreshing(true);
         }
@@ -331,6 +385,15 @@ public class NewsFeedFragment extends Fragment {
         final int request = ++feedRequestGeneration;
         final Session.Snapshot session = Session.snapshot(requireContext());
         final String page = nextFrom;
+        final long requestList = listId;
+        final boolean requestSort = sortRecent;
+        final long pinEpoch = com.vktea.pin.PinGuard.operationEpoch();
+        final FeedRequestState state = new FeedRequestState();
+        if (page.isEmpty() && adapter.getItemCount() == 0) {
+            loadCache(session, pinEpoch, request, requestList, requestSort, state);
+        } else if (page.isEmpty() && showingCache) {
+            cacheStatus.setText(R.string.feed_saved_updating);
+        }
         String params = "filters=post,photo&count=" + PAGE_SIZE + "&max_photos=1&photo_sizes=1"
                 + (listId != 0 ? "&list_id=" + listId : "")
                 + (page.isEmpty() ? "" : "&start_from=" + page);
@@ -341,33 +404,36 @@ public class NewsFeedFragment extends Fragment {
                         if (!currentFeedRequest(request, session.generation)) return;
                         try {
                             JSONObject data = response.getJSONObject("response");
-                            if (page.isEmpty()) {
-                                saveCache(response.toString(), session.userId);
-                            }
                             nextFrom = data.optString("next_from", "");
                             Map<Long, Source> sources = parseSources(data);
                             List<Post> posts = new ArrayList<>();
                             JSONArray items = data.getJSONArray("items");
+                            long pageNewestDate = 0;
                             for (int i = 0; i < items.length(); i++) {
                                 Post post = parsePost(items.getJSONObject(i), sources);
                                 if (post != null) {
                                     posts.add(post);
-                                    if (post.date > newestDate) {
-                                        newestDate = post.date;
-                                    }
+                                    pageNewestDate = Math.max(pageNewestDate, post.date);
                                 }
                             }
+                            newestDate = page.isEmpty() ? pageNewestDate : Math.max(newestDate, pageNewestDate);
                             if (sortRecent && !refresh.isRefreshing()) {
                                 java.util.Collections.sort(posts, (a, b) -> Long.compare(b.date, a.date));
                             }
-                            if (refresh.isRefreshing()) {
+                            if (refresh.isRefreshing() || (page.isEmpty() && showingCache)) {
                                 adapter.clear();
                                 if (sortRecent) {
                                     java.util.Collections.sort(posts, (a, b) -> Long.compare(b.date, a.date));
                                 }
                             }
                             adapter.addAll(posts);
+                            state.appliedLive = true;
+                            showingCache = false;
+                            cacheStatus.setVisibility(View.GONE);
+                            if (page.isEmpty()) saveCache(response, session, pinEpoch, requestList, requestSort);
                         } catch (Exception ignored) {
+                            state.failed = true;
+                            if (showingCache) cacheStatus.setText(R.string.feed_saved_copy);
                         }
                         loading = false;
                         refresh.setRefreshing(false);
@@ -378,9 +444,9 @@ public class NewsFeedFragment extends Fragment {
                         if (!currentFeedRequest(request, session.generation)) return;
                         loading = false;
                         refresh.setRefreshing(false);
-                        if (!(e instanceof VKApi.SessionChangedException) && adapter.getItemCount() == 0) {
-                            loadCache(session.userId);
-                        }
+                        state.failed = true;
+                        if (e instanceof VKApi.SessionChangedException) state.appliedLive = true;
+                        if (showingCache) cacheStatus.setText(R.string.feed_saved_copy);
                     }
                 });
     }
@@ -394,69 +460,58 @@ public class NewsFeedFragment extends Fragment {
         return true;
     }
 
-    /** Never reads or deletes the older unscoped cache; user IDs are not file names. */
-    static java.io.File feedCacheFile(Context context, @Nullable String userId) {
-        if (userId == null || userId.trim().isEmpty()) return null;
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(userId.getBytes(StandardCharsets.UTF_8));
-            StringBuilder hash = new StringBuilder();
-            for (byte value : digest) {
-                hash.append(Character.forDigit((value >>> 4) & 15, 16));
-                hash.append(Character.forDigit(value & 15, 16));
-            }
-            return new java.io.File(context.getFilesDir(), "feed_cache_" + hash + ".json");
-        } catch (java.security.NoSuchAlgorithmException impossible) {
-            throw new AssertionError(impossible);
-        }
+    protected FeedDiskCache createFeedCache(Context context) { return new FeedDiskCache(context); }
+
+    private void saveCache(JSONObject response, Session.Snapshot session, long epoch, long feedList, boolean recent) {
+        Context app = requireContext().getApplicationContext();
+        FeedDiskCache cache = createFeedCache(app);
+        FeedDiskCache.IO.execute(() -> cache.write(session.userId, session.generation,
+                epoch, feedList, recent, response, System.currentTimeMillis()));
     }
 
-    private void saveCache(String json, @Nullable String userId) {
-        try {
-            java.io.File file = feedCacheFile(requireContext(), userId);
-            if (file == null) return;
-            java.io.FileWriter writer = new java.io.FileWriter(file, false);
-            writer.write(json);
-            writer.close();
-        } catch (Exception ignored) {
-        }
-    }
-
-    private void loadCache(@Nullable String userId) {
-        try {
-            java.io.File file = feedCacheFile(requireContext(), userId);
-            if (file == null || !file.exists()) {
-                return;
-            }
-            StringBuilder json = new StringBuilder();
-            try (java.io.FileReader reader = new java.io.FileReader(file)) {
-                char[] buffer = new char[4096];
-                int count;
-                while ((count = reader.read(buffer)) != -1) {
-                    json.append(buffer, 0, count);
-                }
-            }
-            JSONObject response = new JSONObject(json.toString());
-            JSONObject data = response.getJSONObject("response");
-            Map<Long, Source> sources = parseSources(data);
-            List<Post> posts = new ArrayList<>();
-            JSONArray items = data.getJSONArray("items");
-            for (int i = 0; i < items.length(); i++) {
-                Post post = parsePost(items.getJSONObject(i), sources);
-                if (post != null) {
-                    posts.add(post);
-                    if (post.date > newestDate) {
-                        newestDate = post.date;
+    private void loadCache(Session.Snapshot session, long epoch, int request, long feedList, boolean recent,
+                           FeedRequestState state) {
+        Context app = requireContext().getApplicationContext();
+        android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
+        FeedDiskCache cache = createFeedCache(app);
+        FeedDiskCache.IO.execute(() -> {
+            JSONObject response = cache.read(session.userId, session.generation,
+                    epoch, feedList, recent, System.currentTimeMillis());
+            if (response == null) return;
+            main.post(() -> {
+                try {
+                    synchronized (Session.class) {
+                        com.vktea.pin.PinGuard.commitIfAllowed(app, epoch, () -> {
+                            if (!currentFeedRequest(request, session.generation) || state.appliedLive || adapter.getItemCount() != 0
+                                    || listId != feedList || sortRecent != recent) return;
+                            JSONObject data = response.getJSONObject("response");
+                            Map<Long, Source> sources = parseSources(data);
+                            List<Post> posts = new ArrayList<>();
+                            JSONArray items = data.getJSONArray("items");
+                            long latest = 0;
+                            for (int i = 0; i < items.length(); i++) {
+                                Post post = parsePost(items.getJSONObject(i), sources);
+                                if (post != null) {
+                                    posts.add(post);
+                                    latest = Math.max(latest, post.date);
+                                }
+                            }
+                            if (recent) java.util.Collections.sort(posts, (a, b) -> Long.compare(b.date, a.date));
+                            newestDate = latest;
+                            nextFrom = "";
+                            adapter.clear();
+                            adapter.addAll(posts);
+                            showingCache = true;
+                            cacheStatus.setText(state.failed ? R.string.feed_saved_copy : R.string.feed_saved_updating);
+                            cacheStatus.setVisibility(View.VISIBLE);
+                        });
                     }
-                }
-            }
-            adapter.clear();
-            adapter.addAll(posts);
-            Toast.makeText(requireContext(), R.string.offline_mode, Toast.LENGTH_SHORT).show();
-        } catch (Exception ignored) {
-        }
+                } catch (Exception ignored) { /* Corrupt or unavailable snapshots never replace live content. */ }
+            });
+        });
     }
 
-    private Map<Long, Source> parseSources(JSONObject data) throws Exception {
+    private static Map<Long, Source> parseSources(JSONObject data) throws Exception {
         Map<Long, Source> sources = new HashMap<>();
         JSONArray profiles = data.optJSONArray("profiles");
         if (profiles != null) {

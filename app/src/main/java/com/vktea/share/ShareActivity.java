@@ -34,6 +34,7 @@ import androidx.lifecycle.ViewModelProvider;
 
 import com.google.android.material.bottomsheet.BottomSheetBehavior;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
+import com.google.android.material.color.MaterialColors;
 import com.vktea.R;
 import com.vktea.feed.PhotoSocialError;
 import com.vktea.msg.MessageAvatars;
@@ -41,7 +42,7 @@ import com.vktea.msg.MessageAvatars;
 import java.util.List;
 
 /** Transparent carrier: all destination choices and explicit confirmation stay in one bottom sheet. */
-public class ShareActivity extends AppCompatActivity {
+public class ShareActivity extends com.vktea.ui.TeaActivity {
     public static final String EXTRA_ATTACHMENT = "share_attachment";
     private ShareViewModel model;
     private BottomSheetDialog sheet;
@@ -69,7 +70,8 @@ public class ShareActivity extends AppCompatActivity {
         if (attachment == null || !attachment.hasIdentity()) { finish(); return; }
         moreVisible = state != null && state.getBoolean("share_more", false);
         expandedForInput = state != null && state.getBoolean("share_expanded", false);
-        sheet = new BottomSheetDialog(this, R.style.Theme_VKTea_PhotoShare);
+        boolean styleB = com.vktea.ui.AppearanceSettings.isStyleB(this);
+        sheet = new BottomSheetDialog(this, styleB ? R.style.Theme_VKTea_PhotoShareB : R.style.Theme_VKTea_PhotoShare);
         content = getLayoutInflater().inflate(R.layout.activity_share, new android.widget.FrameLayout(this), false);
         sheet.setContentView(content);
         destinations = content.findViewById(R.id.share_destinations);
@@ -95,6 +97,16 @@ public class ShareActivity extends AppCompatActivity {
         viewport = content.findViewById(R.id.share_viewport);
         model = createShareViewModel();
         LinearLayout actions = content.findViewById(R.id.share_actions);
+        if (styleB) {
+            content.setBackgroundColor(android.graphics.Color.TRANSPARENT);
+            com.vktea.ui.StyleBCards.card(actions, false, 12, 8);
+            ShareStyleB.field(query);
+            ShareStyleB.field(draft);
+            ShareStyleB.confirm(confirm);
+            ShareStyleB.choice((Button) content.findViewById(R.id.share_friends));
+            ShareStyleB.choice((Button) content.findViewById(R.id.share_dialog));
+        }
+
         ownWall = action(actions, R.id.share_own_wall, R.drawable.ic_repost_24dp, R.string.share_sheet_wall);
         community = action(actions, R.id.share_community, R.drawable.ic_menu_communities, R.string.share_sheet_community);
         View copy = action(actions, R.id.share_copy, R.drawable.share_sheet_copy, R.string.share_sheet_copy);
@@ -141,7 +153,8 @@ public class ShareActivity extends AppCompatActivity {
             window.setDimAmount(.55f);
         }
         View container = sheet.findViewById(com.google.android.material.R.id.design_bottom_sheet);
-        if (container != null) container.setBackgroundColor(0xffffffff);
+        if (styleB) ShareStyleB.sheet(sheet);
+        else if (container != null) container.setBackgroundColor(MaterialColors.getColor(this, R.attr.teaPageBackground, 0xffffffff));
         sheet.getBehavior().setSkipCollapsed(true);
         sheet.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
         content.requestFocus();
@@ -231,11 +244,12 @@ public class ShareActivity extends AppCompatActivity {
         cell.setGravity(Gravity.CENTER_HORIZONTAL); cell.setPadding(dp(2), dp(4), dp(2), dp(4));
         cell.setClickable(true); cell.setFocusable(true); cell.setMinimumHeight(dp(108));
         ImageView image = new ImageView(this); image.setImageResource(icon); image.setPadding(dp(20), dp(20), dp(20), dp(20));
-        image.setImageTintList(android.content.res.ColorStateList.valueOf(0xff909499));
+        image.setImageTintList(android.content.res.ColorStateList.valueOf(MaterialColors.getColor(this, R.attr.teaAlmostBlack, 0xff909499)));
         image.setBackgroundResource(R.drawable.share_sheet_circle); image.setElevation(dp(1));
+        image.setBackgroundTintList(android.content.res.ColorStateList.valueOf(MaterialColors.getColor(this, R.attr.teaSurface, 0xffffffff)));
         image.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         cell.addView(image, new LinearLayout.LayoutParams(dp(64), dp(64)));
-        TextView text = new TextView(this); text.setText(label); text.setTextColor(0xff424446); text.setTextSize(12);
+        TextView text = new TextView(this); text.setText(label); text.setTextColor(MaterialColors.getColor(this, R.attr.teaAlmostBlack, 0xff424446)); text.setTextSize(12);
         text.setGravity(Gravity.CENTER); text.setMaxLines(2); text.setPadding(0, dp(8), 0, 0);
         cell.addView(text, new LinearLayout.LayoutParams(-1, -2)); parent.addView(cell, new LinearLayout.LayoutParams(0, -2, 1));
         return cell;
@@ -248,7 +262,7 @@ public class ShareActivity extends AppCompatActivity {
             ImageView avatar = new ImageView(this); avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             cell.addView(avatar, new LinearLayout.LayoutParams(dp(64), dp(64)));
             bindAvatar(avatar, target.photo, target.id < 0 || target.id >= 2_000_000_000L);
-            TextView title = new TextView(this); title.setText(target.title); title.setTextColor(0xff424446); title.setTextSize(12);
+            TextView title = new TextView(this); title.setText(target.title); title.setTextColor(MaterialColors.getColor(this, R.attr.teaAlmostBlack, 0xff424446)); title.setTextSize(12);
             title.setGravity(Gravity.CENTER); title.setMaxLines(2); title.setEllipsize(TextUtils.TruncateAt.END); title.setPadding(0, dp(6), 0, 0);
             cell.addView(title, new LinearLayout.LayoutParams(-1, -2));
             cell.setOnClickListener(view -> { expandedForInput = false; model.selectRecent(target); });
@@ -265,10 +279,11 @@ public class ShareActivity extends AppCompatActivity {
             ImageView avatar = new ImageView(this); avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             row.addView(avatar, new LinearLayout.LayoutParams(dp(48), dp(48)));
             bindAvatar(avatar, target.photo, !dialog || target.id < 0 || target.id >= 2_000_000_000L);
-            TextView name = new TextView(this); name.setText(target.title); name.setTextColor(0xff2e3033); name.setTextSize(16); name.setPadding(dp(12), 0, 0, 0);
+            TextView name = new TextView(this); name.setText(target.title); name.setTextColor(MaterialColors.getColor(this, R.attr.teaAlmostBlack, 0xff2e3033)); name.setTextSize(16); name.setPadding(dp(12), 0, 0, 0);
             row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
             row.setOnClickListener(view -> { hideKeyboard(); expandedForInput = false; model.selectTarget(target); });
             rows.addView(row, new LinearLayout.LayoutParams(-1, -2));
+            if (com.vktea.ui.AppearanceSettings.isStyleB(this)) com.vktea.ui.StyleBCards.card(row, true, 0, 4);
         }
     }
     private void clearRows(LinearLayout list) {

@@ -16,7 +16,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.LongSupplier;
 import java.util.function.Consumer;
 
-/** Bounded, fail-closed recovery for a 404 tied to the currently playing VK source. */
+/** Bounded, fail-closed recovery for an HTTP error tied to the current VK source. */
 @UnstableApi
 final class AudioHttpRecovery implements Player.Listener, AutoCloseable {
     private final Player player;

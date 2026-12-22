@@ -23,6 +23,15 @@ import java.util.List;
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 28)
 public class ChatHistoryParserTest {
+    @Test public void stickerIdentityAndPackAreKeptWithoutMixingOldAndNewIds() throws Exception {
+        List<ChatAttachment> parts = only(message(1, 100, 91).put("attachments", array(
+                attachment("sticker", object("id", 11, "sticker_id", 42, "product_id", 9)),
+                attachment("sticker", object("id", 13)),
+                attachment("sticker", object("sticker_id", 15, "product_id", 7, "is_deleted", true))))).attachments;
+        assertEquals(42, parts.get(0).id); assertEquals(9, parts.get(0).stickerPackId);
+        assertEquals(13, parts.get(1).id); assertEquals(0, parts.get(1).stickerPackId);
+        assertEquals(0, parts.get(2).id); assertEquals(0, parts.get(2).stickerPackId);
+    }
     @Test public void restrictedLegacyVoiceNeverRetainsAPlayableLinkOrIdentity() throws Exception {
         JSONArray attachments = new JSONArray();
         for (String key : new String[]{"is_deleted", "deleted", "content_restricted"}) {
@@ -282,6 +291,40 @@ public class ChatHistoryParserTest {
         assertEquals(128, parts.get(2).height);
     }
 
+    @Test public void musicKeepsArtistIdentityAndRestrictionsSeparateFromDocuments() throws Exception {
+        JSONObject music = object("id", 32, "owner_id", -91, "title", "Synthetic song",
+                "artist", "Synthetic artist", "duration", 125, "access_key", "synthetic_key");
+        JSONObject restricted = object("id", 33, "owner_id", -91, "title", "Unavailable song",
+                "artist", "Synthetic artist", "content_restricted", 1,
+                "url", "https://audio.invalid/restricted");
+        JSONObject document = object("title", "ordinary.ogg", "ext", "ogg", "url", "https://audio.invalid/file.ogg");
+        JSONObject legacy = object("aid", 34, "owner_id", 91, "title", "Legacy song");
+        JSONObject markedRestricted = object("id", 35, "owner_id", 91, "is_restricted", true);
+        JSONObject markedUnavailable = object("id", 36, "owner_id", 91, "is_available", false);
+        JSONObject numericUnavailable = object("id", 37, "owner_id", 91, "is_available", 0);
+        List<ChatAttachment> parts = only(message(1, 100, 91).put("attachments", array(
+                attachment("audio", music), attachment("audio", restricted), attachment("doc", document),
+                attachment("audio", legacy), attachment("audio", markedRestricted),
+                attachment("audio", markedUnavailable), attachment("audio", numericUnavailable)))).attachments;
+        assertEquals("audio", parts.get(0).type);
+        assertEquals("Synthetic song", parts.get(0).title);
+        assertEquals("Synthetic artist", parts.get(0).audioArtist);
+        assertEquals("Synthetic artist · 2:05", parts.get(0).subtitle);
+        assertEquals(-91, parts.get(0).ownerId);
+        assertEquals(32, parts.get(0).id);
+        assertEquals("synthetic_key", parts.get(0).accessKey);
+        assertTrue(ChatAudioPlayer.canPlay(parts.get(0)));
+        assertFalse(ChatAudioPlayer.canPlay(parts.get(1)));
+        assertEquals("", parts.get(1).url);
+        assertEquals("doc", parts.get(2).type);
+        assertFalse(ChatAudioPlayer.canPlay(parts.get(2)));
+        assertEquals(34, parts.get(3).id);
+        assertTrue(ChatAudioPlayer.canPlay(parts.get(3)));
+        assertFalse(ChatAudioPlayer.canPlay(parts.get(4)));
+        assertFalse(ChatAudioPlayer.canPlay(parts.get(5)));
+        assertFalse(ChatAudioPlayer.canPlay(parts.get(6)));
+    }
+
     @Test
     public void documentLinkAndVoiceKeepUsefulMetadataAndProperPreviewDimensions() throws Exception {
         JSONObject document = object("id", 21, "owner_id", 91, "title", "Synthetic.pdf", "ext", "pdf", "size", 2048,
@@ -393,6 +436,33 @@ public class ChatHistoryParserTest {
         JSONObject object = new JSONObject();
         for (int index = 0; index < values.length; index += 2) object.put((String) values[index], values[index + 1]);
         return object;
+    }
+
+    @Test public void sharedPostRetainsAllPhotosInOrderAndSkipsRestrictedMedia() throws Exception {
+        JSONObject wide = object("id", 11, "owner_id", -3, "sizes", array(object("url", "https://images.invalid/wide", "width", 1200, "height", 600)));
+        JSONObject tall = object("id", 12, "owner_id", -3, "sizes", array(object("url", "https://images.invalid/tall", "width", 500, "height", 1000)));
+        JSONObject hidden = object("id", 13, "owner_id", -3, "is_deleted", true, "sizes", array(object("url", "https://images.invalid/private", "width", 1, "height", 1)));
+        JSONObject wall = object("id", 99, "owner_id", -3, "text", "Synthetic post", "attachments", array(
+                attachment("photo", wide), attachment("video", object("id", 44)),
+                attachment("photo", tall), attachment("photo", hidden)));
+        ChatAttachment parsed = only(message(1, 100, 91).put("attachments", array(attachment("wall", wall)))).attachments.get(0);
+        assertEquals(2, parsed.wallPhotos.size());
+        assertEquals(11, parsed.wallPhotos.get(0).id);
+        assertEquals(12, parsed.wallPhotos.get(1).id);
+        assertEquals(1200, parsed.wallPhotos.get(0).width);
+        assertEquals(1000, parsed.wallPhotos.get(1).height);
+        assertEquals("https://images.invalid/tall", parsed.wallPhotos.get(1).previewUrl);
+        assertEquals(99, parsed.id);
+        try { parsed.wallPhotos.clear(); fail("wall photos must be immutable"); } catch (UnsupportedOperationException expected) { }
+        JSONObject reshared = object("id", 101, "owner_id", -3, "copy_history", array(wall));
+        assertEquals(2, only(message(2, 100, 91).put("attachments", array(attachment("wall", reshared)))).attachments.get(0).wallPhotos.size());
+        JSONObject hiddenOnly = object("id", 102, "owner_id", -3, "attachments", array(attachment("photo", hidden)));
+        ChatAttachment hiddenWall = only(message(4, 100, 91).put("attachments", array(attachment("wall", hiddenOnly)))).attachments.get(0);
+        assertTrue(hiddenWall.wallPhotos.isEmpty());
+        assertEquals("", hiddenWall.previewUrl);
+        assertEquals(null, hiddenWall.viewerPhoto);
+        reshared.put("is_deleted", true);
+        assertTrue(only(message(3, 100, 91).put("attachments", array(attachment("wall", reshared)))).attachments.get(0).wallPhotos.isEmpty());
     }
 
     private static JSONArray array(Object... values) {

@@ -51,8 +51,30 @@ final class NotificationsParser {
             if (text.isEmpty()) text = text(reply, "text");
             String parentText = text(parent, "text");
             if (parentText.isEmpty()) parentText = text(parent, "title");
-            String url = url(type, parent, feedback, actor);
-            events.add(new NotificationEvent(type, row.optLong("date", 0), name, photo, text, parentText, url));
+            JSONObject wallParent = parent;
+            if (("reply_comment".equals(type) || "like_comment".equals(type))
+                    && parent != null && parent.optJSONObject("post") != null)
+                wallParent = parent.optJSONObject("post");
+            String url = (("reply_comment".equals(type) || "like_comment".equals(type)) && wallParent == parent)
+                    ? "" : url(type, wallParent, feedback, actor);
+            // Coffee uses feedback.id for comment notifications and parent.id for
+            // likes to a comment. Grouped feedback IDs identify actors, not comments.
+            long commentId = 0;
+            if (("comment_post".equals(type) || "mention_comments".equals(type)
+                    || "comment_photo".equals(type) || "mention_comment_photo".equals(type)
+                    || ("reply_comment".equals(type) && wallParent != parent))
+                    && feedback != null && feedback.optJSONArray("items") == null)
+                commentId = Math.max(0, feedback.optLong("id", feedback.optLong("cid", 0)));
+            else if ("like_comment".equals(type) && parent != null && parent.optJSONObject("post") != null)
+                commentId = Math.max(0, parent.optLong("id", 0));
+            // Legacy photo/video notifications carry a key on the parent object, rather than
+            // a complete action URL. Keep it as metadata, never synthesise it into a web link.
+            boolean mediaParent = type.equals("comment_photo") || type.equals("like_photo")
+                    || type.equals("copy_photo") || type.equals("mention_comment_photo")
+                    || type.equals("comment_video") || type.equals("like_video")
+                    || type.equals("copy_video") || type.equals("mention_comment_video");
+            String accessKey = mediaParent ? NotificationTarget.safeAccessKey(text(parent, "access_key")) : "";
+            events.add(new NotificationEvent(type, row.optLong("date", 0), name, photo, text, parentText, url, accessKey, commentId));
         }
         String next = response.optString("next_from", "");
         if (next.length() > 4096) throw new JSONException("Invalid cursor");
@@ -79,11 +101,8 @@ final class NotificationsParser {
         JSONObject action = row.optJSONObject("action");
         if (action != null) {
             String candidate = action.optString("url", "");
-            HttpUrl parsed = HttpUrl.parse(candidate);
-            if (parsed != null && parsed.isHttps()
-                    && (parsed.host().endsWith("vk.com") || parsed.host().endsWith("vk.ru"))) {
-                url = candidate;
-            }
+            HttpUrl parsed = NotificationTarget.safeUrl(candidate);
+            if (parsed != null) url = parsed.toString();
         }
         return new NotificationEvent(row.optString("icon_type", "unified"),
                 row.optLong("date", 0), actor, "", text, parent, url);
@@ -130,7 +149,9 @@ final class NotificationsParser {
         String prefix = "";
         switch (type) {
             case "mention": case "wall": case "wall_publish": target = feedback; prefix = "wall"; break;
-            case "mention_comments": case "comment_post": case "like_post": case "copy_post": prefix = "wall"; break;
+            case "mention_comments": case "comment_post": case "like_post": case "copy_post": case "like_comment": prefix = "wall"; break;
+            // The caller only passes this type when it found an explicit parent.post.
+            case "reply_comment": prefix = "wall"; break;
             case "comment_photo": case "like_photo": case "copy_photo": case "mention_comment_photo": prefix = "photo"; break;
             case "comment_video": case "like_video": case "copy_video": case "mention_comment_video": prefix = "video"; break;
             case "reply_topic": prefix = "topic"; break;

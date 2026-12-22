@@ -35,6 +35,7 @@ import java.util.WeakHashMap;
 public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessagesAdapter.Holder> {
     public interface Callback {
         void onAttachmentClicked(ChatAttachment attachment);
+        default void onWallPhotoClicked(List<ChatAttachment> photos, int index) { onAttachmentClicked(photos.get(index)); }
         default void onVoiceSeek(ChatAttachment attachment, float fraction) { }
         default void onMessageLongClicked(ChatMessage message) { }
         default void onMessageClicked(ChatMessage message) { }
@@ -46,6 +47,7 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
     interface ImageSize { void onSize(int width, int height); }
     interface Images {
         void load(ImageView target, String url, boolean circle, @Nullable ImageSize size);
+        void loadSticker(ImageView target, String url, @Nullable ImageSize size);
         void clear(ImageView target);
     }
 
@@ -154,7 +156,8 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
             if (!eq(x.type, y.type) || !eq(x.url, y.url) || !eq(x.previewUrl, y.previewUrl)
                     || !eq(x.title, y.title) || !eq(x.subtitle, y.subtitle)
                     || !eq(x.accessKey, y.accessKey) || x.id != y.id || x.ownerId != y.ownerId
-                    || x.width != y.width || x.height != y.height || x.duration != y.duration) return false;
+                    || x.width != y.width || x.height != y.height || x.duration != y.duration || x.stickerPackId != y.stickerPackId
+                    || !sameAttachments(x.wallPhotos, y.wallPhotos)) return false;
         }
         return true;
     }
@@ -220,8 +223,21 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
     }
 
     @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
-        return new Holder(LayoutInflater.from(parent.getContext()).inflate(
+        Holder holder = new Holder(LayoutInflater.from(parent.getContext()).inflate(
                 viewType == 1 ? R.layout.item_msg_out : R.layout.item_msg_in, parent, false));
+        if (com.vktea.ui.AppearanceSettings.isStyleB(parent.getContext())) {
+            LinearLayout.LayoutParams date = (LinearLayout.LayoutParams) holder.date.getLayoutParams();
+            date.width = ViewGroup.LayoutParams.WRAP_CONTENT;
+            date.gravity = android.view.Gravity.CENTER_HORIZONTAL;
+            date.topMargin = dp(holder.date, 8);
+            date.bottomMargin = dp(holder.date, 8);
+            holder.date.setLayoutParams(date);
+            holder.date.setBackgroundResource(R.drawable.style_b_chat_date);
+            holder.date.setPadding(dp(holder.date, 12), dp(holder.date, 5), dp(holder.date, 12), dp(holder.date, 5));
+            holder.date.setTextColor(0xFFDFD4E5);
+            holder.time.setTextColor(0xFFE2D5EB);
+        }
+        return holder;
     }
 
     @Override public void onBindViewHolder(@NonNull Holder holder, int position, @NonNull List<Object> payloads) {
@@ -244,15 +260,30 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
 
     private void applySelection(@NonNull Holder holder, ChatMessage message, boolean night) {
         boolean selected = selectedIds != null && selectedIds.contains(message.id);
+        android.content.Context theme = holder.itemView.getContext();
+        int background = com.vktea.ui.TeaColors.get(theme,
+                message.out ? R.color.chat_bubble_out : R.color.chat_bubble_in);
+        int textColor = com.vktea.ui.TeaColors.get(theme, R.color.chat_bubble_text);
         if (selected) {
-            holder.bubble.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0x334774A8));
-        } else if (night && !message.out) {
-            holder.bubble.setBackgroundTintList(android.content.res.ColorStateList.valueOf(0xFF2C2D2E));
-            holder.text.setTextColor(0xFFE7E8EA);
+            int accent = com.vktea.ui.TeaColors.get(theme, R.color.post_name);
+            background = selectionBackground(background, textColor, accent);
+            // A distinct outline remains visible even when the accent equals the bubble color
+            // or changing the bubble would make its text unreadable.
+            int page = com.vktea.ui.TeaColors.get(theme, R.color.chat_background);
+            int border = androidx.core.graphics.ColorUtils.calculateContrast(android.graphics.Color.WHITE, page)
+                    >= androidx.core.graphics.ColorUtils.calculateContrast(android.graphics.Color.BLACK, page)
+                    ? android.graphics.Color.WHITE : android.graphics.Color.BLACK;
+            android.graphics.drawable.GradientDrawable outline = new android.graphics.drawable.GradientDrawable();
+            outline.setColor(android.graphics.Color.TRANSPARENT);
+            outline.setCornerRadius(dp(holder.row, 6));
+            outline.setStroke(Math.max(1, dp(holder.row, 2)), border);
+            holder.row.setBackground(outline);
         } else {
-            holder.bubble.setBackgroundTintList(null);
-            holder.text.setTextColor(0xFF20252B);
+            holder.row.setBackground(null);
         }
+        holder.row.setSelected(selected);
+        holder.bubble.setBackgroundTintList(android.content.res.ColorStateList.valueOf(background));
+        holder.text.setTextColor(textColor);
     }
 
     @Override public void onBindViewHolder(@NonNull Holder holder, int position) {
@@ -278,9 +309,17 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
             } : null);
         }
         int group = groupAt(position);
-        holder.bubble.setBackgroundResource((message.out ? OUT_BACKGROUNDS : IN_BACKGROUNDS)[group]);
+        boolean stickerOnly = isStickerOnly(message);
+        boolean styleB = com.vktea.ui.AppearanceSettings.isStyleB(holder.itemView.getContext());
+        if (stickerOnly) holder.bubble.setBackground(null);
+        else if (styleB) holder.bubble.setBackgroundResource(R.drawable.style_b_chat_bubble);
+        else holder.bubble.setBackgroundResource((message.out ? OUT_BACKGROUNDS : IN_BACKGROUNDS)[group]);
         applySelection(holder, message, night);
-        holder.bubble.setPaddingRelative(dp(holder.bubble, message.out ? 12 : 22), dp(holder.bubble, 7),
+        if (stickerOnly) holder.bubble.setPaddingRelative(dp(holder.bubble, 4), dp(holder.bubble, 2),
+                dp(holder.bubble, 4), dp(holder.bubble, 2));
+        else if (styleB) holder.bubble.setPaddingRelative(dp(holder.bubble, 14), dp(holder.bubble, 9),
+                dp(holder.bubble, 14), dp(holder.bubble, 8));
+        else holder.bubble.setPaddingRelative(dp(holder.bubble, message.out ? 12 : 22), dp(holder.bubble, 7),
                 dp(holder.bubble, message.out ? 22 : 12), dp(holder.bubble, 6));
         holder.row.setPaddingRelative(holder.row.getPaddingStart(),
                 dp(holder.row, group == SINGLE || group == TOP ? 4 : 1),
@@ -288,12 +327,20 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
         boolean showDate = position == 0 || !sameDay(messages.get(position - 1).date, message.date);
         holder.date.setVisibility(showDate ? View.VISIBLE : View.GONE);
         holder.date.setText(showDate ? formatDate(message.date) : "");
-        renderReply(holder, message, night);
+        android.content.Context theme = holder.itemView.getContext();
+        int bodyColor = com.vktea.ui.TeaColors.get(theme, R.color.chat_bubble_text);
+        int bubbleColor = com.vktea.ui.TeaColors.get(theme, message.out ? R.color.chat_bubble_out : R.color.chat_bubble_in);
+        int accent = com.vktea.ui.TeaColors.get(theme, R.color.post_name);
+        int selectedColor = selectionBackground(bubbleColor, bodyColor, accent);
+        int nameColor = readableHeaderColor(accent, bubbleColor, selectedColor, bodyColor);
+        int secondaryColor = readableHeaderColor(com.vktea.ui.TeaColors.get(theme, R.color.section_header),
+                bubbleColor, selectedColor, bodyColor);
+        renderReply(holder, message, nameColor, secondaryColor);
         ChatMessage replyForward = replyShapedForward(message);
-        if (replyForward != null) renderQuote(holder, replyForward, message, night);
-        else renderForwarded(holder.header, message, 0, night);
+        if (replyForward != null) renderQuote(holder, replyForward, nameColor, secondaryColor);
+        else renderForwarded(holder.header, message, 0, nameColor, secondaryColor, bodyColor);
         holder.header.setVisibility(holder.header.getChildCount() == 0 ? View.GONE : View.VISIBLE);
-        holder.text.setText(message.body.isEmpty() && message.attachments.isEmpty()
+        holder.text.setText(stickerOnly ? "" : message.body.isEmpty() && message.attachments.isEmpty()
                 && message.forwarded.isEmpty() && message.replyTo == null
                 ? holder.text.getContext().getString(R.string.chat_message_empty)
                 : com.vktea.util.VkTextUtils.parse(message.body, linkColor(holder, night),
@@ -317,6 +364,21 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
         }
         for (ChatAttachment attachment : message.attachments) addAttachment(holder.attachments, holder.text, attachment);
         holder.attachments.setVisibility(holder.attachments.getChildCount() == 0 ? View.GONE : View.VISIBLE);
+        if (stickerOnly && holder.attachments.getChildCount() == 1 && callback != null) {
+            View sticker = holder.attachments.getChildAt(0);
+            if (selectionMode) sticker.setOnClickListener(v -> callback.onMessageClicked(message));
+            sticker.setOnLongClickListener(message.id > 0 ? v -> {
+                if (selectionMode) callback.onMessageClicked(message);
+                else callback.onMessageLongClicked(message);
+                return true;
+            } : null);
+        }
+    }
+
+    private static boolean isStickerOnly(ChatMessage message) {
+        return message.body.trim().isEmpty() && message.replyTo == null && message.forwarded.isEmpty()
+                && message.attachments.size() == 1 && "sticker".equals(message.attachments.get(0).type)
+                && !message.attachments.get(0).previewUrl.isEmpty();
     }
 
     /** Coffee MessageStatusDrawable: часы при отправке, точка при доставке, пусто при прочтении, ошибка. */
@@ -353,25 +415,46 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
         if (drawable == null) return null;
         drawable = drawable.mutate();
         drawable.setColorFilter(new android.graphics.PorterDuffColorFilter(
-                0xFF7AA0CC, android.graphics.PorterDuff.Mode.SRC_ATOP));
+                com.vktea.ui.AppearanceSettings.isStyleB(holder.itemView.getContext())
+                        ? 0xFFE2D5EB : 0xFF7AA0CC, android.graphics.PorterDuff.Mode.SRC_ATOP));
         return drawable;
     }
 
+    static int selectionBackground(int background, int textColor, int accent) {
+        int highlight = androidx.core.graphics.ColorUtils.blendARGB(background, accent, 0.18f);
+        return androidx.core.graphics.ColorUtils.calculateContrast(textColor, highlight) >= 4.5 ? highlight : background;
+    }
+
+    static int readableLinkColor(int accent, int background, int textColor) {
+        return androidx.core.graphics.ColorUtils.calculateContrast(accent, background) >= 4.5 ? accent : textColor;
+    }
+
+    /** Header text must stay legible even when selection changes the bubble without rebinding it. */
+    static int readableHeaderColor(int candidate, int bubble, int selectedBubble, int textColor) {
+        return androidx.core.graphics.ColorUtils.calculateContrast(candidate, bubble) >= 4.5
+                && androidx.core.graphics.ColorUtils.calculateContrast(candidate, selectedBubble) >= 4.5
+                ? candidate : textColor;
+    }
+
     private static int linkColor(Holder holder, boolean night) {
-        return night ? 0xFF71AAEB : 0xFF4C75A3;
+        int accent = com.vktea.ui.TeaColors.get(holder.itemView.getContext(), R.color.post_name);
+        int background = holder.bubble.getBackgroundTintList().getDefaultColor();
+        return readableLinkColor(accent, background, holder.text.getCurrentTextColor());
     }
 
     /** Короткая цитата ответа над содержимым: полоска акцента + автор + текст/вложение. */
-    private void renderReply(Holder holder, ChatMessage message, boolean night) {
+    private void renderReply(Holder holder, ChatMessage message, int nameColor, int secondaryColor) {
         if (message.replyTo == null) return;
-        renderQuote(holder, message.replyTo, message, night);
+        renderQuote(holder, message.replyTo, nameColor, secondaryColor);
     }
 
-    private void renderQuote(Holder holder, ChatMessage quote, ChatMessage message, boolean night) {
+    private void renderQuote(Holder holder, ChatMessage quote, int nameColor, int secondaryColor) {
         View block = LayoutInflater.from(holder.itemView.getContext())
                 .inflate(R.layout.item_msg_reply, holder.header, false);
         TextView name = block.findViewById(R.id.reply_name);
         TextView text = block.findViewById(R.id.reply_text);
+        name.setTextColor(nameColor);
+        block.findViewById(R.id.reply_stripe).setBackgroundTintList(android.content.res.ColorStateList.valueOf(nameColor));
         name.setText(quote.author.isEmpty() ? "Сообщение" : quote.author);
         String body = quote.body;
         if (body.isEmpty()) for (ChatAttachment attachment : quote.attachments) {
@@ -379,7 +462,7 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
         }
         if (body.isEmpty() && !quote.forwarded.isEmpty()) body = "Пересланное сообщение";
         text.setText(body);
-        text.setTextColor(night && !message.out ? 0xFF939CA5 : 0xFF8A939C);
+        text.setTextColor(secondaryColor);
         if (quote.id > 0 && callback != null) {
             // Тап по цитате ведёт к исходному сообщению (как в официальном клиенте).
             block.setOnClickListener(v -> callback.onQuoteClicked(quote.id));
@@ -393,11 +476,13 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
     }
 
     /** Вложенные пересланные в стиле Coffee message_fwd_include: шапка автора + текст + вложения. */
-    private void renderForwarded(LinearLayout container, ChatMessage message, int depth, boolean night) {
+    private void renderForwarded(LinearLayout container, ChatMessage message, int depth,
+                                 int nameColor, int secondaryColor, int bodyColor) {
         for (ChatMessage fwd : message.forwarded) {
             View block = LayoutInflater.from(container.getContext())
                     .inflate(R.layout.item_msg_fwd, container, false);
             View stripe = block.findViewById(R.id.fwd_stripe);
+            stripe.setBackgroundTintList(android.content.res.ColorStateList.valueOf(nameColor));
             if (depth > 0) {
                 stripe.setVisibility(View.VISIBLE);
                 LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) stripe.getLayoutParams();
@@ -412,6 +497,8 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
             TextView text = block.findViewById(R.id.fwd_text);
             LinearLayout attachments = block.findViewById(R.id.fwd_attachments);
             View header = block.findViewById(R.id.fwd_header);
+            name.setTextColor(nameColor);
+            time.setTextColor(secondaryColor);
             name.setText(fwd.author.isEmpty() ? "Сообщение" : fwd.author);
             time.setText(new SimpleDateFormat("d MMMM HH:mm", Locale.getDefault())
                     .format(new Date(fwd.date * 1000L)));
@@ -422,13 +509,13 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
             header.setOnClickListener(openAuthor);
             if (!fwd.body.isEmpty()) {
                 text.setText(fwd.body);
-                text.setTextColor(night && !message.out ? 0xFFE7E8EA : 0xFF20252B);
+                text.setTextColor(bodyColor);
                 text.setVisibility(View.VISIBLE);
             }
             for (ChatAttachment attachment : fwd.attachments) addAttachment(attachments, text, attachment);
             attachments.setVisibility(attachments.getChildCount() == 0 ? View.GONE : View.VISIBLE);
             LinearLayout nested = block.findViewById(R.id.fwd_nested);
-            renderForwarded(nested, fwd, depth + 1, night);
+            renderForwarded(nested, fwd, depth + 1, nameColor, secondaryColor, bodyColor);
             nested.setVisibility(nested.getChildCount() == 0 ? View.GONE : View.VISIBLE);
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
@@ -438,14 +525,28 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
     }
 
     private void addAttachment(LinearLayout container, TextView textRef, ChatAttachment attachment) {
-        boolean hasPreview = !attachment.previewUrl.isEmpty();
+        addAttachment(container, textRef, attachment, null, 0);
+    }
+
+    private void addAttachment(LinearLayout container, TextView textRef, ChatAttachment attachment,
+                               @Nullable List<ChatAttachment> photoSet, int photoIndex) {
+        boolean hasWallPhotos = !attachment.wallPhotos.isEmpty();
+        boolean hasPreview = !hasWallPhotos && !attachment.previewUrl.isEmpty();
         boolean voice = "audio_message".equals(attachment.type);
-        int layout = voice ? R.layout.item_msg_attachment_voice : hasPreview
+        boolean audio = "audio".equals(attachment.type);
+        int layout = voice ? R.layout.item_msg_attachment_voice : audio ? R.layout.item_msg_attachment_audio : hasPreview
                 ? R.layout.item_msg_attachment_media : R.layout.item_msg_attachment_label;
         View child = LayoutInflater.from(container.getContext()).inflate(layout, container, false);
         child.setTag(attachment);
-        if (hasPreview && !voice) {
+        if (hasPreview && !voice && !audio) {
             ChatMediaPreview preview = child.findViewById(R.id.chat_attachment_media);
+            boolean sticker = "sticker".equals(attachment.type);
+            if (sticker) {
+                preview.setBackground(null);
+                preview.setClipToOutline(false);
+                preview.setMaximumPreferredWidth(dp(preview, 160));
+                if (attachment.width <= 0 || attachment.height <= 0) preview.setSourceDimensions(1, 1);
+            }
             preview.setSourceDimensions(attachment.width, attachment.height);
             ImageView image = child.findViewById(R.id.chat_attachment_image);
             image.setContentDescription(attachmentTitle(child, attachment));
@@ -458,32 +559,42 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
             boolean showCaption = video || !isPicture(attachment.type);
             caption.setVisibility(showCaption ? View.VISIBLE : View.GONE);
             caption.setText(showCaption ? attachmentTitle(child, attachment) : "");
-            images.load(image, attachment.previewUrl, false,
-                    attachment.width > 0 && attachment.height > 0 ? null : (width, height) -> {
-                        if (child.getTag() == attachment) preview.setSourceDimensions(width, height);
-                    });
+            ImageSize size = attachment.width > 0 && attachment.height > 0 ? null : (width, height) -> {
+                if (child.getTag() == attachment) preview.setSourceDimensions(width, height);
+            };
+            if (sticker) images.loadSticker(image, attachment.previewUrl, size);
+            else images.load(image, attachment.previewUrl, false, size);
         } else {
-            ((TextView) child.findViewById(R.id.chat_attachment_title)).setText(attachmentTitle(child, attachment));
+            ((TextView) child.findViewById(R.id.chat_attachment_title)).setText(audio || hasWallPhotos ? attachment.title : attachmentTitle(child, attachment));
             TextView subtitle = child.findViewById(R.id.chat_attachment_subtitle);
             String detail = attachment.subtitle;
             if (detail.isEmpty() && attachment.duration > 0) detail = formatDuration(attachment.duration);
             subtitle.setText(detail);
             subtitle.setVisibility(detail.isEmpty() ? View.GONE : View.VISIBLE);
         }
-        boolean canOpen = voice ? voiceCanOpen(attachment) : ChatAttachmentActions.canOpen(attachment)
-                || hasPreview || (attachment.id != 0
+        boolean canOpen = voice ? voiceCanOpen(attachment) : audio ? ChatAudioPlayer.canPlay(attachment) : ChatAttachmentActions.canOpen(attachment)
+                || hasPreview || "sticker".equals(attachment.type) || (attachment.id != 0
                 && (attachment.type.equals("video") || attachment.type.equals("clip")
                 || ((attachment.type.equals("wall") || attachment.type.equals("wall_reply"))
                 && attachment.ownerId != 0)))
                 || (attachment.type.equals("story") && !attachment.url.isEmpty());
         if (callback != null && canOpen) {
-            child.setOnClickListener(v -> callback.onAttachmentClicked(attachment));
+            child.setOnClickListener(v -> {
+                if (photoSet != null) callback.onWallPhotoClicked(photoSet, photoIndex);
+                else callback.onAttachmentClicked(attachment);
+            });
+        }
+        if (audio) {
+            child.findViewById(R.id.chat_audio_play_icon).setAlpha(canOpen ? 1f : .5f);
+            String description = attachment.title + (attachment.subtitle.isEmpty() ? "" : ", " + attachment.subtitle);
+            child.setContentDescription(child.getContext().getString(canOpen
+                    ? R.string.chat_audio_play : R.string.chat_audio_unavailable, description));
         }
         if (callback != null && ("doc".equals(attachment.type) || "link".equals(attachment.type)
                 || "article".equals(attachment.type)
                 || ((attachment.type.equals("wall") || attachment.type.equals("wall_reply"))
                 && attachment.ownerId != 0 && attachment.id != 0)
-                || !attachment.url.isEmpty())) {
+                || (!audio && !"sticker".equals(attachment.type) && !attachment.url.isEmpty()))) {
             child.setOnLongClickListener(v -> {
                 callback.onAttachmentLongClicked(attachment);
                 return true;
@@ -521,6 +632,19 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
             ((LinearLayout.LayoutParams) child.getLayoutParams()).topMargin = dp(child, 5);
         }
         container.addView(child);
+        if (hasWallPhotos) {
+            int shown = Math.min(6, attachment.wallPhotos.size());
+            for (int i = 0; i < shown; i++)
+                addAttachment(container, textRef, attachment.wallPhotos.get(i), attachment.wallPhotos, i);
+            if (attachment.wallPhotos.size() > shown) {
+                TextView more = new TextView(container.getContext());
+                more.setText(more.getContext().getString(R.string.chat_wall_more_photos, attachment.wallPhotos.size() - shown));
+                more.setPadding(dp(more, 8), dp(more, 10), dp(more, 8), dp(more, 10));
+                more.setTextColor(androidx.core.content.ContextCompat.getColor(container.getContext(), R.color.chat_attachment_title));
+                if (callback != null) more.setOnClickListener(v -> callback.onWallPhotoClicked(attachment.wallPhotos, shown));
+                container.addView(more);
+            }
+        }
     }
 
     /** Updates bound rows in place so progress ticks never rebind or disturb message scrolling. */
@@ -679,9 +803,19 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
                 MessageAvatars.bind(target, url, false);
                 return;
             }
+            loadMedia(target, url, size, false);
+        }
+        @Override public void loadSticker(ImageView target, String url, @Nullable ImageSize size) {
+            loadMedia(target, url, size, true);
+        }
+        private void loadMedia(ImageView target, String url, @Nullable ImageSize size, boolean sticker) {
             com.bumptech.glide.RequestBuilder<Drawable> request = Glide.with(target).load(url)
-                    .placeholder(R.drawable.chat_attachment_placeholder)
-                    .error(R.drawable.chat_attachment_placeholder).dontAnimate().fitCenter();
+                    .dontAnimate().fitCenter();
+            if (sticker) {
+                target.setImageDrawable(null);
+                request = request.error(R.drawable.ic_msg_error);
+            } else request = request.placeholder(R.drawable.chat_attachment_placeholder)
+                    .error(R.drawable.chat_attachment_placeholder);
             if (size != null) request = request.listener(new RequestListener<Drawable>() {
                 @Override public boolean onLoadFailed(@Nullable GlideException error, Object model,
                                                        Target<Drawable> target, boolean first) { return false; }

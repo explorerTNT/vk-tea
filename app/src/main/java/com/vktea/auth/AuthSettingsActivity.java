@@ -17,7 +17,7 @@ import androidx.appcompat.app.AppCompatActivity;
 
 import com.vktea.R;
 
-public class AuthSettingsActivity extends AppCompatActivity {
+public class AuthSettingsActivity extends com.vktea.ui.TeaActivity {
 
     private SharedPreferences prefs;
 

@@ -50,7 +50,9 @@ public class GroupsVMTest {
         assertEquals(1, state().visibleItems.size());
         repository.requests.get(1).error(new GroupsError(GroupsError.Kind.NETWORK));
         assertTrue(state().loaded); assertFalse(state().loading || state().refreshing);
-        assertEquals(1, state().items.size()); assertEquals("synthetic", state().query); assertTrue(state().managementOnly);
+        assertEquals(1, state().items.size()); assertEquals("synthetic", state().query);
+        assertFalse(state().managementOnly); assertTrue(state().fromCache); assertTrue(state().cacheTime > 0);
+        assertFalse(state().items.get(0).isManaged());
         GroupsViewModel restored = provider().get(GroupsViewModel.class); restored.ensureLoaded();
         assertSame(model, restored); assertEquals(2, repository.requests.size());
         model.retry(); model.retry(); assertEquals(3, repository.requests.size());

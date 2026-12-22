@@ -57,6 +57,24 @@ public class DialogsAdapterTest {
         assertEquals(2, changed.size());
     }
 
+    @Test public void styleBDialogKeepsUnreadCountAndClickTarget() {
+        Context context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VKTea);
+        android.content.SharedPreferences prefs = context.getSharedPreferences("appearance", Context.MODE_PRIVATE);
+        boolean old = prefs.getBoolean("style_b", false);
+        prefs.edit().putBoolean("style_b", true).commit();
+        try {
+            adapter.add(new Dialog(42, "Synthetic", "", "Last message", 1234, true, 12));
+            DialogsAdapter.DialogViewHolder row = adapter.onCreateViewHolder(new FrameLayout(context), 0);
+            adapter.onBindViewHolder(row, 0);
+            assertEquals("12", row.unread.getText().toString());
+            assertEquals(View.VISIBLE, row.unread.getVisibility());
+            assertEquals(0xFF1B1027, row.unread.getCurrentTextColor());
+            assertTrue(row.itemView.hasOnClickListeners());
+        } finally {
+            prefs.edit().putBoolean("style_b", old).commit();
+        }
+    }
+
     @Test public void missingPhotoRefreshClearsOldPhotoWithoutErasingName() {
         Dialog dialog = dialog(42, "Known name", "old-photo");
         adapter.add(dialog);

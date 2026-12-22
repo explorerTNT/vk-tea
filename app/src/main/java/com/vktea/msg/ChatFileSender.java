@@ -2,6 +2,7 @@ package com.vktea.msg;
 
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.Handler;
@@ -66,7 +67,11 @@ public final class ChatFileSender {
     private volatile int generation;
     private volatile Call call;
     private boolean busy;
+    private boolean pickerOutstanding, interruptedPicker;
+    private long pickerSession = -1;
+    private Uri pendingPickerUri;
     private String token, secret, user;
+    private long pinEpoch;
 
     public ChatFileSender(AppCompatActivity activity, long peerId, Runnable sent) {
         this(activity, peerId, sent, defaultClient());
@@ -78,21 +83,49 @@ public final class ChatFileSender {
         this.peerId = peerId;
         this.sent = sent;
         picker = activity.registerForActivityResult(new ActivityResultContracts.StartActivityForResult(), result -> {
+            pickerOutstanding = false;
             Intent data = result.getData();
             Uri uri = result.getResultCode() == Activity.RESULT_OK && data != null ? data.getData() : null;
-            if (uri != null && "content".equals(uri.getScheme())) confirm(uri);
+            if (uri == null || !"content".equals(uri.getScheme())) return;
+            if (pickerSession < 0 || pickerSession != Session.generation()) {
+                interruptedPicker = true; onActivityResumed(); return;
+            }
+            if (com.vktea.pin.PinGuard.isLocked(activity)) { pendingPickerUri = uri; return; }
+            confirm(uri);
         });
     }
 
     public void choose() {
+        if (com.vktea.pin.PinGuard.isLocked(activity)) return;
         if (peerId == 0 || busy) return;
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        pickerSession = Session.generation(); pickerOutstanding = true;
         try { picker.launch(intent); }
-        catch (RuntimeException ignored) { toast("Не удалось открыть выбор файла"); }
+        catch (RuntimeException ignored) { pickerOutstanding = false; toast("Не удалось открыть выбор файла"); }
     }
 
+    /** A picker result is kept in memory only, and never read while locked. */
+    public void onActivityResumed() {
+        if (com.vktea.pin.PinGuard.isLocked(activity)) return;
+        if (interruptedPicker) {
+            interruptedPicker = false;
+            toast("Выбор файла отменён. Выберите файл заново.");
+        }
+        Uri uri = pendingPickerUri;
+        if (uri == null) return;
+        pendingPickerUri = null;
+        if (pickerSession != Session.generation() || activity.checkUriPermission(uri, android.os.Process.myPid(),
+                android.os.Process.myUid(), Intent.FLAG_GRANT_READ_URI_PERMISSION) != PackageManager.PERMISSION_GRANTED) {
+            toast("Доступ к файлу утрачен. Выберите файл заново."); return;
+        }
+        confirm(uri);
+    }
+    public boolean pickerPending() { return pickerOutstanding || pendingPickerUri != null || interruptedPicker; }
+    public void pickerRestoredWithoutResult() { pickerSession = -1; interruptedPicker = true; }
+
     private void confirm(Uri uri) {
+        if (com.vktea.pin.PinGuard.isLocked(activity)) return;
         if (busy || activity.isFinishing() || activity.isDestroyed()) return;
         String name = "Файл";
         long size = -1;
@@ -116,7 +149,9 @@ public final class ChatFileSender {
     }
 
     private void send(Uri uri, String filename, String mime) {
+        if (com.vktea.pin.PinGuard.isLocked(activity)) return;
         if (busy || peerId == 0) return;
+        pinEpoch = com.vktea.pin.PinGuard.operationEpoch();
         token = Session.getToken(activity); secret = Session.getSecret(activity); user = Session.getUserId(activity);
         if (token == null || token.isEmpty()) { toast("Требуется вход в аккаунт"); return; }
         busy = true;
@@ -224,6 +259,7 @@ public final class ChatFileSender {
 
     private boolean active(int op) {
         return generation == op && !activity.isFinishing() && !activity.isDestroyed()
+                && com.vktea.pin.PinGuard.operationAllowed(activity, pinEpoch)
                 && Objects.equals(token, Session.getToken(activity)) && Objects.equals(secret, Session.getSecret(activity))
                 && Objects.equals(user, Session.getUserId(activity));
     }
@@ -272,6 +308,7 @@ public final class ChatFileSender {
         Call current;
         synchronized (this) { generation++; current = call; call = null; }
         busy = false;
+        pendingPickerUri = null;
         if (current != null) current.cancel();
     }
     private void toast(String value) { Toast.makeText(activity, value, Toast.LENGTH_SHORT).show(); }

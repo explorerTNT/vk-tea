@@ -65,6 +65,12 @@ public class VKApi {
         get(context, method, params, callback, CLIENT);
     }
 
+    /** Evaluate a thread-safe access guard immediately before a read request is dispatched. */
+    public static void getGuarded(Context context, String method, String params, Callback callback,
+                                  BooleanSupplier guard) {
+        get(context, method, params, callback, MUTATION_CLIENT, null, guard);
+    }
+
     /** @param version API-версия конкретного вызова (null = 5.82); например getHistory с reply_message - 5.92. */
     public static void get(Context context, String method, String params, Callback callback, String version) {
         get(context, method, params, callback, CLIENT, version);

@@ -46,6 +46,7 @@ public class VoiceMessageFailureTest {
     }
 
     private void prepareRecording() throws Exception {
+        com.vktea.pin.PinGuard.unlock();
         controller = Robolectric.buildActivity(AppCompatActivity.class).create();
         AppCompatActivity activity = controller.get();
         activity.getSharedPreferences("session", Context.MODE_PRIVATE).edit()
@@ -58,6 +59,7 @@ public class VoiceMessageFailureTest {
         set("user", "42");
         set("secret", "");
         set("sessionGeneration", Session.generation());
+        set("pinEpoch", com.vktea.pin.PinGuard.operationEpoch());
         set("generation", 7);
     }
 

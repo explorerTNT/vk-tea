@@ -1,5 +1,7 @@
 <resources>
 
+    <string name="feed_b_story_description">История: %1$s</string>
+    <string name="feed_b_story_unknown">История</string>
     <string name="section_news">Новости</string>
     <string name="section_feedback">Ответы</string>
     <string name="favorites">Избранное</string>
@@ -68,7 +70,8 @@
     <string name="att_doc">Документ</string>
     <string name="att_geo">Местоположение</string>
     <string name="audio_unavailable">Аудио недоступно в этой записи</string>
-    <string name="offline_mode">Офлайн-режим: показана сохранённая лента</string>
+    <string name="feed_saved_updating">Сохранённая копия ленты · обновляется</string>
+    <string name="feed_saved_copy">Сохранённая копия ленты · не удалось обновить</string>
     <string name="new_posts_fmt">↑ %1$d новых записей</string>
     <string name="message">Написать</string>
     <string name="add_friend">Добавить в друзья</string>
@@ -95,6 +98,11 @@
     <string name="proxy_note">Прокси применяется к запросам входа и API. Используйте при блокировках провайдера.</string>
     <string name="sort_interesting">Сначала интересные</string>
     <string name="sort_recent">Сначала свежие</string>
+    <string name="settings_cover_theme">Цвета по обложке</string>
+    <string name="settings_cover_theme_summary">Временная палитра по обложке текущего трека; без неё сохраняется выбранная тема</string>
+    <string name="settings_cover_theme_unavailable">Недоступно на этом устройстве: требуется поддержка динамической палитры</string>
+    <string name="settings_style_b">Современная</string>
+    <string name="settings_style_b_summary">Тёмное оформление с фиолетовыми акцентами</string>
     <string name="settings_dark_theme">Тёмная тема</string>
     <string name="settings_clear_cache">Очистить кеш изображений</string>
     <string name="settings_about">О приложении</string>
@@ -117,6 +125,10 @@
     <string name="post_create_send">Опубликовать</string>
     <string name="post_create_attach">Прикрепить фото</string>
     <string name="post_create_publishing">Публикация…</string>
-    <string name="post_create_done">Запись опубликована</string>    <string name="post_create_empty">Добавьте текст или фото</string>
+    <string name="post_create_done">Запись опубликована</string>
+    <string name="post_create_empty">Добавьте текст или фото</string>
     <string name="post_create_limit">Не больше %1$d фото</string>
-    <string name="post_create_no_picker">Не удалось открыть галерею</string></resources>
+    <string name="post_create_no_picker">Не удалось открыть галерею</string>
+    <string name="notifications_target_unavailable">Не удалось открыть это уведомление</string>
+    <string name="post_target_comment_unavailable">Не удалось найти или загрузить комментарий.</string>
+</resources>

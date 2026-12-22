@@ -29,10 +29,14 @@ import com.vktea.ui.PlaceholderFragment;
 import java.util.ArrayList;
 import java.util.List;
 
-public class MainActivity extends AppCompatActivity implements MenuEntry.Callback {
+public class MainActivity extends com.vktea.ui.TeaActivity implements MenuEntry.Callback {
 
     private static final String STATE_SECTION = "current_section";
+    private static final String STATE_B_DESTINATION = "style_b_destination";
+    private static final String STATE_B_FORCE = "style_b_force";
+    private static final String STATE_B_SESSION = "style_b_session";
     private static final String ACTION_OPEN_AUDIO = "com.vktea.action.OPEN_AUDIO";
+    public static final String ACTION_OPEN_MESSAGES = "com.vktea.action.OPEN_MESSAGES";
     /** Открывает профиль пользователя при запуске (клик по авторе пересланного сообщения). */
     public static final String EXTRA_OPEN_PROFILE = "open_profile_id";
 
@@ -46,6 +50,11 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
     private TextView toolbarTitle;
     private TextView toolbarBadge;
     private com.vktea.ui.AudioMiniPlayerView miniPlayer;
+    private com.vktea.ui.StyleBBottomBar styleBBottomBar;
+    private final android.os.Handler styleBNavigationHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private int styleBPendingDestination;
+    private boolean styleBPendingForce, styleBPendingHandoff;
+    private final Runnable styleBNavigation = this::runStyleBNavigation;
     private boolean countersStarted, countersLoading, countersPending;
     private long countersSessionGeneration = -1;
     private long countersLifecycleGeneration;
@@ -78,6 +87,7 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (com.vktea.pin.PinGuard.interceptExternal(this, getIntent())) return;
         if (!Session.isAuthorized(this)) {
             startActivity(new Intent(this, AuthActivity.class));
             finish();
@@ -95,6 +105,18 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
         toolbarTitle = findViewById(R.id.toolbar_title);
         toolbarBadge = findViewById(R.id.toolbar_badge);
         miniPlayer = findViewById(R.id.audio_mini_player);
+        if (com.vktea.ui.AppearanceSettings.isStyleB(this)) {
+            // In B the compact player belongs under the current section, while
+            // the classic layout keeps it inside the drawer as before.
+            LinearLayout menuDrawer = findViewById(R.id.left_menu_drawer);
+            LinearLayout mainContent = (LinearLayout) findViewById(R.id.content).getParent();
+            menuDrawer.removeView(miniPlayer);
+            mainContent.addView(miniPlayer, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            styleBBottomBar = new com.vktea.ui.StyleBBottomBar(this, this::navigateStyleB);
+            mainContent.addView(styleBBottomBar, new LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        }
 
         burger.setOnClickListener(v -> drawer.openDrawer(findViewById(R.id.left_menu_drawer)));
 
@@ -181,6 +203,9 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
         } else if (ACTION_OPEN_AUDIO.equals(getIntent().getAction())) {
             getIntent().setAction(null);
             showSection(R.id.menu_audios);
+        } else if (ACTION_OPEN_MESSAGES.equals(getIntent().getAction())) {
+            getIntent().setAction(null);
+            showSection(R.id.menu_messages);
         } else if (getIntent().hasExtra(EXTRA_OPEN_PROFILE)) {
             long profileId = getIntent().getLongExtra(EXTRA_OPEN_PROFILE, 0);
             getIntent().removeExtra(EXTRA_OPEN_PROFILE);
@@ -198,8 +223,12 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
                 }
             }
         }
-        toolbarTitle.setTextSize(currentId == R.id.menu_audios ? 20 : 23);
         updateContentTitle();
+        if (styleBBottomBar != null && savedInstanceState != null && styleBPendingDestination == 0
+                && savedInstanceState.getLong(STATE_B_SESSION, -1) == Session.generation()) {
+            int pending = savedInstanceState.getInt(STATE_B_DESTINATION, 0);
+            if (pending != 0) requestStyleBNavigation(pending, savedInstanceState.getBoolean(STATE_B_FORCE), false);
+        }
     }
 
     private void loadHeaderUser() {
@@ -283,8 +312,16 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
             currentId = section;
             if (menuAdapter != null) menuAdapter.setSelectedId(section);
         }
+        if (styleBBottomBar != null) {
+            int selected = section;
+            if (current instanceof com.vktea.feed.ProfileFragment && current.getArguments() != null) {
+                long profileId = current.getArguments().getLong("user_id");
+                if (profileId < 0) selected = R.id.menu_groups;
+                else if (String.valueOf(profileId).equals(Session.getUserId(this))) selected = R.id.style_b_nav_profile;
+            }
+            styleBBottomBar.setSelectedSection(selected);
+        }
         toolbarTitle.setText(title);
-        toolbarTitle.setTextSize(section == R.id.menu_audios ? 20 : 23);
     }
 
     @Override protected void onStart() {
@@ -327,6 +364,7 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
     }
 
     @Override protected void onDestroy() {
+        styleBNavigationHandler.removeCallbacks(styleBNavigation);
         if (birthdays != null) { birthdays.close(); birthdays = null; }
         if (menuGroups != null) { menuGroups.close(); menuGroups = null; }
         super.onDestroy();
@@ -385,7 +423,7 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
                         }
                         @Override public void renderFriends(List<com.vktea.friends.Friend> friends, boolean loading, boolean failed) {
                             if (isFinishing() || isDestroyed()) return;
-                            menuFriends = new ArrayList<>(friends.subList(0, Math.min(5, friends.size())));
+                            menuFriends = new ArrayList<>(friends);
                             menuFriendsLoading = loading;
                             menuFriendsFailed = failed;
                             renderMenuFriends();
@@ -464,6 +502,16 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
             menuAdapter.setHeaderUser(null);
             userFeedLists.clear();
             feedListId = 0;
+            if (styleBBottomBar != null) {
+                styleBNavigationHandler.removeCallbacks(styleBNavigation);
+                styleBPendingDestination = 0;
+                styleBPendingHandoff = false;
+                if (artistSearchNavigation != null) {
+                    artistSearchNavigation.pending = null;
+                    artistSearchNavigation.pendingSimilar = null;
+                }
+                updateContentTitle();
+            }
         }
         countersRequestGeneration++;
         countersLoading = false;
@@ -514,6 +562,7 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
         if (!sameAccount) {
             toolbarBadge.setVisibility(View.GONE);
             toolbarBadge.setText("");
+            if (styleBBottomBar != null) styleBBottomBar.setUnreadCount(0);
         }
     }
 
@@ -521,6 +570,7 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
         long count = (long) Math.max(0, messages) + Math.max(0, notifications);
         toolbarBadge.setVisibility(count > 0 ? View.VISIBLE : View.GONE);
         toolbarBadge.setText(String.valueOf(count));
+        if (styleBBottomBar != null) styleBBottomBar.setUnreadCount(messages);
         if (menuAdapter != null) menuAdapter.setNotificationCounters(messages, notifications);
     }
 
@@ -542,6 +592,7 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        if (com.vktea.pin.PinGuard.interceptExternal(this, intent)) return;
         setIntent(intent);
         com.vktea.audio.ArtistSearchRequest.Claim searchClaim =
                 com.vktea.audio.ArtistSearchRequest.consume(this, intent);
@@ -555,18 +606,37 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
             artistSearchNavigation.pending = null;
             artistSearchNavigation.pendingSimilar = similarClaim;
             deliverArtistSearch();
+        } else if (menu != null && ACTION_OPEN_MESSAGES.equals(intent.getAction())) {
+            intent.setAction(null);
+            if (styleBBottomBar != null) requestStyleBNavigation(R.id.menu_messages, false, false);
+            else showSection(R.id.menu_messages);
         } else if (menu != null && ACTION_OPEN_AUDIO.equals(intent.getAction())) {
             intent.setAction(null);
-            showSection(R.id.menu_audios);
+            if (styleBBottomBar != null) requestStyleBNavigation(R.id.menu_audios, false, false);
+            else showSection(R.id.menu_audios);
         }
     }
 
     @Override protected void onPostResume() {
         super.onPostResume();
-        deliverArtistSearch();
+        if (styleBBottomBar != null && styleBPendingDestination != 0) {
+            styleBNavigationHandler.removeCallbacks(styleBNavigation);
+            styleBNavigationHandler.post(styleBNavigation);
+        } else deliverArtistSearch();
     }
 
     private boolean deliverArtistSearch() {
+        if (artistSearchNavigation == null || (artistSearchNavigation.pending == null
+                && artistSearchNavigation.pendingSimilar == null) || menu == null
+                || getSupportFragmentManager().isStateSaved()) return false;
+        if (styleBBottomBar != null) {
+            requestStyleBNavigation(R.id.menu_audios, true, true);
+            return true;
+        }
+        return deliverArtistSearchNow();
+    }
+
+    private boolean deliverArtistSearchNow() {
         if (artistSearchNavigation == null || (artistSearchNavigation.pending == null
                 && artistSearchNavigation.pendingSimilar == null) || menu == null
                 || getSupportFragmentManager().isStateSaved()) return false;
@@ -594,6 +664,11 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
     @Override
     protected void onSaveInstanceState(Bundle outState) {
         outState.putInt(STATE_SECTION, currentId);
+        if (styleBPendingDestination != 0 && !styleBPendingHandoff) {
+            outState.putInt(STATE_B_DESTINATION, styleBPendingDestination);
+            outState.putBoolean(STATE_B_FORCE, styleBPendingForce);
+            outState.putLong(STATE_B_SESSION, Session.generation());
+        }
         super.onSaveInstanceState(outState);
     }
 
@@ -632,12 +707,14 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
             if (id == -100 || id == -101) {
                 feedSortRecent = id == -101;
                 toolbarTitle.setText(item.getTitle());
-                showSection(R.id.menu_news);
+                if (styleBBottomBar != null) requestStyleBNavigation(R.id.menu_news, true, false);
+                else showSection(R.id.menu_news);
                 return true;
             }
             feedListId = id;
             toolbarTitle.setText(item.getTitle());
-            showSection(R.id.menu_news);
+            if (styleBBottomBar != null) requestStyleBNavigation(R.id.menu_news, true, false);
+            else showSection(R.id.menu_news);
             return true;
         });
         popup.show();
@@ -698,7 +775,83 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
     @Override
     public void onMenuClick(MenuEntry entry) {
         drawer.closeDrawers();
-        showSection(entry.id);
+        if (styleBBottomBar != null) {
+            if (entry.id == R.id.menu_search) {
+                styleBNavigationHandler.removeCallbacks(styleBNavigation);
+                styleBPendingDestination = 0;
+                styleBPendingHandoff = false;
+                if (artistSearchNavigation != null) {
+                    artistSearchNavigation.pending = null;
+                    artistSearchNavigation.pendingSimilar = null;
+                }
+                showSection(entry.id);
+            } else requestStyleBNavigation(entry.id, false, false);
+        } else showSection(entry.id);
+    }
+
+    private void navigateStyleB(int destination) {
+        int section = destination == R.id.style_b_nav_feed ? R.id.menu_news
+                : destination == R.id.style_b_nav_media ? R.id.menu_audios
+                : destination == R.id.style_b_nav_messages ? R.id.menu_messages
+                : destination == R.id.style_b_nav_groups ? R.id.menu_groups
+                : destination == R.id.style_b_nav_profile ? R.id.style_b_nav_profile
+                : destination == R.id.menu_audios ? R.id.menu_audios : 0;
+        if (section != 0) requestStyleBNavigation(section, false, false);
+    }
+
+    /** Post outside FragmentManager callbacks: draining a manager from its own transaction is illegal. */
+    private void requestStyleBNavigation(int destination, boolean force, boolean handoff) {
+        if (!handoff && artistSearchNavigation != null) {
+            artistSearchNavigation.pending = null;
+            artistSearchNavigation.pendingSimilar = null;
+        }
+        styleBPendingDestination = destination;
+        styleBPendingForce = force;
+        styleBPendingHandoff = handoff;
+        styleBNavigationHandler.removeCallbacks(styleBNavigation);
+        styleBNavigationHandler.post(styleBNavigation);
+    }
+
+    private void runStyleBNavigation() {
+        if (isFinishing() || isDestroyed() || styleBBottomBar == null || styleBPendingDestination == 0) return;
+        androidx.fragment.app.FragmentManager manager = getSupportFragmentManager();
+        if (manager.isStateSaved()) return; // onPostResume will retry without losing the destination.
+        int destination = styleBPendingDestination;
+        boolean force = styleBPendingForce, handoff = styleBPendingHandoff;
+        styleBPendingDestination = 0;
+        styleBPendingHandoff = false;
+        manager.executePendingTransactions();
+        androidx.fragment.app.Fragment current = manager.findFragmentById(R.id.content);
+        if (destination == R.id.style_b_nav_profile) {
+            if (isOwnProfile(current)) return;
+            if (manager.getBackStackEntryCount() > 0) {
+                manager.popBackStackImmediate(null, androidx.fragment.app.FragmentManager.POP_BACK_STACK_INCLUSIVE);
+                if (isOwnProfile(manager.findFragmentById(R.id.content))) return;
+            }
+            openOwnProfile();
+            return;
+        }
+        if (manager.getBackStackEntryCount() > 0) {
+            manager.popBackStackImmediate(null, androidx.fragment.app.FragmentManager.POP_BACK_STACK_INCLUSIVE);
+        }
+        if (handoff) {
+            deliverArtistSearchNow();
+            return;
+        }
+        int section = destination;
+        current = manager.findFragmentById(R.id.content);
+        boolean alreadyShowing = section == R.id.menu_news && current instanceof com.vktea.feed.NewsFeedFragment
+                || section == R.id.menu_videos && current instanceof com.vktea.videos.VideosFragment
+                || section == R.id.menu_messages && current instanceof com.vktea.msg.DialogsFragment
+                || section == R.id.menu_groups && current instanceof com.vktea.groups.GroupsFragment
+                || section == R.id.menu_audios && current instanceof com.vktea.ui.AudioFragment;
+        if (alreadyShowing && !force) updateContentTitle();
+        else showSection(section);
+    }
+
+    private boolean isOwnProfile(@androidx.annotation.Nullable androidx.fragment.app.Fragment fragment) {
+        return fragment instanceof com.vktea.feed.ProfileFragment && fragment.getArguments() != null
+                && String.valueOf(fragment.getArguments().getLong("user_id")).equals(Session.getUserId(this));
     }
 
     private void showSection(int menuId) {
@@ -706,11 +859,15 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
     }
 
     private void showSection(int menuId, @androidx.annotation.Nullable com.vktea.ui.AudioFragment artistSearch) {
+        if (styleBBottomBar != null && menuId == R.id.menu_search) {
+            startActivity(new Intent(this, com.vktea.search.SearchActivity.class));
+            return;
+        }
         for (MenuEntry entry : menu) {
             if (entry.id == menuId) {
                 currentId = menuId;
+                if (styleBBottomBar != null) styleBBottomBar.setSelectedSection(menuId);
                 toolbarTitle.setText(menuId == R.id.menu_audios ? R.string.audio_my_music : entry.titleRes);
-                toolbarTitle.setTextSize(menuId == R.id.menu_audios ? 20 : 23);
                 menuAdapter.setSelectedId(menuId);
                 androidx.fragment.app.Fragment fragment;
                 if (menuId == R.id.menu_settings) {
@@ -821,6 +978,15 @@ public class MainActivity extends AppCompatActivity implements MenuEntry.Callbac
     }
 
     public void onMenuHeaderClick() {
+        if (styleBBottomBar != null) {
+            drawer.closeDrawers();
+            requestStyleBNavigation(R.id.style_b_nav_profile, false, false);
+            return;
+        }
+        openOwnProfile();
+    }
+
+    private void openOwnProfile() {
         String uid = Session.getUserId(this);
         if (uid != null) {
             openFragment(com.vktea.feed.ProfileFragment.newInstance(Long.parseLong(uid)),

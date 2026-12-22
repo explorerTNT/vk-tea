@@ -13,4 +13,11 @@
     <item name="menu_search" type="id" />
     <item name="menu_docs" type="id" />
     <item name="menu_settings" type="id" />
+    <item name="style_b_music_library_tab" type="id" />
+    <item name="style_b_music_recommendations_tab" type="id" />
+    <item name="style_b_music_offline_tab" type="id" />
+    <item name="style_b_music_playlists_tab" type="id" />
+    <item name="style_b_playlist_header" type="id" />
+    <item name="style_b_playlist_play" type="id" />
+    <item name="style_b_playlist_description" type="id" />
 </resources>

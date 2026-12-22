@@ -12,6 +12,8 @@ import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.vktea.R;
+import com.vktea.ui.AppearanceSettings;
+import com.vktea.ui.StyleBCards;
 import com.vktea.msg.MessageAvatars;
 
 import java.text.NumberFormat;
@@ -55,7 +57,13 @@ public final class GroupsAdapter extends RecyclerView.Adapter<GroupsAdapter.Hold
     }
 
     @NonNull @Override public Holder onCreateViewHolder(@NonNull ViewGroup parent, int type) {
-        return new Holder(LayoutInflater.from(parent.getContext()).inflate(R.layout.item_group, parent, false));
+        View item = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_group, parent, false);
+        if (AppearanceSettings.isStyleB(parent.getContext())) {
+            StyleBCards.card(item, true, 12, 4);
+            // The individual card replaces the old full-width separator.
+            ((ViewGroup) item).getChildAt(1).setVisibility(View.GONE);
+        }
+        return new Holder(item);
     }
 
     @Override public void onBindViewHolder(@NonNull Holder holder, int position) {

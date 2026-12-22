@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_message_notifications_heading">Сообщения</string>
+    <string name="settings_message_notifications_title">Фоновые уведомления о сообщениях</string>
+    <string name="settings_message_notifications_details">Android проверяет сообщения не чаще чем раз в 15 минут и может задерживать проверку. Уведомления приходят только для последнего сообщения в недавнем диалоге, если оно входящее и не прочитано. Первая проверка не показывает старые сообщения.</string>
+    <string name="settings_message_notifications_blocked">Уведомления отключены в настройках Android. Разрешите их для VK Tea.</string>
+    <string name="settings_message_notifications_sign_in">Для уведомлений нужен активный аккаунт VK.</string>
+    <string name="settings_message_notifications_waiting_sign_in">Уведомления приостановлены до входа в аккаунт.</string>
+    <string name="settings_message_notifications_error">Не удалось включить фоновые уведомления.</string>
+</resources>
