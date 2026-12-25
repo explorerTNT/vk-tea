@@ -2,10 +2,10 @@ name: Build
 
 on:
   push:
-    branches: [ main ]
+    branches: [ main, stage, dev ]
     paths-ignore: [ 'site/**' ]
   pull_request:
-    branches: [ main ]
+    branches: [ main, stage, dev ]
     paths-ignore: [ 'site/**' ]
   workflow_dispatch:
 
