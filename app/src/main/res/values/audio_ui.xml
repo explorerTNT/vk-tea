@@ -29,4 +29,5 @@
     <string name="audio_export_done">Аудиозапись сохранена</string>
     <string name="audio_export_failed">Не удалось сохранить аудиозапись</string>
     <string name="audio_mini_open">Открыть плеер</string>
+    <string name="audio_mini_dismiss">Скрыть плеер</string>
 </resources>
