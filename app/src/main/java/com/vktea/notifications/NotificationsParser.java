@@ -23,7 +23,7 @@ final class NotificationsParser {
             JSONObject row = rows.optJSONObject(i);
             if (row == null) continue;
             if ("notifications_unified_notification".equals(row.optString("inner_type", ""))) {
-                NotificationEvent unified = unified(row);
+                NotificationEvent unified = unified(row, people);
                 if (unified != null) events.add(unified);
                 continue;
             }
@@ -85,11 +85,19 @@ final class NotificationsParser {
      * header = "Сообщество '''[club123|Имя]''' опубликовало запись [url|заголовок]",
      * footer = "{date}" или текст, action.url = цель перехода.
      */
-    private static NotificationEvent unified(JSONObject row) {
+    private static NotificationEvent unified(JSONObject row, Map<Long, Person> people) {
         String header = plain(row.optString("header", ""));
         String footer = plain(row.optString("footer", ""));
         if (header.isEmpty() && footer.isEmpty()) return null;
         String actor = firstLinkTitle(row.optString("header", ""));
+        // Аватар берём у автора из заголовка ([club1|Имя] или [id1|Имя]); иначе его выдаёт адрес цели.
+        long actorId = firstLinkId(row.optString("header", ""));
+        JSONObject action = row.optJSONObject("action");
+        String candidate = action == null ? "" : action.optString("url", "");
+        if (actorId == 0) actorId = ownerFromUrl(candidate);
+        Person person = people.get(actorId);
+        if (actor.isEmpty() && person != null) actor = person.name;
+        String photo = person == null ? "" : person.photo;
         // текст = header без ведущей ссылки на автора (иначе дублируется с именем)
         String text = header;
         if (!actor.isEmpty() && header.contains(actor)) {
@@ -98,14 +106,28 @@ final class NotificationsParser {
         }
         String parent = footer.equals("{date}") ? "" : footer;
         String url = "";
-        JSONObject action = row.optJSONObject("action");
-        if (action != null) {
-            String candidate = action.optString("url", "");
-            HttpUrl parsed = NotificationTarget.safeUrl(candidate);
-            if (parsed != null) url = parsed.toString();
-        }
+        HttpUrl parsed = NotificationTarget.safeUrl(candidate);
+        if (parsed != null) url = parsed.toString();
         return new NotificationEvent(row.optString("icon_type", "unified"),
-                row.optLong("date", 0), actor, "", text, parent, url);
+                row.optLong("date", 0), actor, photo, text, parent, url);
+    }
+
+    private static final java.util.regex.Pattern LINK_ID =
+            java.util.regex.Pattern.compile("\\[(?:club|public|event|id)(-?\\d+)\\|");
+    private static final java.util.regex.Pattern URL_OWNER =
+            java.util.regex.Pattern.compile("vk\\.com/(?:wall|photo|video|topic|clip)(-?\\d+)_");
+
+    /** Идентификатор автора: у сообществ он отрицательный, как во всех ответах VK. */
+    static long firstLinkId(String value) {
+        java.util.regex.Matcher link = LINK_ID.matcher(value);
+        if (!link.find()) return 0;
+        long id = Long.parseLong(link.group(1));
+        return link.group().startsWith("[id") ? id : -Math.abs(id);
+    }
+
+    static long ownerFromUrl(String value) {
+        java.util.regex.Matcher owner = URL_OWNER.matcher(value == null ? "" : value);
+        return owner.find() ? Long.parseLong(owner.group(1)) : 0;
     }
 
     /** Убирает разметку: '''жирный''', [id|текст] -> текст. */

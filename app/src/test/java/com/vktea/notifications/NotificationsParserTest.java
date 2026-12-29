@@ -54,6 +54,23 @@ public class NotificationsParserTest {
         assertEquals("", page.items.get(1).url); assertEquals("", page.items.get(2).url);
     }
 
+    @Test public void unifiedFeedbackTakesTheCommunityAvatarFromTheHeaderLink() throws Exception {
+        String photo = "https://sun1.vk.userapi.com/g100.jpg";
+        EventPage page = NotificationsParser.parse(new JSONObject("{\"response\":{\"groups\":["
+                + "{\"id\":123,\"name\":\"Чайный клуб\",\"photo_100\":\"" + photo + "\"}],\"profiles\":["
+                + "{\"id\":7,\"first_name\":\"Анна\",\"last_name\":\"С.\",\"photo_50\":\"https://sun2.vk.userapi.com/p50.jpg\"}],\"items\":["
+                + "{\"inner_type\":\"notifications_unified_notification\",\"date\":1700000000,"
+                + "\"header\":\"Сообщество '''[club123|Чайный клуб]]''' опубликовало запись [url|Новый сбор]\",\"footer\":\"{date}\","
+                + "\"action\":{\"url\":\"https://vk.com/wall-123_456\"}},"
+                + "{\"inner_type\":\"notifications_unified_notification\",\"date\":1700000001,\"header\":\"Ответ\","
+                + "\"action\":{\"url\":\"https://m.vk.com/wall7_42\"}}]}}"));
+        assertEquals("Чайный клуб", page.items.get(0).actorName);
+        assertEquals(photo, page.items.get(0).actorPhoto);
+        // Без ссылки на автора в заголовке его выдаёт адрес цели: стена пользователя 7.
+        assertEquals("Анна С.", page.items.get(1).actorName);
+        assertEquals("https://sun2.vk.userapi.com/p50.jpg", page.items.get(1).actorPhoto);
+    }
+
     @Test public void legacyMediaParentPreservesValidAccessKeysWithoutInventingAUrl() throws Exception {
         EventPage page = NotificationsParser.parse(new JSONObject("{\"response\":{\"items\":["
                 + "{\"type\":\"comment_photo\",\"parent\":{\"owner_id\":-1,\"id\":8,\"access_key\":\"photo_key\"}},"
