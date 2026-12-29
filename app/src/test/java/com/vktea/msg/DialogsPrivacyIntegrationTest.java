@@ -58,6 +58,10 @@ public class DialogsPrivacyIntegrationTest {
         DialogsAdapter.DialogViewHolder holder = adapter.onCreateViewHolder(list, 0);
         adapter.onBindViewHolder(holder, 0);
         assertTrue(holder.itemView.performLongClick());
+        // Классика: как в Coffee, долгое нажатие сначала предлагает поиск по чату или приватность.
+        AlertDialog chooser = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertEquals(2, chooser.getListView().getAdapter().getCount());
+        chooser.getListView().performItemClick(chooser.getListView().getChildAt(1), 1, 1);
         AlertDialog dialog = (AlertDialog) ShadowDialog.getLatestDialog();
         assertNotNull(dialog);
         assertTrue(dialog.isShowing());

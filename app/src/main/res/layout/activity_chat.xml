@@ -66,6 +66,16 @@
             </LinearLayout>
 
             <ImageButton
+                android:id="@+id/chat_search"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                android:contentDescription="@string/chat_info_search"
+                android:src="@drawable/ic_menu_search"
+                android:visibility="gone"
+                app:tint="@color/text_on_color" />
+
+            <ImageButton
                 android:id="@+id/chat_privacy"
                 android:layout_width="48dp"
                 android:layout_height="48dp"

@@ -20,4 +20,5 @@
     <item name="style_b_playlist_header" type="id" />
     <item name="style_b_playlist_play" type="id" />
     <item name="style_b_playlist_description" type="id" />
+    <item name="chat_menu_attachments" type="id" />
 </resources>

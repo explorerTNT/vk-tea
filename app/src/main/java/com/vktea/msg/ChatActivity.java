@@ -70,6 +70,8 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
     private TextView stateText;
     private View retry;
     private ImageView peerAvatar;
+    /** Меню «···» шапки: держим, чтобы закрыть его вместе с экраном. */
+    private androidx.appcompat.widget.PopupMenu privacyMenu;
     private TextView peerName;
     private TextView peerStatus;
     private MessageForwarder forwarder;
@@ -329,7 +331,7 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
         privacy.setEnabled(peerId != 0);
         privacy.setOnClickListener(v -> {
             if (!synchronizeSession()) return;
-            androidx.appcompat.widget.PopupMenu menu = new androidx.appcompat.widget.PopupMenu(this, v);
+            androidx.appcompat.widget.PopupMenu menu = privacyMenu = new androidx.appcompat.widget.PopupMenu(this, v);
             menu.getMenu().add(R.string.chat_privacy_title).setOnMenuItemClickListener(item -> {
                 if (synchronizeSession()) ChatPrivacyDialog.show(this, sessionUser, sessionGeneration, peerId);
                 return true;
@@ -347,14 +349,26 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
                     return true;
                 });
             }
+            // Coffee: в меню диалога есть «Вложения»; в классике для личной переписки это единственный вход.
+            if (!com.vktea.ui.AppearanceSettings.isStyleB(this)) {
+                menu.getMenu().add(0, R.id.chat_menu_attachments, 0, R.string.chat_info_attachments)
+                        .setOnMenuItemClickListener(item -> {
+                    if (synchronizeSession()) openAttachments();
+                    return true;
+                });
+            }
             menu.show();
         });
         peerAvatar = findViewById(R.id.chat_peer_avatar);
         peerName = findViewById(R.id.chat_peer_name);
         peerStatus = findViewById(R.id.chat_peer_status);
-        // Coffee: тап по шапке открывает страницу собеседника (не для бесед).
+        // Coffee: тап по шапке открывает страницу собеседника (не для бесед). Беседа открывает
+        // её сведения, в современной теме сведения есть и у личной переписки.
         View header = peerName.getParent() instanceof View ? (View) peerName.getParent() : null;
-        if (header != null) header.setOnClickListener(v -> openAuthorProfile(peerId));
+        if (header != null) header.setOnClickListener(v -> openPeerInfo());
+        View headerSearch = findViewById(R.id.chat_search);
+        if (headerSearch != null)
+            headerSearch.setOnClickListener(v -> { if (synchronizeSession()) openChatSearch(); });
         String title = getIntent().getStringExtra(EXTRA_TITLE);
         if (isSelfChat) {
             peerName.setText(R.string.favorites);
@@ -485,6 +499,8 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
         int[] icons = {R.id.chat_attach, R.id.chat_stickers, R.id.chat_voice, R.id.chat_send};
         for (int id : icons) androidx.core.widget.ImageViewCompat.setImageTintList(findViewById(id), light);
         findViewById(R.id.chat_send).setBackgroundResource(R.drawable.style_b_chat_send);
+        // Поиск по чату в современной теме живёт в шапке рядом с меню.
+        findViewById(R.id.chat_search).setVisibility(View.VISIBLE);
         ((TextView) findViewById(R.id.chat_peer_status)).setTextColor(0xFFD4C8DC);
         ((TextView) findViewById(R.id.chat_state_text)).setTextColor(0xFFD4C8DC);
         ((TextView) findViewById(R.id.chat_pinned_text)).setTextColor(text);
@@ -866,6 +882,7 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
 
     @Override protected void onDestroy() {
         visibleReadEligible = false;
+        if (privacyMenu != null) privacyMenu.dismiss();
         readHandler.removeCallbacks(delayedVisibleRead);
         clearPendingVisibleRead();
         getSharedPreferences("settings", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(privacyUpdates);
@@ -1511,6 +1528,31 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
         if (fromId == 0 || fromId >= 2_000_000_000L) return;
         startActivity(new Intent(this, com.vktea.MainActivity.class)
                 .putExtra(com.vktea.MainActivity.EXTRA_OPEN_PROFILE, fromId));
+    }
+
+    private void openPeerInfo() {
+        if (peerId == 0 || !synchronizeSession()) return;
+        if (peerId >= 2_000_000_000L || com.vktea.ui.AppearanceSettings.isStyleB(this)) openChatInfo();
+        else openAuthorProfile(peerId);
+    }
+
+    /** Границы для офлайн-проверок: сведения о беседе и поиск открываются без сети. */
+    protected void openChatInfo() {
+        startActivity(new Intent(this, com.vktea.msg.info.ChatInfoActivity.class)
+                .putExtra(com.vktea.msg.info.ChatInfoActivity.EXTRA_PEER_ID, peerId)
+                .putExtra(com.vktea.msg.info.ChatInfoActivity.EXTRA_TITLE, peerName.getText()));
+    }
+
+    protected void openChatSearch() {
+        startActivity(new Intent(this, com.vktea.msg.info.ChatSearchActivity.class)
+                .putExtra(com.vktea.msg.info.ChatSearchActivity.EXTRA_PEER_ID, peerId)
+                .putExtra(com.vktea.msg.info.ChatSearchActivity.EXTRA_TITLE, peerName.getText()));
+    }
+
+    /** Граница для офлайн-проверок: «Вложения» диалога в классической теме. */
+    protected void openAttachments() {
+        startActivity(new Intent(this, com.vktea.msg.info.ChatAttachmentsActivity.class)
+                .putExtra(com.vktea.msg.info.ChatAttachmentsActivity.EXTRA_PEER_ID, peerId));
     }
 
     private void confirmDelete(List<ChatMessage> targets) {

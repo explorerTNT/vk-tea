@@ -127,11 +127,7 @@ public class DialogsFragment extends Fragment {
         }
         list.setLayoutManager(new LinearLayoutManager(requireContext()));
         adapter = new DialogsAdapter();
-        adapter.setPrivacyListener(dialog -> {
-            if (!isAdded()) return;
-            if (Session.generation() != sessionGeneration) { onSessionChanged(); return; }
-            if (!sessionRevoked) ChatPrivacyDialog.show(requireContext(), sessionUser, sessionGeneration, dialog.peerId);
-        });
+        adapter.setPrivacyListener(this::onDialogLongPressed);
         list.setAdapter(adapter);
         com.vktea.util.RecyclerSteady.steady(list);
         refresh.setOnRefreshListener(this::load);
@@ -140,6 +136,36 @@ public class DialogsFragment extends Fragment {
     }
 
     protected DialogsSnapshotStore createSnapshotStore() { return new AsyncDialogsSnapshotStore(requireContext()); }
+
+    /** Долгое нажатие на диалог: в классике Coffee предлагало действия списком, в современной теме сразу приватность. */
+    private void onDialogLongPressed(Dialog dialog) {
+        if (!isAdded()) return;
+        if (Session.generation() != sessionGeneration) { onSessionChanged(); return; }
+        if (sessionRevoked) return;
+        if (!com.vktea.ui.AppearanceSettings.isStyleB(requireContext())) {
+            String name = dialog.title == null || dialog.title.trim().isEmpty()
+                    ? getString(R.string.chat_search_title) : dialog.title.trim();
+            new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                    .setItems(new String[]{getString(R.string.chat_search_in_dialog, name),
+                            getString(R.string.chat_privacy)}, (menu, which) -> {
+                        if (!isAdded()) return;
+                        if (Session.generation() != sessionGeneration) { onSessionChanged(); return; }
+                        if (which == 0) openChatSearch(dialog);
+                        else if (!sessionRevoked)
+                            ChatPrivacyDialog.show(requireContext(), sessionUser, sessionGeneration, dialog.peerId);
+                    })
+                    .show();
+            return;
+        }
+        ChatPrivacyDialog.show(requireContext(), sessionUser, sessionGeneration, dialog.peerId);
+    }
+
+    /** Граница для офлайн-проверок: поиск по чату открывается без сети. */
+    protected void openChatSearch(Dialog dialog) {
+        startActivity(new android.content.Intent(requireContext(), com.vktea.msg.info.ChatSearchActivity.class)
+                .putExtra(com.vktea.msg.info.ChatSearchActivity.EXTRA_PEER_ID, dialog.peerId)
+                .putExtra(com.vktea.msg.info.ChatSearchActivity.EXTRA_TITLE, dialog.title));
+    }
 
     private void setOffline(boolean offline) {
         if (offlineNotice != null) {
