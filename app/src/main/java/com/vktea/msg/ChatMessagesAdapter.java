@@ -361,6 +361,9 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
             holder.avatar.setImageResource(R.drawable.chat_avatar_placeholder);
             holder.avatar.setContentDescription(message.author);
             if (endOfGroup && !message.avatar.isEmpty()) images.load(holder.avatar, message.avatar, true, null);
+            // Coffee ChatMessageHolder: the sender photo opens the author's profile (incoming group rows only).
+            holder.avatar.setOnClickListener(endOfGroup && callback != null && message.fromId != 0
+                    ? v -> callback.onAuthorClicked(message.fromId) : null);
         }
         for (ChatAttachment attachment : message.attachments) addAttachment(holder.attachments, holder.text, attachment);
         holder.attachments.setVisibility(holder.attachments.getChildCount() == 0 ? View.GONE : View.VISIBLE);

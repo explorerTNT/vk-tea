@@ -636,6 +636,21 @@ public class ChatMessagesAdapterTest {
         return holder;
     }
 
+    @Test public void senderAvatarOpensTheAuthorProfileLikeInCoffee() {
+        Context context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VKTea);
+        ChatMessagesAdapter.Holder holder = adapter.onCreateViewHolder(new FrameLayout(context), 0);
+        adapter.replaceAll(Arrays.asList(message(false, 7, "Первое"), message(false, 8, "Второе")));
+        adapter.onBindViewHolder(holder, 0);
+        // A row in the middle of a group hides the photo; only the last row of a group opens the profile.
+        assertEquals(View.INVISIBLE, holder.avatar.getVisibility());
+        assertFalse(holder.avatar.performClick());
+        assertTrue(authorClicks.isEmpty());
+        adapter.onBindViewHolder(holder, 1);
+        assertEquals(View.VISIBLE, holder.avatar.getVisibility());
+        assertTrue(holder.avatar.performClick());
+        assertEquals(Collections.singletonList(42L), authorClicks);
+    }
+
     private static void measure(View view, int widthDp) {
         view.measure(View.MeasureSpec.makeMeasureSpec(dp(view.getContext(), widthDp), View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
