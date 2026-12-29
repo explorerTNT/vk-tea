@@ -103,19 +103,8 @@ public class DialogsAdapter extends RecyclerView.Adapter<DialogsAdapter.DialogVi
                 ? (dialog.unreadCount > 999 ? "999+" : String.valueOf(dialog.unreadCount)) : "");
         if (AppearanceSettings.isStyleB(holder.itemView.getContext())) holder.unread.setTextColor(0xFF1B1027);
         boolean group = dialog.peerId < 0 || dialog.peerId >= 2000000000L;
-        if (dialog.peerId != 0 && dialog.peerId == DialogsParser.selfId()) {
-            int pad = (int) android.util.TypedValue.applyDimension(
-                    android.util.TypedValue.COMPLEX_UNIT_DIP, 7,
-                    holder.itemView.getResources().getDisplayMetrics());
-            holder.avatar.setPadding(pad, pad, pad, pad);
-            holder.avatar.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
-            holder.avatar.setImageResource(R.drawable.ic_favorites);
-        } else {
-            holder.avatar.setPadding(0, 0, 0, 0);
-            holder.avatar.setScaleType(android.widget.ImageView.ScaleType.CENTER_CROP);
-            if (images == null) MessageAvatars.bind(holder.avatar, dialog.photo, group);
-            else MessageAvatars.bind(holder.avatar, dialog.photo, group, images);
-        }
+        if (images == null) MessageAvatars.bindDialog(holder.avatar, dialog.peerId, dialog.photo, group);
+        else MessageAvatars.bindDialog(holder.avatar, dialog.peerId, dialog.photo, group, images);
         holder.itemView.setOnLongClickListener(offline || privacyListener == null ? null : v -> {
             if (offline || session != Session.generation() || !dialogs.contains(dialog) || privacyListener == null) return true;
             privacyListener.onPrivacyRequested(dialog);

@@ -68,6 +68,53 @@ public class MessageAvatarsTest {
         assertFalse(target.getDrawable() instanceof ColorDrawable);
     }
 
+    @Test public void selfChatIsDrawnAsTheBookmarkGlyphEvenWithAnAccountPhoto() {
+        android.content.Context context = RuntimeEnvironment.getApplication();
+        long previous = DialogsParser.selfId();
+        DialogsParser.setSelfId(0);
+        com.vktea.auth.Session.save(context, "synthetic-token", "42");
+        try {
+            ImageView target = new ImageView(context);
+            FakeImages images = new FakeImages();
+            MessageAvatars.bindDialog(target, 42, "https://example.invalid/me.jpg", false, images);
+            assertEquals(Arrays.asList("clear"), images.operations);
+            assertEquals(Math.round(7 * context.getResources().getDisplayMetrics().density), target.getPaddingLeft());
+            assertEquals(ImageView.ScaleType.FIT_CENTER, target.getScaleType());
+            assertNotNull(target.getDrawable());
+            assertFalse(target.getDrawable() instanceof ColorDrawable);
+
+            MessageAvatars.bindDialog(target, 77, "https://example.invalid/peer.jpg", false, images);
+            assertEquals(0, target.getPaddingLeft());
+            assertEquals(ImageView.ScaleType.CENTER_CROP, target.getScaleType());
+            assertEquals("load:https://example.invalid/peer.jpg", images.operations.get(images.operations.size() - 1));
+        } finally {
+            com.vktea.auth.Session.clear(context);
+            DialogsParser.setSelfId(previous);
+        }
+    }
+
+    @Test public void selfChatFallsBackToTheSessionAccountWhenTheParserIdIsUnknown() {
+        android.content.Context context = RuntimeEnvironment.getApplication();
+        long previous = DialogsParser.selfId();
+        DialogsParser.setSelfId(0);
+        com.vktea.auth.Session.save(context, "synthetic-token", "42", "");
+        try {
+            assertTrue(DialogsParser.isSelfChat(context, 42));
+            assertFalse(DialogsParser.isSelfChat(context, 43));
+            assertFalse(DialogsParser.isSelfChat(context, 0));
+        } finally {
+            com.vktea.auth.Session.clear(context);
+            DialogsParser.setSelfId(previous);
+        }
+        DialogsParser.setSelfId(7);
+        try {
+            assertTrue(DialogsParser.isSelfChat(null, 7));
+            assertFalse(DialogsParser.isSelfChat(null, 8));
+        } finally {
+            DialogsParser.setSelfId(previous);
+        }
+    }
+
     static final class FakeImages implements MessageAvatars.Images {
         final List<String> operations = new ArrayList<>();
         int lastPlaceholder;

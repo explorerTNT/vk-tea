@@ -311,7 +311,7 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
         sessionGeneration = initialSession.generation;
         sessionUser = initialSession.userId;
         Session.addChangeListener(sessionUpdates);
-        isSelfChat = peerId != 0 && peerId == DialogsParser.selfId();
+        isSelfChat = DialogsParser.isSelfChat(this, peerId);
         Toolbar toolbar = findViewById(R.id.chat_toolbar);
         setSupportActionBar(toolbar);
         if (getSupportActionBar() != null) {

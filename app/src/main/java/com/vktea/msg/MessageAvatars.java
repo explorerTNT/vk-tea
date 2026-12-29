@@ -29,6 +29,32 @@ public final class MessageAvatars {
         bind(target, url, group, GLIDE);
     }
 
+    /** «Избранное» (the chat with yourself) is drawn as the bookmark glyph, never as the account photo. */
+    public static void bindFavorites(ImageView target) { favorites(target, GLIDE); }
+
+    /** Dialog rows: «Избранное» shows the bookmark glyph, every other peer shows its photo. */
+    public static void bindDialog(ImageView target, long peerId, String url, boolean group) {
+        bindDialog(target, peerId, url, group, GLIDE);
+    }
+
+    static void bindDialog(ImageView target, long peerId, String url, boolean group, Images images) {
+        if (DialogsParser.isSelfChat(target.getContext(), peerId)) {
+            favorites(target, images);
+            return;
+        }
+        target.setPadding(0, 0, 0, 0);
+        target.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        bind(target, url, group, images);
+    }
+
+    private static void favorites(ImageView target, Images images) {
+        images.clear(target);
+        int pad = Math.round(7 * target.getResources().getDisplayMetrics().density);
+        target.setPadding(pad, pad, pad, pad);
+        target.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        target.setImageResource(R.drawable.ic_favorites);
+    }
+
     static void bind(ImageView target, String url, boolean group, Images images) {
         images.clear(target);
         int placeholder = group ? R.drawable.message_avatar_group : R.drawable.chat_avatar_placeholder;

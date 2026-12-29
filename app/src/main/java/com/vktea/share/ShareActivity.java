@@ -37,6 +37,7 @@ import com.google.android.material.bottomsheet.BottomSheetDialog;
 import com.google.android.material.color.MaterialColors;
 import com.vktea.R;
 import com.vktea.feed.PhotoSocialError;
+import com.vktea.msg.DialogsParser;
 import com.vktea.msg.MessageAvatars;
 
 import java.util.List;
@@ -261,7 +262,8 @@ public class ShareActivity extends com.vktea.ui.TeaActivity {
             cell.setPadding(dp(2), dp(4), dp(2), dp(8)); cell.setClickable(true); cell.setFocusable(true);
             ImageView avatar = new ImageView(this); avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             cell.addView(avatar, new LinearLayout.LayoutParams(dp(64), dp(64)));
-            bindAvatar(avatar, target.photo, target.id < 0 || target.id >= 2_000_000_000L);
+            if (DialogsParser.isSelfChat(this, target.id)) MessageAvatars.bindFavorites(avatar);
+            else bindAvatar(avatar, target.photo, target.id < 0 || target.id >= 2_000_000_000L);
             TextView title = new TextView(this); title.setText(target.title); title.setTextColor(MaterialColors.getColor(this, R.attr.teaAlmostBlack, 0xff424446)); title.setTextSize(12);
             title.setGravity(Gravity.CENTER); title.setMaxLines(2); title.setEllipsize(TextUtils.TruncateAt.END); title.setPadding(0, dp(6), 0, 0);
             cell.addView(title, new LinearLayout.LayoutParams(-1, -2));
@@ -278,7 +280,8 @@ public class ShareActivity extends com.vktea.ui.TeaActivity {
             row.setBackgroundResource(ripple.resourceId);
             ImageView avatar = new ImageView(this); avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             row.addView(avatar, new LinearLayout.LayoutParams(dp(48), dp(48)));
-            bindAvatar(avatar, target.photo, !dialog || target.id < 0 || target.id >= 2_000_000_000L);
+            if (DialogsParser.isSelfChat(this, target.id)) MessageAvatars.bindFavorites(avatar);
+            else bindAvatar(avatar, target.photo, !dialog || target.id < 0 || target.id >= 2_000_000_000L);
             TextView name = new TextView(this); name.setText(target.title); name.setTextColor(MaterialColors.getColor(this, R.attr.teaAlmostBlack, 0xff2e3033)); name.setTextSize(16); name.setPadding(dp(12), 0, 0, 0);
             row.addView(name, new LinearLayout.LayoutParams(0, -2, 1));
             row.setOnClickListener(view -> { hideKeyboard(); expandedForInput = false; model.selectTarget(target); });

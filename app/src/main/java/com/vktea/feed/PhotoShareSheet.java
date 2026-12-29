@@ -161,7 +161,7 @@ public final class PhotoShareSheet {
             cell.setFocusable(true); cell.setClickable(true);
             ImageView avatar = new ImageView(context); avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             cell.addView(avatar, new LinearLayout.LayoutParams(dp(56), dp(56)));
-            MessageAvatars.bind(avatar, recipient.photo, recipient.peerId < 0 || recipient.peerId > 2_000_000_000L);
+            MessageAvatars.bindDialog(avatar, recipient.peerId, recipient.photo, recipient.peerId < 0 || recipient.peerId > 2_000_000_000L);
             TextView name = new TextView(context); name.setText(recipient.title); name.setTextSize(12); name.setMaxLines(2);
             name.setGravity(Gravity.CENTER); name.setPadding(0, dp(6), 0, 0); cell.addView(name, new LinearLayout.LayoutParams(-1, -2));
             cell.setOnClickListener(view -> model.selectRecipient(recipient)); rows.addView(cell, new LinearLayout.LayoutParams(dp(84), -2));

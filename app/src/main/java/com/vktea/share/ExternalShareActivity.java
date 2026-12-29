@@ -185,7 +185,7 @@ public class ExternalShareActivity extends com.vktea.ui.TeaActivity {
             item.setClickable(true); item.setFocusable(true);
             ImageView avatar = new ImageView(this); avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             item.addView(avatar, new LinearLayout.LayoutParams(dp(44), dp(44)));
-            MessageAvatars.bind(avatar, target.photo, target.id < 0 || target.id >= 2_000_000_000L || model.kind == Kind.COMMUNITY);
+            MessageAvatars.bindDialog(avatar, target.id, target.photo, target.id < 0 || target.id >= 2_000_000_000L || model.kind == Kind.COMMUNITY);
             TextView title = label(target.title, 16); title.setPadding(dp(12), 0, 0, 0); item.addView(title);
             item.setOnClickListener(v -> model.select(target)); targets.addView(item);
             if (com.vktea.ui.AppearanceSettings.isStyleB(this)) com.vktea.ui.StyleBCards.card(item, false, 0, 4);

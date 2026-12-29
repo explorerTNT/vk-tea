@@ -1,5 +1,9 @@
 package com.vktea.msg;
 
+import android.content.Context;
+
+import com.vktea.auth.Session;
+
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -71,6 +75,16 @@ public final class DialogsParser {
 
     public static long selfId() {
         return selfId;
+    }
+
+    /** «Избранное»: the parser id is set only after the dialogs load, so the session account is the fallback. */
+    public static boolean isSelfChat(Context context, long peerId) {
+        if (peerId == 0) return false;
+        if (isSelf(peerId)) return true;
+        String user = context == null ? null : Session.getUserId(context);
+        if (user == null || user.isEmpty()) return false;
+        try { return peerId == Long.parseLong(user); }
+        catch (NumberFormatException ignored) { return false; }
     }
 
     private static long peerId(JSONObject message, JSONObject conversation) {
