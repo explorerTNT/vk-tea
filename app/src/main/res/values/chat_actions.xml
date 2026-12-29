@@ -10,6 +10,7 @@
     <string name="chat_text_copied">Текст скопирован в буфер обмена</string>
     <string name="chat_reply_attached_author">Ответ · %1$s</string>
     <string name="chat_editing">Редактирование сообщения</string>
+    <string name="chat_edit_failed_code">Не удалось изменить сообщение (код VK %1$d)</string>
     <string name="chat_delete_title">Удалить сообщения</string>
     <string name="chat_delete_confirm_one">Вы действительно хотите удалить это сообщение?</string>
     <string name="chat_delete_confirm_many">Вы действительно хотите удалить %1$d сообщений?</string>

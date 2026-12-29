@@ -147,17 +147,35 @@ final class MessageForwarder implements AutoCloseable {
         execute("messages.send", args, true, callback);
     }
 
-    /** messages.edit с сохранением пересылок, как в Coffee MessagesEdit. */
-    void editMessage(long peerId, long messageId, String text, Callback callback) {
-        if (peerId == 0 || messageId <= 0 || text == null || text.trim().isEmpty()) {
+    /** messages.edit: вложения пересылаются, иначе VK затирает их (как в Coffee MessagesEdit). */
+    void editMessage(long peerId, ChatMessage message, String text, Callback callback) {
+        if (peerId == 0 || message == null || message.id <= 0 || text == null || text.trim().isEmpty()) {
             callback.failed(); return;
         }
         LinkedHashMap<String, String> args = new LinkedHashMap<>();
         args.put("peer_id", Long.toString(peerId));
-        args.put("message_id", Long.toString(messageId));
+        args.put("message_id", Long.toString(message.id));
         args.put("message", text);
-        args.put("keep_forward_messages", "1");
+        String attachments = keptAttachments(message);
+        if (!attachments.isEmpty()) args.put("attachment", attachments);
+        if (!message.forwarded.isEmpty()) args.put("keep_forward_messages", "1");
         execute("messages.edit", args, true, callback);
+    }
+
+    /** Медиа, которые VK принимает обратно в формате <type><owner_id>_<media_id>[_<access_key>]. */
+    static String keptAttachments(ChatMessage message) {
+        StringBuilder result = new StringBuilder();
+        for (ChatAttachment attachment : message.attachments) {
+            String type = attachment.type;
+            boolean media = "photo".equals(type) || "video".equals(type) || "audio".equals(type)
+                    || "doc".equals(type) || "wall".equals(type);
+            if (!media || attachment.ownerId == 0 || attachment.id == 0) continue;
+            if (result.length() > 0) result.append(',');
+            result.append(type).append(attachment.ownerId).append('_').append(attachment.id);
+            if (attachment.accessKey != null && !attachment.accessKey.isEmpty())
+                result.append('_').append(attachment.accessKey);
+        }
+        return result.toString();
     }
 
     /** messages.delete; ошибка 924 означает отказ удаления для всех. */

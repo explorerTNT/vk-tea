@@ -31,6 +31,7 @@ import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.LooperMode;
+import org.robolectric.shadows.ShadowToast;
 import org.robolectric.util.ReflectionHelpers;
 
 import java.util.Collections;
@@ -422,6 +423,26 @@ public class ChatActivityTest {
         shadowOf(Looper.getMainLooper()).idle();
         assertEquals("Earlier draft", input.getText().toString());
         assertEquals(View.GONE, activity.findViewById(R.id.chat_context_bar).getVisibility());
+    }
+
+    @Test public void vkEditErrorKeepsTheEditorAndShowsTheCode() throws Exception {
+        open(42);
+        deliver("{\"response\":{\"items\":[]}}");
+        activity.useRealSend = true;
+        EditText input = activity.findViewById(R.id.chat_input);
+        attach("startEditing", syntheticMessage(15, "Old message"));
+        input.setText("Edited message");
+        View send = activity.findViewById(R.id.chat_send);
+        send.performClick();
+        assertEquals(1, activity.editCalls);
+        activity.editing.apiError(920);
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals("Edited message", input.getText().toString());
+        assertEquals(View.VISIBLE, activity.findViewById(R.id.chat_context_bar).getVisibility());
+        assertTrue(send.isEnabled());
+        String toast = ShadowToast.getTextOfLatestToast();
+        assertNotNull(toast);
+        assertTrue(toast, toast.contains("920"));
     }
 
     @Test public void lateEditSuccessDoesNotEraseNewDraftOrNewContext() throws Exception {

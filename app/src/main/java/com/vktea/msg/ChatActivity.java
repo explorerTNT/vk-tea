@@ -78,6 +78,8 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
     private EditText inputView;
     private long replyMessageId;
     private long editingMessageId;
+    /** Редактируемое сообщение целиком: его вложения нужно переслать в messages.edit. */
+    private ChatMessage editingMessage;
     @androidx.annotation.Nullable private String draftBeforeEditing;
     private boolean editInFlight;
     private long composerRevision;
@@ -1101,13 +1103,23 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
                     Toast.makeText(ChatActivity.this, R.string.send_failed, Toast.LENGTH_SHORT).show();
                 });
             }
+            @Override public void apiError(int code) {
+                runOnUiThread(() -> {
+                    if (!synchronizeSession()) return;
+                    editInFlight = false;
+                    updateComposerSend();
+                    Toast.makeText(ChatActivity.this, getString(R.string.chat_edit_failed_code, code),
+                            Toast.LENGTH_LONG).show();
+                });
+            }
         });
     }
 
     protected void requestEdit(long target, String text, MessageForwarder.Callback callback) {
         MessageForwarder send = createMessageForwarder();
         textSends.add(send);
-        send.editMessage(peerId, target, text, new MessageForwarder.Callback() {
+        send.editMessage(peerId, editingMessage != null && editingMessage.id == target ? editingMessage : null, text,
+                new MessageForwarder.Callback() {
             @Override public void complete(JSONObject response) {
                 textSends.remove(send);
                 send.close();
@@ -1117,6 +1129,11 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
                 textSends.remove(send);
                 send.close();
                 callback.failed();
+            }
+            @Override public void apiError(int code) {
+                textSends.remove(send);
+                send.close();
+                callback.apiError(code);
             }
         });
     }
@@ -1393,6 +1410,7 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
     private void startEditing(ChatMessage message) {
         if (editingMessageId == 0) draftBeforeEditing = inputView.getText().toString();
         editingMessageId = message.id;
+        editingMessage = message;
         replyMessageId = 0;
         barForwardIds.clear();
         barForwardMessages.clear();
@@ -1412,6 +1430,7 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
     private void clearComposerContext() {
         replyMessageId = 0;
         editingMessageId = 0;
+        editingMessage = null;
         barForwardIds.clear();
         barForwardMessages.clear();
         contextBar.setVisibility(View.GONE);
