@@ -223,6 +223,7 @@ git push origin v1.1.0
 - [`docs/api-cache.md`](docs/api-cache.md) - короткий кеш ответов VK, чтобы экраны не переспрашивали одно и то же
 - [`docs/stories.md`](docs/stories.md) - собственный просмотрщик историй для обеих тем
 - [`docs/update-install.md`](docs/update-install.md) - экран «Установка» и запасные пути при обновлении из приложения
+- [`docs/classic-parity.md`](docs/classic-parity.md) - что классика уже повторяет из Coffee и что осталось
 - [`AGENTS.md`](AGENTS.md) - правила для агентов и разработчиков: ветки, коммиты, требования к коду, шпаргалка по VK API
 
 ## Структура
