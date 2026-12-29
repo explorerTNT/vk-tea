@@ -557,6 +557,14 @@ public class ChatMessagesAdapterTest {
         assertEquals(0, holder.attachments.getChildCount());
     }
 
+    @Test public void avatarLoadsCarryTheSenderSoTheCacheFollowsThePerson() {
+        ChatMessage media = new ChatMessage(1, false, 42, "Synthetic author", "synthetic-avatar", "",
+                time(), Collections.singletonList(attachment("photo", "Фото", "synthetic-preview", 0, 0, 0)));
+        adapter.replaceAll(Collections.singletonList(media));
+        bind(0, 320, 1f);
+        assertEquals(42L, images.lastAvatarId);
+    }
+
     @Test public void rebindingClearsOldAttachmentsAvatarAndPendingSizeCallback() {
         ChatAttachment photo = attachment("photo", "Фото", "synthetic-preview", 0, 0, 0);
         ChatMessage media = new ChatMessage(1, false, 42, "Synthetic author", "synthetic-avatar", "",
@@ -690,9 +698,14 @@ public class ChatMessagesAdapterTest {
     private static final class FakeImages implements ChatMessagesAdapter.Images {
         final List<ImageView> cleared = new ArrayList<>();
         ChatMessagesAdapter.ImageSize lastSize;
+        long lastAvatarId = -1;
         @Override public void load(ImageView target, String url, boolean circle, ChatMessagesAdapter.ImageSize size) {
             if (size != null) lastSize = size;
             target.setImageResource(circle ? R.drawable.chat_avatar_placeholder : R.drawable.chat_attachment_placeholder);
+        }
+        @Override public void load(ImageView target, long id, String url, boolean circle, ChatMessagesAdapter.ImageSize size) {
+            if (circle) lastAvatarId = id;
+            load(target, url, circle, size);
         }
         @Override public void loadSticker(ImageView target, String url, ChatMessagesAdapter.ImageSize size) {
             if (size != null) lastSize = size;

@@ -335,7 +335,7 @@ public class ChatInfoActivity extends TeaActivity implements ChatMembersFragment
     }
 
     private void renderModern() {
-        com.vktea.msg.MessageAvatars.bind(photoView, info.photo, chat);
+        com.vktea.msg.MessageAvatars.bind(photoView, peerId, info.photo, chat);
         // Во время ввода поле не трогаем, иначе сотрём то, что набирает пользователь.
         if (!nameView.hasFocus() && !title.contentEquals(nameView.getText())) {
             nameView.setText(title);

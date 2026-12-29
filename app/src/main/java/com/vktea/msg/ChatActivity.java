@@ -1056,7 +1056,7 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
     }
 
     private void bindPeerPhoto(String photo) {
-        MessageAvatars.bind(peerAvatar, photo, peerId < 0 || peerId >= 2_000_000_000L);
+        MessageAvatars.bind(peerAvatar, peerId, photo, peerId < 0 || peerId >= 2_000_000_000L);
     }
 
     protected void sendMessage(String text) {

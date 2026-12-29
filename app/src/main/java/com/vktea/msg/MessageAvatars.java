@@ -1,5 +1,6 @@
 package com.vktea.msg;
 
+import android.content.Context;
 import android.widget.ImageView;
 
 import com.bumptech.glide.Glide;
@@ -12,6 +13,10 @@ public final class MessageAvatars {
     interface Images {
         void clear(ImageView target);
         void load(ImageView target, String url, int placeholder);
+        /** Знает владельца аватара: кэш ищет по нему, поэтому переклейка строки не скачивает заново. */
+        default void load(ImageView target, long id, String url, int placeholder) {
+            load(target, url, placeholder);
+        }
     }
     private static final Images GLIDE = new Images() {
         @Override public void clear(ImageView target) {
@@ -19,14 +24,21 @@ public final class MessageAvatars {
             target.setImageDrawable(null);
         }
         @Override public void load(ImageView target, String url, int placeholder) {
-            Glide.with(target).load(url).placeholder(placeholder).error(placeholder)
-                    .circleCrop().dontAnimate().into(target);
+            load(target, 0, url, placeholder);
+        }
+        @Override public void load(ImageView target, long id, String url, int placeholder) {
+            AvatarStore.get(target.getContext()).bind(target, id, url, placeholder);
         }
     };
     private MessageAvatars() { }
 
     public static void bind(ImageView target, String url, boolean group) {
-        bind(target, url, group, GLIDE);
+        bind(target, 0, url, group);
+    }
+
+    /** С идентификатором владельца аватар переживает прокрутку и перезагрузку списка из кэша. */
+    public static void bind(ImageView target, long id, String url, boolean group) {
+        bind(target, id, url, group, GLIDE);
     }
 
     /** «Избранное» (the chat with yourself) is drawn as the bookmark glyph, never as the account photo. */
@@ -44,7 +56,7 @@ public final class MessageAvatars {
         }
         target.setPadding(0, 0, 0, 0);
         target.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        bind(target, url, group, images);
+        bind(target, peerId, url, group, images);
     }
 
     private static void favorites(ImageView target, Images images) {
@@ -56,10 +68,14 @@ public final class MessageAvatars {
     }
 
     static void bind(ImageView target, String url, boolean group, Images images) {
+        bind(target, 0, url, group, images);
+    }
+
+    static void bind(ImageView target, long id, String url, boolean group, Images images) {
         images.clear(target);
         int placeholder = group ? R.drawable.message_avatar_group : R.drawable.chat_avatar_placeholder;
         target.setImageResource(placeholder);
-        if (url != null && !url.trim().isEmpty()) images.load(target, url.trim(), placeholder);
+        if (url != null && !url.trim().isEmpty()) images.load(target, id, url.trim(), placeholder);
     }
 
     public static void clear(ImageView target) { clear(target, GLIDE); }
@@ -68,6 +84,9 @@ public final class MessageAvatars {
         images.clear(target);
         target.setImageResource(R.drawable.chat_avatar_placeholder);
     }
+
+    /** «Очистить кэш» в настройках удаляет и сохранённые аватары. */
+    public static void clearCache(Context context) { AvatarStore.get(context).clearAll(); }
 
     /** VK responses can omit a size or contain an empty/null field rather than a usable URL. */
     public static String photoUrl(JSONObject object) {

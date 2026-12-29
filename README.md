@@ -217,6 +217,7 @@ git push origin v1.1.0
 - [`docs/music-recommendations-pagination.md`](docs/music-recommendations-pagination.md) - постраничные рекомендации
 - [`docs/link-routing.md`](docs/link-routing.md) - ссылки из текстов: что открывается нативно, что в браузере
 - [`docs/chat-info.md`](docs/chat-info.md) - сведения о беседе, участники, вложения и поиск по чату
+- [`docs/avatar-cache.md`](docs/avatar-cache.md) - кеш аватарок по владельцу в памяти и на диске
 - [`AGENTS.md`](AGENTS.md) - правила для агентов и разработчиков: ветки, коммиты, требования к коду, шпаргалка по VK API
 
 ## Структура

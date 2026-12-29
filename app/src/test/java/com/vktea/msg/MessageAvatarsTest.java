@@ -115,14 +115,36 @@ public class MessageAvatarsTest {
         }
     }
 
+    @Test public void theOwnerTravelsWithThePhotoSoTheCacheFollowsThePerson() {
+        ImageView view = new ImageView(RuntimeEnvironment.getApplication());
+        FakeImages images = new FakeImages();
+        MessageAvatars.bind(view, 7, "photo", false, images);
+        assertEquals(7L, images.lastId);
+        MessageAvatars.bind(view, "photo", false, images);
+        assertEquals("без владельца остаётся ноль", 0L, images.lastId);
+        long previous = DialogsParser.selfId();
+        try {
+            DialogsParser.setSelfId(Long.MIN_VALUE);
+            MessageAvatars.bindDialog(view, 2000000007L, "photo", true, images);
+            assertEquals(2000000007L, images.lastId);
+        } finally {
+            DialogsParser.setSelfId(previous);
+        }
+    }
+
     static final class FakeImages implements MessageAvatars.Images {
         final List<String> operations = new ArrayList<>();
         int lastPlaceholder;
+        long lastId = -1;
         @Override public void clear(ImageView target) { operations.add("clear"); target.setImageDrawable(null); }
         @Override public void load(ImageView target, String url, int placeholder) {
             operations.add("load:" + url);
             lastPlaceholder = placeholder;
             target.setImageDrawable(new ColorDrawable(Color.BLUE));
+        }
+        @Override public void load(ImageView target, long id, String url, int placeholder) {
+            lastId = id;
+            load(target, url, placeholder);
         }
     }
 }

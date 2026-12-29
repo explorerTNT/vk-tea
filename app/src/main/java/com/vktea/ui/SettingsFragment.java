@@ -214,8 +214,10 @@ public class SettingsFragment extends Fragment {
                 startActivity(new android.content.Intent(requireContext(), ThemeCatalogActivity.class)));
 
         view.findViewById(R.id.settings_clear_cache).setOnClickListener(v -> {
+            Context context = requireContext().getApplicationContext();
             new Thread(() -> {
-                Glide.get(requireContext()).clearDiskCache();
+                Glide.get(context).clearDiskCache();
+                com.vktea.msg.MessageAvatars.clearCache(context);
                 requireActivity().runOnUiThread(() ->
                         Toast.makeText(requireContext(), R.string.cache_cleared, Toast.LENGTH_SHORT).show());
             }).start();

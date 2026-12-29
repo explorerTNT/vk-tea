@@ -47,6 +47,10 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
     interface ImageSize { void onSize(int width, int height); }
     interface Images {
         void load(ImageView target, String url, boolean circle, @Nullable ImageSize size);
+        /** С идентификатором отправителя: аватар кэшируется по человеку, а не по адресу снимка. */
+        default void load(ImageView target, long id, String url, boolean circle, @Nullable ImageSize size) {
+            load(target, url, circle, size);
+        }
         void loadSticker(ImageView target, String url, @Nullable ImageSize size);
         void clear(ImageView target);
     }
@@ -369,7 +373,8 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
             holder.avatar.setVisibility(endOfGroup ? View.VISIBLE : View.INVISIBLE);
             holder.avatar.setImageResource(R.drawable.chat_avatar_placeholder);
             holder.avatar.setContentDescription(message.author);
-            if (endOfGroup && !message.avatar.isEmpty()) images.load(holder.avatar, message.avatar, true, null);
+            if (endOfGroup && !message.avatar.isEmpty())
+                images.load(holder.avatar, message.fromId, message.avatar, true, null);
             // Coffee ChatMessageHolder: the sender photo opens the author's profile (incoming group rows only).
             holder.avatar.setOnClickListener(endOfGroup && callback != null && message.fromId != 0
                     ? v -> callback.onAuthorClicked(message.fromId) : null);
@@ -514,7 +519,7 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
             name.setText(fwd.author.isEmpty() ? "Сообщение" : fwd.author);
             time.setText(new SimpleDateFormat("d MMMM HH:mm", Locale.getDefault())
                     .format(new Date(fwd.date * 1000L)));
-            if (!fwd.avatar.isEmpty()) images.load(photo, fwd.avatar, true, null);
+            if (!fwd.avatar.isEmpty()) images.load(photo, fwd.fromId, fwd.avatar, true, null);
             View.OnClickListener openAuthor = fwd.fromId != 0 && callback != null
                     ? v -> callback.onAuthorClicked(fwd.fromId) : null;
             header.setClickable(openAuthor != null);
@@ -811,8 +816,11 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
 
     private static final class GlideImages implements Images {
         @Override public void load(ImageView target, String url, boolean circle, @Nullable ImageSize size) {
+            load(target, 0, url, circle, size);
+        }
+        @Override public void load(ImageView target, long id, String url, boolean circle, @Nullable ImageSize size) {
             if (circle) {
-                MessageAvatars.bind(target, url, false);
+                MessageAvatars.bind(target, id, url, false);
                 return;
             }
             loadMedia(target, url, size, false);

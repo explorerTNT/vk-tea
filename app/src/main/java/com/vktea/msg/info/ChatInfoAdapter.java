@@ -231,7 +231,7 @@ final class ChatInfoAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder
             String caption = subtitles.apply(member);
             subtitle.setText(caption);
             subtitle.setVisibility(TextUtils.isEmpty(caption) ? View.GONE : View.VISIBLE);
-            MessageAvatars.bind(photo, member.photo, member.group());
+            MessageAvatars.bind(photo, member.id, member.photo, member.group());
             online.setVisibility(member.online ? View.VISIBLE : View.GONE);
             remove.setVisibility(removeRule.test(member) ? View.VISIBLE : View.GONE);
             remove.setOnClickListener(v -> listener.onRemoveMemberClicked(member));
