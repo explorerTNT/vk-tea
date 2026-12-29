@@ -62,6 +62,8 @@ public class AudioMiniPlayerView extends FrameLayout {
         }
     };
     private boolean started;
+    /** Плашку уже показывали с проигрыванием: после паузы она остаётся, пока её не смахнут. */
+    private boolean engaged;
     private ListenableFuture<MediaController> future;
     private Player controller;
     private final Runnable artworkListener = () -> { if (started) render(controller); };
@@ -153,6 +155,13 @@ public class AudioMiniPlayerView extends FrameLayout {
 
     void render(@Nullable Player player) {
         if (player == null || player.getCurrentMediaItem() == null) {
+            setVisibility(GONE);
+            return;
+        }
+        // После запуска приложения плашка появляется только вместе с проигрыванием:
+        // восстановленная очередь, которую никто не слушает, её не показывает.
+        if (player.getPlayWhenReady()) engaged = true;
+        if (!engaged) {
             setVisibility(GONE);
             return;
         }

@@ -234,6 +234,8 @@ public class AudioListUiTest {
             assertEquals(0, held.get());
 
             AudioMiniPlayerView mini = new AudioMiniPlayerView(activity, null);
+            // Плашка появляется вместе с проигрыванием: восстановленная на паузе очередь её не показывает.
+            playback.player.play();
             mini.render(playback.player);
             assertEquals(View.VISIBLE, mini.getVisibility());
             assertEquals("Other queue item", ((TextView) mini.findViewById(R.id.audio_mini_title)).getText().toString());
