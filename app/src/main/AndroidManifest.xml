@@ -97,6 +97,20 @@
             android:exported="false" />
 
         <activity
+            android:name=".msg.info.ChatInfoActivity"
+            android:windowSoftInputMode="adjustResize|stateHidden"
+            android:exported="false" />
+
+        <activity
+            android:name=".msg.info.ChatAttachmentsActivity"
+            android:exported="false" />
+
+        <activity
+            android:name=".msg.info.ChatSearchActivity"
+            android:windowSoftInputMode="adjustResize"
+            android:exported="false" />
+
+        <activity
             android:name=".feed.PostActivity"
             android:exported="false" />
 

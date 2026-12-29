@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Отступ 8dp внизу карточки. -->
+<View xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/chat_info_pad"
+    android:layout_width="match_parent"
+    android:layout_height="8dp" />

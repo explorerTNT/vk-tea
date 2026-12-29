@@ -57,8 +57,11 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
     public static final String EXTRA_PEER_ID = "peer_id";
     public static final String EXTRA_TITLE = "title";
     public static final String EXTRA_PHOTO = "photo";
+    /** Сообщение, к которому чат прокручивается после загрузки (переход из поиска по чату). */
+    public static final String EXTRA_MESSAGE_ID = "message_id";
 
     private long peerId;
+    private long anchorMessageId;
     private boolean isSelfChat;
     private ChatMessagesAdapter adapter;
     private RecyclerView list;
@@ -309,6 +312,7 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
         getWindow().setNavigationBarColor(Color.TRANSPARENT);
 
         peerId = getIntent().getLongExtra(EXTRA_PEER_ID, 0);
+        if (savedInstanceState == null) anchorMessageId = getIntent().getLongExtra(EXTRA_MESSAGE_ID, 0);
         Session.Snapshot initialSession = Session.snapshot(this);
         sessionGeneration = initialSession.generation;
         sessionUser = initialSession.userId;
@@ -917,6 +921,11 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
                         else {
                             stateView.setVisibility(View.GONE);
                             if (!silent || atEnd) list.scrollToPosition(adapter.getItemCount() - 1);
+                        }
+                        if (anchorMessageId != 0) {
+                            final long anchor = anchorMessageId;
+                            anchorMessageId = 0;
+                            scrollToMessage(anchor);
                         }
                         scheduleVisibleRead();
                         if (livePending && liveStarted) { livePending = false; loadHistory(true); }

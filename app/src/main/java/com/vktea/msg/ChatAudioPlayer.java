@@ -1,5 +1,6 @@
 package com.vktea.msg;
 
+import android.app.Activity;
 import android.widget.Toast;
 
 import androidx.core.content.ContextCompat;
@@ -21,19 +22,19 @@ import java.util.concurrent.ExecutionException;
 
 /** Starts a selected VK music attachment through the existing background player. */
 @androidx.annotation.OptIn(markerClass = UnstableApi.class)
-final class ChatAudioPlayer {
-    private final ChatActivity activity;
+public final class ChatAudioPlayer {
+    private final Activity activity;
     private ListenableFuture<MediaController> pending;
     private long requestGeneration;
 
-    ChatAudioPlayer(ChatActivity activity) { this.activity = activity; }
+    public ChatAudioPlayer(Activity activity) { this.activity = activity; }
 
     static boolean canPlay(ChatAttachment attachment) {
         return attachment != null && "audio".equals(attachment.type)
                 && attachment.id > 0 && attachment.ownerId != 0;
     }
 
-    void play(ChatAttachment attachment) {
+    public void play(ChatAttachment attachment) {
         if (!canPlay(attachment)) return;
         close();
         final long request = requestGeneration;
@@ -79,7 +80,7 @@ final class ChatAudioPlayer {
         }, ContextCompat.getMainExecutor(activity));
     }
 
-    void close() {
+    public void close() {
         requestGeneration++;
         if (pending != null) MediaController.releaseFuture(pending);
         pending = null;

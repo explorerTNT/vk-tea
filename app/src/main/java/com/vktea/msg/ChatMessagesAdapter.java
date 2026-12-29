@@ -65,6 +65,8 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
     private long voicePositionMs, voiceDurationMs;
     @Nullable private Set<Long> selectedIds;
     private boolean selectionMode;
+    /** Тап по сообщению открывает его (поиск по чату), а не только долгое нажатие. */
+    private boolean openOnClick;
     private long readCursor;
 
     public ChatMessagesAdapter(Callback callback) { this(callback, 0L); }
@@ -210,6 +212,13 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
         notifyItemRangeChanged(0, getItemCount());
     }
 
+    /** Включается экраном поиска: тап по сообщению вызывает onMessageClicked. */
+    public void setOpenOnClick(boolean active) {
+        if (openOnClick == active) return;
+        openOnClick = active;
+        notifyItemRangeChanged(0, getItemCount());
+    }
+
     public void setSelectedIds(@Nullable Set<Long> ids) {
         selectedIds = ids;
         notifyItemRangeChanged(0, getItemCount(), PAYLOAD_STATE);
@@ -302,7 +311,7 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
                 return true;
             });
         } else {
-            holder.bubble.setOnClickListener(null);
+            holder.bubble.setOnClickListener(openOnClick && callback != null ? v -> callback.onMessageClicked(message) : null);
             holder.bubble.setOnLongClickListener(message.id > 0 && callback != null ? v -> {
                 callback.onMessageLongClicked(message);
                 return true;

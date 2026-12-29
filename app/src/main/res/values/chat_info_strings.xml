@@ -1,0 +1,106 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Экран беседы: участники, вложения, действия (обе темы). -->
+    <string name="chat_info_title">Беседа</string>
+    <string name="chat_info_name_label">Название</string>
+    <string name="chat_info_name_hint">Название беседы</string>
+    <string name="chat_info_notifications">Уведомления</string>
+    <string name="chat_info_sound">Звук</string>
+    <string name="chat_info_dnd">Не беспокоить</string>
+    <string name="chat_info_dnd_cancel">Включить уведомления?</string>
+    <string name="chat_info_dnd_summary_until">До %1$s</string>
+    <string name="chat_info_dnd_summary_forever">Бесрочно</string>
+    <string-array name="chat_info_dnd_options">
+        <item>1 час</item>
+        <item>24 часа</item>
+        <item>7 дней</item>
+        <item>Навсегда</item>
+    </string-array>
+    <string name="chat_info_attachments">Вложения</string>
+    <string name="chat_info_members">Участники</string>
+    <string name="chat_info_add_member">Добавить участника</string>
+    <string name="chat_info_creator">Создатель беседы</string>
+    <string name="chat_info_admin">Администратор</string>
+    <string name="chat_info_invited_by_m">пригласил %1$s</string>
+    <string name="chat_info_invited_by_f">пригласила %1$s</string>
+    <string name="chat_info_kick_confirm">Вы действительно хотите исключить этого пользователя из беседы?</string>
+    <string name="chat_info_leave_confirm">Вы действительно хотите покинуть эту беседу?</string>
+    <string name="chat_info_leave">Покинуть беседу</string>
+    <string name="chat_info_return">Вернуться в эту беседу</string>
+    <string name="chat_info_title_saved">Название беседы успешно изменено</string>
+    <string name="chat_info_you_left">Вы вышли из этой беседы</string>
+    <string name="chat_info_yes">Да</string>
+    <string name="chat_info_no">Нет</string>
+
+    <!-- Управление участниками (сверх экрана Coffee). -->
+    <string name="chat_info_member_actions">Действия с участником</string>
+    <string name="chat_info_profile">Открыть профиль</string>
+    <string name="chat_info_promote">Назначить администратором</string>
+    <string name="chat_info_demote">Разжаловать администратора</string>
+    <string name="chat_info_kick">Исключить из беседы</string>
+    <string name="chat_info_remove_member">Исключить из беседы</string>
+    <string name="chat_info_member_added">Участник добавлен</string>
+    <string name="chat_info_member_removed">Участник исключён</string>
+    <string name="chat_info_invite_error_left">Этого пользователя нельзя пригласить, так как он вышел из этой беседы.</string>
+    <string name="chat_info_invite_error_already_in">Этот пользователь уже является участником этой беседы.</string>
+    <string name="chat_info_error">Ошибка</string>
+    <string name="chat_info_action_failed">Не удалось выполнить действие (код VK %1$d)</string>
+    <string name="chat_info_action_failed_plain">Не удалось выполнить действие</string>
+    <string name="chat_info_no_rights">Недостаточно прав в этой беседе</string>
+    <string name="chat_info_invite_failed">Не удалось добавить участника (код VK %1$d)</string>
+    <string name="chat_info_kick_failed">Не удалось исключить участника (код VK %1$d)</string>
+    <string name="chat_info_promote_failed">Не удалось изменить права (код VK %1$d)</string>
+    <string name="chat_info_rename_failed">Не удалось изменить название (код VK %1$d)</string>
+
+    <!-- Состояния. -->
+    <string name="chat_info_loading">Загрузка…</string>
+    <string name="chat_info_error_load">Не удалось загрузить беседу</string>
+    <string name="chat_info_error_load_code">Не удалось загрузить беседу (код VK %1$d)</string>
+    <string name="chat_info_error_network">Нет соединения с интернетом</string>
+    <string name="chat_info_error_auth">Нужно заново войти в аккаунт</string>
+    <string name="chat_info_error_access">Нет доступа к этой беседе</string>
+    <string name="chat_info_retry">Повторить</string>
+    <string name="chat_info_members_truncated">Показано %1$d из %2$d участников</string>
+    <plurals name="chat_info_members_count">
+        <item quantity="one">%d участник</item>
+        <item quantity="few">%d участника</item>
+        <item quantity="many">%d участников</item>
+        <item quantity="other">%d участника</item>
+    </plurals>
+
+    <!-- Вкладки вложений: классика как в Coffee, современная тема короче. -->
+    <string name="chat_info_tab_photos">Фотографии</string>
+    <string name="chat_info_tab_videos">Видео</string>
+    <string name="chat_info_tab_audio">Аудио</string>
+    <string name="chat_info_tab_docs">Документы</string>
+    <string name="chat_info_tab_links">Ссылки</string>
+    <string name="chat_info_tab_photos_short">Фото</string>
+    <string name="chat_info_tab_files">Файлы</string>
+    <string name="chat_info_tab_music">Музыка</string>
+    <string name="chat_info_tab_members_short">Участники</string>
+    <string name="chat_info_search">Поиск по чату</string>
+    <string name="chat_info_materials_empty">Здесь пока ничего нет</string>
+    <string name="chat_info_materials_loading">Загрузка…</string>
+    <string name="chat_info_materials_error">Не удалось загрузить вложения</string>
+    <string name="chat_info_materials_error_code">Не удалось загрузить вложения (код VK %1$d)</string>
+    <string name="chat_info_open_link">Открыть ссылку</string>
+    <string name="chat_info_file_info">%1$s, %2$s</string>
+    <string name="chat_info_duration_hours">%1$d:%2$02d:%3$02d</string>
+
+    <!-- Выбор участника для добавления. -->
+    <string name="chat_info_pick_title">Добавить участника</string>
+    <string name="chat_info_pick_empty">Все ваши друзья уже состоят в этой беседе</string>
+    <string name="chat_info_pick_failed">Не удалось загрузить список друзей</string>
+
+    <!-- Поиск по сообщениям чата. -->
+    <string name="chat_search_title">Поиск в чате</string>
+    <string name="chat_search_hint">Поиск в %1$s</string>
+    <string name="chat_search_prompt">Введите слово для поиска</string>
+    <string name="chat_search_nothing">Ничего не найдено</string>
+    <string name="chat_search_error">Поиск не удался, попробуйте ещё раз</string>
+    <string name="chat_search_error_code">Поиск не удался (код VK %1$d)</string>
+    <string name="chat_search_retry">Повторить</string>
+    <string name="chat_search_in_dialog">Поиск в %1$s</string>
+    <string name="chat_privacy">Приватность</string>
+    <string name="chat_search_clear">Очистить</string>
+</resources>

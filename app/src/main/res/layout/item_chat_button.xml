@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Синяя кнопка на всю карточку: «Покинуть беседу», «Вернуться в эту беседу». -->
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/chat_info_button"
+    android:layout_width="match_parent"
+    android:layout_height="56dp"
+    android:background="?attr/selectableItemBackground"
+    android:ellipsize="end"
+    android:focusable="true"
+    android:fontFamily="sans-serif-medium"
+    android:gravity="center_vertical"
+    android:maxLines="1"
+    android:paddingStart="16dp"
+    android:paddingEnd="16dp"
+    android:textAllCaps="true"
+    android:textColor="?attr/teaVkBlue"
+    android:textSize="14sp" />

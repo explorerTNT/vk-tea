@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Квадратная ячейка сетки фотографий из беседы. -->
+<com.vktea.msg.info.SquareImageView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/photo_cell_image"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="?attr/teaSurfaceSecondary"
+    android:contentDescription="@string/photos_open_photo"
+    android:padding="1dp"
+    android:scaleType="centerCrop" />

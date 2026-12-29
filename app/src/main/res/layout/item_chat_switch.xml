@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Строка с переключателем: «Звук» (summary_checkbox в Coffee). -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="48dp"
+    android:orientation="horizontal"
+    android:paddingStart="16dp"
+    android:paddingEnd="16dp">
+
+    <TextView
+        android:id="@+id/chat_info_switch_label"
+        android:layout_width="0dp"
+        android:layout_height="48dp"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:textColor="?attr/teaAlmostBlack"
+        android:textSize="16sp" />
+
+    <androidx.appcompat.widget.SwitchCompat
+        android:id="@+id/chat_info_switch"
+        android:layout_width="56dp"
+        android:layout_height="48dp"
+        android:background="@null"
+        app:thumbTint="?attr/teaVkBlue"
+        app:trackTint="?attr/teaVkBlue" />
+</LinearLayout>
