@@ -214,5 +214,6 @@ public class NewsFeedSessionTest {
         }
         @Override protected void requestFeed(String params, VKApi.Callback callback) { feedRequests.add(callback); }
         @Override protected void requestStories(VKApi.Callback callback) { }
+        @Override protected void fillIfShort() { }
     }
 }

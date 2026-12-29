@@ -33,6 +33,10 @@ public class FeedAdapter extends RecyclerView.Adapter<FeedAdapter.PostViewHolder
 
     public interface Listener {
         void onAuthorClick(long sourceId);
+
+        /** Запись появилась на экране. */
+        default void onPostShown(Post post) {
+        }
     }
 
     private final List<Post> posts = new ArrayList<>();
@@ -109,6 +113,7 @@ public class FeedAdapter extends RecyclerView.Adapter<FeedAdapter.PostViewHolder
     public void onViewAttachedToWindow(@NonNull PostViewHolder holder) {
         super.onViewAttachedToWindow(holder);
         updateStickyCollapse(holder);
+        if (holder.boundPost != null && listener != null) listener.onPostShown(holder.boundPost);
     }
 
     @Override

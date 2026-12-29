@@ -24,12 +24,18 @@ import org.json.JSONObject;
 
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public class NewsFeedFragment extends Fragment {
 
     private static final int PAGE_SIZE = 20;
+    /** Подряд пустые страницы старше окна, после которых лента считается прочитанной. */
+    private static final int MAX_EMPTY_TAIL_PAGES = 2;
+    /** Отметка в сохранённой копии ленты: копия хранит популярный блок. */
+    private static final String WINDOW_MARKER = "_tea_window_start";
     public static NewsFeedFragment newInstance(long listId, boolean sortRecent) {
         Bundle args = new Bundle();
         args.putLong("list_id", listId);
@@ -62,6 +68,18 @@ public class NewsFeedFragment extends Fragment {
     private int feedRequestGeneration;
     private int storiesRequestGeneration;
     private boolean feedStarted;
+
+    // Популярный блок: первый экран ленты без сортировки по дате.
+    private boolean blockShown;
+    private long windowStart;
+    private long windowEnd;
+    /** Популярный блок не удалось получить, лента идёт в порядке VK до следующего обновления. */
+    private boolean plainFeed;
+    private int emptyTailPages;
+    private boolean tailEnded;
+    /** Записи, которые уже стоят в списке, чтобы не показывать их второй раз ниже блока. */
+    private final Set<String> shown = new HashSet<>();
+    private FeedRanker.Seen seen;
 
     // Accessed only from main-thread feed callbacks and cache delivery.
     private static final class FeedRequestState { boolean appliedLive; boolean failed; }
@@ -110,10 +128,19 @@ public class NewsFeedFragment extends Fragment {
 
         list = view.findViewById(R.id.feed_list);
         list.setLayoutManager(new LinearLayoutManager(requireContext()));
-        adapter = new FeedAdapter(sourceId -> {
-            if (getActivity() instanceof com.vktea.MainActivity) {
-                ((com.vktea.MainActivity) getActivity()).openFragment(
-                        com.vktea.feed.ProfileFragment.newInstance(sourceId), R.string.profile_title);
+        adapter = new FeedAdapter(new FeedAdapter.Listener() {
+            @Override
+            public void onAuthorClick(long sourceId) {
+                if (getActivity() instanceof com.vktea.MainActivity) {
+                    ((com.vktea.MainActivity) getActivity()).openFragment(
+                            com.vktea.feed.ProfileFragment.newInstance(sourceId), R.string.profile_title);
+                }
+            }
+
+            @Override
+            public void onPostShown(Post post) {
+                String id = FeedSeen.id(post);
+                if (id != null && !seenPosts().seen(id)) seenPosts().mark(id);
             }
         });
         list.setAdapter(adapter);
@@ -121,19 +148,19 @@ public class NewsFeedFragment extends Fragment {
 
         newPostsButton.setOnClickListener(v -> {
             newPostsButton.setVisibility(View.GONE);
-            nextFrom = "";
+            resetToTop();
             refresh.setRefreshing(true);
             load();
         });
 
         refresh.setOnRefreshListener(() -> {
-            nextFrom = "";
+            resetToTop();
             load();
         });
         list.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(@NonNull RecyclerView rv, int dx, int dy) {
-                if (dy <= 0 || loading || showingCache) {
+                if (dy <= 0 || loading || showingCache || tailEnded) {
                     return;
                 }
                 LinearLayoutManager lm = (LinearLayoutManager) rv.getLayoutManager();
@@ -208,10 +235,10 @@ public class NewsFeedFragment extends Fragment {
         ++feedRequestGeneration;
         ++storiesRequestGeneration;
         loading = false;
-        nextFrom = "";
+        resetToTop();
         newestDate = 0;
         lastCheckTime = 0;
-        adapter.clear();
+        wipe();
         showingCache = false;
         cacheStatus.setVisibility(View.GONE);
         stories.clear();
@@ -364,9 +391,9 @@ public class NewsFeedFragment extends Fragment {
     public void setSortRecent(boolean recent) {
         boolean changed = sortRecent != recent;
         sortRecent = recent;
-        nextFrom = "";
+        resetToTop();
         if (changed && adapter != null) {
-            adapter.clear();
+            wipe();
             showingCache = false;
             cacheStatus.setVisibility(View.GONE);
         }
@@ -381,6 +408,11 @@ public class NewsFeedFragment extends Fragment {
     }
 
     private void load() {
+        load(false);
+    }
+
+    /** @param afterFailure повтор после отказа популярного блока: копия остаётся с пометкой о сбое. */
+    private void load(boolean afterFailure) {
         loading = true;
         final int request = ++feedRequestGeneration;
         final Session.Snapshot session = Session.snapshot(requireContext());
@@ -389,15 +421,31 @@ public class NewsFeedFragment extends Fragment {
         final boolean requestSort = sortRecent;
         final long pinEpoch = com.vktea.pin.PinGuard.operationEpoch();
         final FeedRequestState state = new FeedRequestState();
+        if (afterFailure) state.failed = true;
         if (page.isEmpty() && adapter.getItemCount() == 0) {
             loadCache(session, pinEpoch, request, requestList, requestSort, state);
         } else if (page.isEmpty() && showingCache) {
             cacheStatus.setText(R.string.feed_saved_updating);
         }
-        String params = "filters=post,photo&count=" + PAGE_SIZE + "&max_photos=1&photo_sizes=1"
-                + (listId != 0 ? "&list_id=" + listId : "")
-                + (page.isEmpty() ? "" : "&start_from=" + page);
-        requestFeed(params,
+        // Первый экран ленты без сортировки по дате - популярные записи за последние дни,
+        // дальше записи старше этого окна в порядке VK.
+        final boolean popular = !requestSort && !plainFeed;
+        final boolean block = popular && !blockShown && page.isEmpty();
+        final boolean tail = popular && blockShown;
+        final long blockEnd = System.currentTimeMillis() / 1000;
+        if (block) {
+            windowEnd = blockEnd;
+            windowStart = blockEnd - FeedRanker.WINDOW_SECONDS;
+        }
+        StringBuilder query = new StringBuilder("filters=post,photo&count=")
+                .append(block ? FeedRanker.BLOCK_SIZE : PAGE_SIZE).append("&max_photos=1&photo_sizes=1");
+        if (listId != 0) query.append("&list_id=").append(listId);
+        if (block) query.append("&start_time=").append(windowStart).append("&end_time=").append(windowEnd);
+        else if (tail) query.append("&end_time=").append(windowStart);
+        if (!page.isEmpty()) query.append("&start_from=").append(page);
+        final boolean requestBlock = block;
+        final boolean requestTail = tail;
+        requestFeed(query.toString(),
                 new VKApi.Callback() {
                     @Override
                     public void success(JSONObject response) {
@@ -407,41 +455,63 @@ public class NewsFeedFragment extends Fragment {
                             nextFrom = data.optString("next_from", "");
                             Map<Long, Source> sources = parseSources(data);
                             List<Post> posts = new ArrayList<>();
+                            List<Integer> origins = new ArrayList<>();
                             JSONArray items = data.getJSONArray("items");
                             long pageNewestDate = 0;
                             for (int i = 0; i < items.length(); i++) {
                                 Post post = parsePost(items.getJSONObject(i), sources);
                                 if (post != null) {
                                     posts.add(post);
+                                    origins.add(i);
                                     pageNewestDate = Math.max(pageNewestDate, post.date);
                                 }
                             }
-                            newestDate = page.isEmpty() ? pageNewestDate : Math.max(newestDate, pageNewestDate);
-                            if (sortRecent && !refresh.isRefreshing()) {
-                                java.util.Collections.sort(posts, (a, b) -> Long.compare(b.date, a.date));
-                            }
-                            if (refresh.isRefreshing() || (page.isEmpty() && showingCache)) {
-                                adapter.clear();
-                                if (sortRecent) {
+                            if (requestBlock) {
+                                showBlock(data, items, origins, posts, blockEnd);
+                                state.appliedLive = true;
+                                saveCache(response, session, pinEpoch, requestList, requestSort);
+                            } else if (requestTail) {
+                                appendTail(posts);
+                                state.appliedLive = true;
+                            } else {
+                                newestDate = page.isEmpty() ? pageNewestDate : Math.max(newestDate, pageNewestDate);
+                                if (sortRecent && !refresh.isRefreshing()) {
                                     java.util.Collections.sort(posts, (a, b) -> Long.compare(b.date, a.date));
                                 }
+                                if (refresh.isRefreshing() || (page.isEmpty() && showingCache)) {
+                                    wipe();
+                                    if (sortRecent) {
+                                        java.util.Collections.sort(posts, (a, b) -> Long.compare(b.date, a.date));
+                                    }
+                                }
+                                adapter.addAll(posts);
+                                remember(posts);
+                                state.appliedLive = true;
+                                if (page.isEmpty()) saveCache(response, session, pinEpoch, requestList, requestSort);
                             }
-                            adapter.addAll(posts);
-                            state.appliedLive = true;
                             showingCache = false;
                             cacheStatus.setVisibility(View.GONE);
-                            if (page.isEmpty()) saveCache(response, session, pinEpoch, requestList, requestSort);
                         } catch (Exception ignored) {
                             state.failed = true;
                             if (showingCache) cacheStatus.setText(R.string.feed_saved_copy);
                         }
                         loading = false;
                         refresh.setRefreshing(false);
+                        if ((requestBlock || requestTail) && !showingCache) fillIfShort();
                     }
 
                     @Override
                     public void error(Exception e) {
                         if (!currentFeedRequest(request, session.generation)) return;
+                        if (requestBlock && !(e instanceof VKApi.SessionChangedException)) {
+                            // Без популярного блока лента остаётся обычной до следующего обновления.
+                            plainFeed = true;
+                            state.failed = true;
+                            if (showingCache) cacheStatus.setText(R.string.feed_saved_copy);
+                            loading = false;
+                            load(true);
+                            return;
+                        }
                         loading = false;
                         refresh.setRefreshing(false);
                         state.failed = true;
@@ -449,6 +519,90 @@ public class NewsFeedFragment extends Fragment {
                         if (showingCache) cacheStatus.setText(R.string.feed_saved_copy);
                     }
                 });
+    }
+
+    /** Популярный блок: записи в порядке показа, дальше лента идёт старше окна. */
+    private void showBlock(JSONObject data, JSONArray items, List<Integer> origins, List<Post> posts, long blockEnd)
+            throws Exception {
+        int[] order = FeedRanker.order(posts, blockEnd, seenPosts());
+        List<Post> popular = new ArrayList<>();
+        JSONArray ranked = new JSONArray();
+        for (int index : order) {
+            popular.add(posts.get(index));
+            ranked.put(items.get(origins.get(index)));
+        }
+        newestDate = blockEnd;
+        nextFrom = "";
+        blockShown = true;
+        emptyTailPages = 0;
+        tailEnded = false;
+        wipe();
+        adapter.addAll(popular);
+        remember(popular);
+        // Сохранённая копия хранит блок уже в порядке показа, чтобы он не перестраивался при повороте.
+        data.put("items", ranked);
+        data.put("next_from", "");
+        data.put(WINDOW_MARKER, windowStart);
+    }
+
+    /** Записи старше окна идут в порядке VK; показанные и попавшие в окно пропускаются. */
+    private void appendTail(List<Post> posts) {
+        List<Post> fresh = new ArrayList<>();
+        for (Post post : posts) {
+            String id = FeedSeen.id(post);
+            if (post.date >= windowStart || (id != null && shown.contains(id))) continue;
+            fresh.add(post);
+        }
+        emptyTailPages = fresh.isEmpty() ? emptyTailPages + 1 : 0;
+        if (emptyTailPages >= MAX_EMPTY_TAIL_PAGES) tailEnded = true;
+        adapter.addAll(fresh);
+        remember(fresh);
+    }
+
+    private void remember(List<Post> posts) {
+        for (Post post : posts) {
+            String id = FeedSeen.id(post);
+            if (id != null) shown.add(id);
+        }
+    }
+
+    /** Очищает список вместе с перечнем показанных записей. */
+    private void wipe() {
+        adapter.clear();
+        shown.clear();
+    }
+
+    private FeedRanker.Seen seenPosts() {
+        if (seen == null) seen = createSeen();
+        return seen;
+    }
+
+    /** Записи, которые уже показывались этой учётной записи. */
+    protected FeedRanker.Seen createSeen() {
+        return new FeedSeen(requireContext().getApplicationContext(),
+                String.valueOf(Session.snapshot(requireContext()).userId));
+    }
+
+    /** Возвращает ленту к первому экрану: популярный блок и далее по порядку. */
+    private void resetToTop() {
+        nextFrom = "";
+        blockShown = false;
+        plainFeed = false;
+        emptyTailPages = 0;
+        tailEnded = false;
+    }
+
+    /** Короткий блок или короткая страница не вызывают прокрутки, поэтому конец ленты проверяем сами. */
+    protected void fillIfShort() {
+        list.post(() -> {
+            if (!isAdded() || getView() == null || loading || showingCache || tailEnded) return;
+            LinearLayoutManager lm = (LinearLayoutManager) list.getLayoutManager();
+            if (lm != null && (adapter.getItemCount() == 0
+                    || lm.findLastVisibleItemPosition() >= adapter.getItemCount() - 5)) {
+                loading = true;
+                load();
+            }
+        });
     }
 
     private boolean currentFeedRequest(int request, long generation) {
@@ -497,10 +651,18 @@ public class NewsFeedFragment extends Fragment {
                                 }
                             }
                             if (recent) java.util.Collections.sort(posts, (a, b) -> Long.compare(b.date, a.date));
+                            if (data.has(WINDOW_MARKER)) {
+                                // Копия популярного блока хранится уже в порядке показа.
+                                windowStart = data.getLong(WINDOW_MARKER);
+                                blockShown = true;
+                                emptyTailPages = 0;
+                                tailEnded = false;
+                            }
                             newestDate = latest;
                             nextFrom = "";
-                            adapter.clear();
+                            wipe();
                             adapter.addAll(posts);
+                            remember(posts);
                             showingCache = true;
                             cacheStatus.setText(state.failed ? R.string.feed_saved_copy : R.string.feed_saved_updating);
                             cacheStatus.setVisibility(View.VISIBLE);
