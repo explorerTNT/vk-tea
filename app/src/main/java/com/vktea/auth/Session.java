@@ -83,6 +83,7 @@ public class Session {
         com.vktea.friends.FriendsDiskCache.clear(context);
         com.vktea.groups.GroupsDiskCache.clear(context);
         com.vktea.msg.DialogsDiskCache.clear(context);
+        com.vktea.api.VKApi.clearCache(context);
         com.vktea.audio.AudioSources.clearPrivateAccess();
         notifyChangeListeners();
     }

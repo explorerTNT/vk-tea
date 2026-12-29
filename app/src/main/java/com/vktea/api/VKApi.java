@@ -10,8 +10,10 @@ import com.vktea.auth.Session;
 import org.json.JSONObject;
 import org.json.JSONException;
 
+import java.io.File;
 import java.io.IOException;
 import java.security.MessageDigest;
+import java.time.Clock;
 import java.util.Locale;
 import java.util.function.BooleanSupplier;
 
@@ -36,8 +38,11 @@ public class VKApi {
     private static final String API_VERSION = "5.82";
     private static final String OFFICIAL_APP_VERSION = "8.185-55039";
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
-    private static final okhttp3.OkHttpClient CLIENT = new okhttp3.OkHttpClient();
+    /** Клиент чтения: подменяется только офлайн-тестами. */
+    static okhttp3.OkHttpClient CLIENT = new okhttp3.OkHttpClient();
     private static final okhttp3.OkHttpClient MUTATION_CLIENT = mutationClient(CLIENT);
+    /** Кеш ответов на чтение; создаётся лениво, тесты подменяют. */
+    static volatile ApiCache CACHE;
 
     static okhttp3.OkHttpClient mutationClient(okhttp3.OkHttpClient source) {
         return source.newBuilder().retryOnConnectionFailure(false).followRedirects(false).followSslRedirects(false)
@@ -115,6 +120,24 @@ public class VKApi {
                     dispatch(snapshot.generation, callback, null, new SessionChangedException());
                     return;
                 }
+                // Кешируются только ответы на чтение, и только методов из списка в ApiCache.
+                String account = snapshot.userId == null ? "" : snapshot.userId;
+                ApiCache cache = null;
+                long ttl = -1;
+                if (client == CLIENT && guard == null) {
+                    ttl = ApiCache.ttl(method);
+                    if (ttl >= 0) {
+                        cache = defaultCache(context);
+                        String fresh = cache.get(method, params, account);
+                        if (fresh != null) {
+                            JSONObject cached = new JSONObject(fresh);
+                            if (cached.has("response")) {
+                                dispatch(snapshot.generation, callback, cached, null);
+                                return;
+                            }
+                        }
+                    }
+                }
                 String query = "v=" + (version == null ? API_VERSION : version)
                         + "&lang=" + Locale.getDefault().getLanguage()
                         + "&https=1"
@@ -151,6 +174,9 @@ public class VKApi {
                     String body = response.body() != null ? response.body().string() : "";
                     JSONObject root = new JSONObject(body);
                     if (root.has("response")) {
+                        // Ответ не должен содержать ключи сессии; такой в кеш не попадает.
+                        if (cache != null && (snapshot.token == null || !body.contains(snapshot.token)))
+                            cache.put(method, params, account, body);
                         dispatch(snapshot.generation, callback, root, null);
                     } else {
                         // Responses may echo request parameters including credentials.
@@ -166,6 +192,32 @@ public class VKApi {
                 dispatch(snapshot.generation, callback, null, safeFailure(e));
             }
         }).start();
+    }
+
+    private static ApiCache defaultCache(Context context) {
+        ApiCache cache = CACHE;
+        if (cache == null) {
+            synchronized (VKApi.class) {
+                cache = CACHE;
+                if (cache == null) {
+                    File dir = new File(context.getApplicationContext().getCacheDir(), "api_cache");
+                    cache = ApiCache.open(dir, Clock.systemUTC());
+                    CACHE = cache;
+                }
+            }
+        }
+        return cache;
+    }
+
+    /** Удаляет кешированные ответы на чтение (выход из аккаунта, очистка кеша в настройках). */
+    public static void clearCache(Context context) {
+        File dir = new File(context.getApplicationContext().getCacheDir(), "api_cache");
+        new Thread(() -> {
+            ApiCache cache = CACHE;
+            if (cache != null) cache.clear();
+            File[] files = dir.listFiles();
+            if (files != null) for (File file : files) file.delete();
+        }, "api-cache-clear").start();
     }
 
     private static Exception safeFailure(Exception error) {

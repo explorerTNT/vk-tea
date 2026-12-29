@@ -576,6 +576,7 @@ public class SettingsFragment extends Fragment implements CardListDecoration.Blo
         new Thread(() -> {
             Glide.get(app).clearDiskCache();
             MessageAvatars.clearCache(app);
+            com.vktea.api.VKApi.clearCache(app);
             Activity host = getActivity();
             if (host == null) return;
             host.runOnUiThread(() -> {

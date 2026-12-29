@@ -220,6 +220,7 @@ git push origin v1.1.0
 - [`docs/avatar-cache.md`](docs/avatar-cache.md) - кеш аватарок по владельцу в памяти и на диске
 - [`docs/feed-order.md`](docs/feed-order.md) - популярные записи за последние дни в начале ленты
 - [`docs/settings.md`](docs/settings.md) - экран настроек: разделы классики и группы современной темы
+- [`docs/api-cache.md`](docs/api-cache.md) - короткий кеш ответов VK, чтобы экраны не переспрашивали одно и то же
 - [`AGENTS.md`](AGENTS.md) - правила для агентов и разработчиков: ветки, коммиты, требования к коду, шпаргалка по VK API
 
 ## Структура
