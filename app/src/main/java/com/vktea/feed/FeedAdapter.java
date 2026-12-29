@@ -359,7 +359,7 @@ public class FeedAdapter extends RecyclerView.Adapter<FeedAdapter.PostViewHolder
     }
 
     private void openUrl(View view, String url) {
-        view.getContext().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        com.vktea.util.Links.open(view.getContext(), url);
     }
 
     private void applyLikeState(TextView view, Post post) {

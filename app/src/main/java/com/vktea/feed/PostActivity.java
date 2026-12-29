@@ -1,7 +1,6 @@
 package com.vktea.feed;
 
 import android.content.Intent;
-import android.net.Uri;
 import android.os.Bundle;
 import android.text.method.LinkMovementMethod;
 import android.view.LayoutInflater;
@@ -576,7 +575,7 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
                         ? getString(R.string.chat_attachment_unknown) : c.text;
                 ch.text.setText(VkTextUtils.parse(commentText,
                         com.vktea.ui.TeaColors.get(ch.text.getContext(), R.color.post_name),
-                        url -> { if (ensureCurrentSession()) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }));
+                        url -> { if (ensureCurrentSession()) com.vktea.util.Links.open(PostActivity.this, url); }));
                 ch.text.setMovementMethod(LinkMovementMethod.getInstance());
                 boolean incomplete = c.totalReplies > c.shownReplies;
                 ch.threadSummary.setVisibility(incomplete ? View.VISIBLE : View.GONE);
@@ -642,7 +641,7 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
             holder.time.setText(RuDate.format(post.date));
 
             holder.text.setText(VkTextUtils.parse(post.text, linkColor,
-                    url -> { if (ensureCurrentSession()) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }));
+                    url -> { if (ensureCurrentSession()) com.vktea.util.Links.open(PostActivity.this, url); }));
             holder.text.setMovementMethod(LinkMovementMethod.getInstance());
             holder.text.setMaxLines(Integer.MAX_VALUE);
             holder.text.setOnClickListener(null);
@@ -658,7 +657,7 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
                 holder.repostName.setText(post.repostAuthorName);
                 holder.repostTime.setText(RuDate.format(post.repostDate));
                 holder.repostText.setText(VkTextUtils.parse(post.repostText, linkColor,
-                        url -> { if (ensureCurrentSession()) startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url))); }));
+                        url -> { if (ensureCurrentSession()) com.vktea.util.Links.open(PostActivity.this, url); }));
                 holder.repostText.setMovementMethod(LinkMovementMethod.getInstance());
                 if (post.repostAuthorPhoto != null && !post.repostAuthorPhoto.isEmpty()) {
                     Glide.with(holder.repostAvatar).load(post.repostAuthorPhoto)

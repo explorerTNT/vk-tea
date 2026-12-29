@@ -565,10 +565,7 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
                 showAttachmentActions(attachment);
             }
             @Override public void onLinkClicked(String url) {
-                try {
-                    startActivity(new Intent(ChatActivity.this, com.vktea.auth.AuthWebViewActivity.class)
-                            .setData(android.net.Uri.parse(url)));
-                } catch (Exception ignored) {
+                if (!com.vktea.util.Links.open(ChatActivity.this, url)) {
                     Toast.makeText(ChatActivity.this, R.string.chat_attachment_open_failed,
                             Toast.LENGTH_SHORT).show();
                 }
