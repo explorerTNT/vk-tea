@@ -179,9 +179,14 @@ public class VKApi {
                             cache.put(method, params, account, body);
                         dispatch(snapshot.generation, callback, root, null);
                     } else {
-                        // Responses may echo request parameters including credentials.
-                        android.util.Log.e("VKTea", "api error " + method);
-                        com.vktea.util.AppLog.log("api", method + ": api error");
+                        // Responses may echo request parameters including credentials, so the text of a
+                        // refusal is logged only when it does not mention the token.
+                        JSONObject refused = root.optJSONObject("error");
+                        int code = refused == null ? 0 : refused.optInt("error_code", 0);
+                        String reason = refused == null ? "" : refused.optString("error_msg", "");
+                        if (snapshot.token != null && reason.contains(snapshot.token)) reason = "";
+                        android.util.Log.e("VKTea", "api error " + method + " code " + code + " " + reason);
+                        com.vktea.util.AppLog.log("api", method + ": api error " + code);
                         dispatch(snapshot.generation, callback, null, new Exception("VK API error"));
                     }
                 }

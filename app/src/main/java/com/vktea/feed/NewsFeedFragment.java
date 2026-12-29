@@ -329,7 +329,13 @@ public class NewsFeedFragment extends Fragment {
                     stories.clear();
                     JSONObject data = response.getJSONObject("response");
                     stories.addAll(parseStories(data));
-                    storyFeed = com.vktea.stories.StoriesParser.parse(response);
+                    try {
+                        storyFeed = com.vktea.stories.StoriesParser.parse(response);
+                    } catch (Exception parserFailure) {
+                        // Родной просмотрщик не обязателен: без него полоса откроет истории в WebView.
+                        com.vktea.util.AppLog.log("stories", "parser failed: " + parserFailure);
+                        storyFeed = null;
+                    }
                     if (storyFeed != null && !storyFeed.isEmpty()) {
                         stories.clear();
                         for (com.vktea.stories.StoryModels.Owner owner : storyFeed.owners) {
@@ -338,6 +344,8 @@ public class NewsFeedFragment extends Fragment {
                                     owner, owner.viewed()));
                         }
                     }
+                    com.vktea.util.AppLog.log("stories", "owners=" + (storyFeed == null ? -1 : storyFeed.owners.size())
+                            + " strip=" + stories.size());
                     storiesRow.setVisibility(stories.isEmpty() ? View.GONE : View.VISIBLE);
                     if (!stories.isEmpty() && isAdded()) {
                         storiesRow.setVisibility(View.VISIBLE);
@@ -346,7 +354,8 @@ public class NewsFeedFragment extends Fragment {
                         storiesRow.setAdapter(new StoriesAdapter());
                         com.vktea.util.RecyclerSteady.steady(storiesRow);
                     }
-                } catch (Exception ignored) {
+                } catch (Exception failure) {
+                    com.vktea.util.AppLog.log("stories", "load failed: " + failure);
                 }
             }
 
