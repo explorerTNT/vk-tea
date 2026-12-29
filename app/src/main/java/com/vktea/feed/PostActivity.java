@@ -342,13 +342,16 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
 
     protected void requestComments(VKApi.Callback callback) {
         long target = getIntent().getLongExtra("target_comment_id", 0);
-        VKApi.get(this, listMethod(), commentsRequestParams(post, target), callback);
+        // thread_items_count VK принимает только с версии 5.91, поэтому комментарии читаются на 5.131.
+        VKApi.get(this, listMethod(), commentsRequestParams(post, target), callback, "5.131");
     }
 
     static String commentsRequestParams(Post post, long target) {
         boolean photo = post.likeType == Post.TYPE_PHOTO;
+        // Поля нужны для имён и аватаров авторов: без них VK возвращает профили пустыми.
         return "owner_id=" + post.likeOwnerId + "&" + (photo ? "photo_id" : "post_id") + "=" + post.likeItemId
                         + "&need_likes=1&count=50&extended=1&sort=asc"
+                        + "&fields=photo_100,photo_50,first_name,last_name,name"
                         + (!photo ? "&thread_items_count=10" : "")
                         + (target > 0 && !photo ? "&start_comment_id=" + target : "");
     }
@@ -452,7 +455,85 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
                 likes != null && likes.optInt("user_likes", 0) == 1, nested);
         JSONArray attachments = json.optJSONArray("attachments");
         comment.hasAttachments = attachments != null && attachments.length() > 0;
+        if (attachments != null) {
+            StringBuilder types = new StringBuilder();
+            for (int index = 0; index < attachments.length() && comment.media.size() < 4; index++) {
+                JSONObject attachment = attachments.optJSONObject(index);
+                if (types.length() > 0) types.append(',');
+                types.append(attachment == null ? "null" : attachment.optString("type", "?"));
+                String url = commentMediaUrl(attachment);
+                if (url != null) comment.media.add(url);
+            }
+            android.util.Log.d("VKTea", "comments attachments " + types + " -> " + comment.media.size());
+        }
         comments.add(comment);
+    }
+
+    /** Картинка из комментария: снимок или гифка-документ; для остальных вложений null. */
+    static String commentMediaUrl(JSONObject attachment) {
+        if (attachment == null) return null;
+        String type = attachment.optString("type", "");
+        JSONObject photo = attachment.optJSONObject("photo");
+        if ("photo".equals(type) && photo != null) {
+            String best = "";
+            long area = 0;
+            JSONArray sizes = photo.optJSONArray("sizes");
+            if (sizes != null) {
+                for (int index = 0; index < sizes.length(); index++) {
+                    JSONObject size = sizes.optJSONObject(index);
+                    if (size == null) continue;
+                    // Адрес и размеры называются url/w/h, а в старых ответах src/width/height.
+                    long width = size.optLong("w", size.optLong("width", 0));
+                    long height = size.optLong("h", size.optLong("height", 0));
+                    long current = width * height;
+                    String url = size.optString("url", size.optString("src", ""));
+                    if (!url.isEmpty() && current >= area) {
+                        area = current;
+                        best = url;
+                    }
+                }
+            }
+            if (best.isEmpty()) best = photo.optString("photo_604", photo.optString("photo_130", ""));
+            return best.isEmpty() ? null : best;
+        }
+        JSONObject doc = attachment.optJSONObject("doc");
+        if ("doc".equals(type) && doc != null && "gif".equals(doc.optString("ext", ""))) {
+            String url = doc.optString("url", "");
+            return url.isEmpty() ? null : url;
+        }
+        // Стикер в комментарии: набор копий разного размера, берём самую крупную.
+        JSONObject sticker = attachment.optJSONObject("sticker");
+        if ("sticker".equals(type) && sticker != null) {
+            String url = largestImage(sticker.optJSONArray("images"));
+            return url != null ? url : largestImage(sticker.optJSONArray("images_with_background"));
+        }
+        // Видеозапись: первый кадр, по нажатию открывается как картинка-заглушка.
+        JSONObject video = attachment.optJSONObject("video");
+        if ("video".equals(type) && video != null) {
+            JSONArray frames = video.optJSONArray("first_frame");
+            if (frames != null) return largestImage(frames);
+            String frame = video.optString("photo_320", video.optString("photo_130", ""));
+            return frame.isEmpty() ? null : frame;
+        }
+        return null;
+    }
+
+    /** @return адрес самой крупной картинки из списка {url, width, height}. */
+    private static String largestImage(JSONArray images) {
+        String best = null;
+        long area = 0;
+        if (images == null) return null;
+        for (int index = 0; index < images.length(); index++) {
+            JSONObject image = images.optJSONObject(index);
+            if (image == null) continue;
+            long current = image.optLong("width", image.optLong("w", 0)) * image.optLong("height", image.optLong("h", 0));
+            String url = image.optString("url", image.optString("src", ""));
+            if (!url.isEmpty() && current >= area) {
+                area = current;
+                best = url;
+            }
+        }
+        return best;
     }
 
     static String commentLikeParams(Post post, long commentId) {
@@ -508,6 +589,8 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
         boolean liked;
         final boolean nested;
         boolean hasAttachments;
+        /** Снимки и гифки комментария в порядке вложений. */
+        final List<String> media = new ArrayList<>();
         int totalReplies, shownReplies;
 
         Comment(long id, long fromId, String author, String avatar, String text,
@@ -571,8 +654,11 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
                 ch.itemView.setPaddingRelative(ch.paddingStart + indent, ch.paddingTop,
                         ch.paddingEnd, ch.paddingBottom);
                 ch.author.setText(c.author);
-                String commentText = c.text.trim().isEmpty() && c.hasAttachments
+                bindCommentMedia(ch, c);
+                // Строка без текста, но с картинкой не подписывается «Вложение»: картинка видна сама.
+                String commentText = c.text.trim().isEmpty() && c.hasAttachments && c.media.isEmpty()
                         ? getString(R.string.chat_attachment_unknown) : c.text;
+                ch.text.setVisibility(commentText.trim().isEmpty() ? View.GONE : View.VISIBLE);
                 ch.text.setText(VkTextUtils.parse(commentText,
                         com.vktea.util.VkTextUtils.linkColor(ch.text.getContext()),
                         url -> { if (ensureCurrentSession()) com.vktea.util.Links.open(PostActivity.this, url); }));
@@ -821,6 +907,7 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
         final TextView likes;
         final int paddingStart, paddingTop, paddingEnd, paddingBottom;
         final TextView threadSummary;
+        final android.widget.LinearLayout media;
 
         CommentHolder(@NonNull View itemView) {
             super(itemView);
@@ -834,6 +921,35 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
             text = itemView.findViewById(R.id.comment_text);
             likes = itemView.findViewById(R.id.comment_likes);
             threadSummary = itemView.findViewById(R.id.comment_thread_summary);
+            media = itemView.findViewById(R.id.comment_media);
+        }
+    }
+
+    /** Снимки и гифки из комментария показываются прямо в строке, по тапу открывается просмотр. */
+    private void bindCommentMedia(CommentHolder ch, Comment c) {
+        ch.media.removeAllViews();
+        ch.media.setVisibility(c.media.isEmpty() ? View.GONE : View.VISIBLE);
+        float density = ch.media.getResources().getDisplayMetrics().density;
+        for (int index = 0; index < c.media.size(); index++) {
+            android.widget.ImageView image = new android.widget.ImageView(ch.media.getContext());
+            image.setAdjustViewBounds(true);
+            image.setMaxWidth(Math.round(260 * density));
+            image.setMaxHeight(Math.round(320 * density));
+            image.setScaleType(android.widget.ImageView.ScaleType.FIT_START);
+            android.widget.LinearLayout.LayoutParams params = new android.widget.LinearLayout.LayoutParams(
+                    android.view.ViewGroup.LayoutParams.WRAP_CONTENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT);
+            // Без растягивания на всю ширину: стикер остаётся стикером, крупное фото ограничено максимумом.
+            params.topMargin = Math.round(4 * density);
+            image.setLayoutParams(params);
+            final int at = index;
+            image.setOnClickListener(v -> {
+                if (!ensureCurrentSession()) return;
+                startActivity(new Intent(PostActivity.this, PhotoViewerActivity.class)
+                        .putStringArrayListExtra(PhotoViewerActivity.EXTRA_PHOTOS, new ArrayList<>(c.media))
+                        .putExtra(PhotoViewerActivity.EXTRA_INDEX, at));
+            });
+            Glide.with(image).load(c.media.get(index)).dontAnimate().into(image);
+            ch.media.addView(image);
         }
     }
 }
