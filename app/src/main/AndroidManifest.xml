@@ -117,6 +117,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".feed.TagFeedActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".msg.info.ChatSearchActivity"
             android:windowSoftInputMode="adjustResize"
             android:exported="false" />

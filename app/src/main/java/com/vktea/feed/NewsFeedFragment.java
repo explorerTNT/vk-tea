@@ -36,6 +36,18 @@ public class NewsFeedFragment extends Fragment {
     private static final int MAX_EMPTY_TAIL_PAGES = 2;
     /** Отметка в сохранённой копии ленты: копия хранит популярный блок. */
     private static final String WINDOW_MARKER = "_tea_window_start";
+    /** Не null в ленте по хэштегу: та же разметка записи, но поиск, без популярных и историй. */
+    private String tagQuery;
+
+    /** Лента записей по хэштегу из newsfeed.search. */
+    public static NewsFeedFragment forTag(String tag) {
+        Bundle args = new Bundle();
+        args.putString("tag", tag);
+        NewsFeedFragment fragment = new NewsFeedFragment();
+        fragment.setArguments(args);
+        return fragment;
+    }
+
     public static NewsFeedFragment newInstance(long listId, boolean sortRecent) {
         Bundle args = new Bundle();
         args.putLong("list_id", listId);
@@ -129,6 +141,7 @@ public class NewsFeedFragment extends Fragment {
         displayedSessionGeneration = Session.generation();
         listId = requireArguments().getLong("list_id", 0);
         sortRecent = requireArguments().getBoolean("sort_recent", false);
+        tagQuery = requireArguments().getString("tag");
         refresh = view.findViewById(R.id.feed_refresh);
         newPostsButton = view.findViewById(R.id.feed_new_posts);
         ClassicPostCard.newPostsPill(newPostsButton);
@@ -207,14 +220,14 @@ public class NewsFeedFragment extends Fragment {
                 if (lm != null && lm.findFirstVisibleItemPosition() == 0
                         && !loading && newestDate > 0
                         && System.currentTimeMillis() - lastCheckTime > 30000) {
-                    checkNewPosts();
+                    if (tagQuery == null) checkNewPosts();
                 }
             }
         });
 
         refresh.setRefreshing(true);
         load();
-        loadStories();
+        if (tagQuery == null) loadStories();
     }
 
     static com.google.android.material.tabs.TabLayout createStyleBNavigation(
@@ -278,12 +291,15 @@ public class NewsFeedFragment extends Fragment {
         if (current.token != null && !current.token.isEmpty()) {
             refresh.setRefreshing(true);
             load();
-            loadStories();
+            if (tagQuery == null) loadStories();
         }
     }
 
+    /** Поиск по хэштегу возвращает тот же список записей, что и лента, поэтому экран используется тот же. */
+    protected String feedMethod() { return tagQuery != null ? "newsfeed.search" : "newsfeed.get"; }
+
     protected void requestFeed(String params, VKApi.Callback callback) {
-        VKApi.get(requireContext(), "newsfeed.get", params, callback);
+        VKApi.get(requireContext(), feedMethod(), params, callback);
     }
 
     protected void requestStories(VKApi.Callback callback) {
@@ -492,7 +508,7 @@ public class NewsFeedFragment extends Fragment {
         }
         // Первый экран ленты без сортировки по дате - популярные записи за последние дни,
         // дальше записи старше этого окна в порядке VK.
-        final boolean popular = !requestSort && !plainFeed;
+        final boolean popular = !requestSort && !plainFeed && tagQuery == null;
         final boolean block = popular && !blockShown && page.isEmpty();
         final boolean tail = popular && blockShown;
         final long blockEnd = System.currentTimeMillis() / 1000;
@@ -500,11 +516,18 @@ public class NewsFeedFragment extends Fragment {
             windowEnd = blockEnd;
             windowStart = blockEnd - FeedRanker.WINDOW_SECONDS;
         }
-        StringBuilder query = new StringBuilder("filters=post,photo&count=")
-                .append(block ? FeedRanker.BLOCK_SIZE : PAGE_SIZE).append("&max_photos=1&photo_sizes=1");
-        if (listId != 0) query.append("&list_id=").append(listId);
-        if (block) query.append("&start_time=").append(windowStart).append("&end_time=").append(windowEnd);
-        else if (tail) query.append("&end_time=").append(windowStart);
+        StringBuilder query;
+        if (tagQuery != null) {
+            // Поиск по хэштегу: те же записи, но из newsfeed.search, страницами по start_from.
+            query = new StringBuilder("extended=1&count=").append(PAGE_SIZE).append("&q=")
+                    .append(android.net.Uri.encode(tagQuery));
+        } else {
+            query = new StringBuilder("filters=post,photo&count=")
+                    .append(block ? FeedRanker.BLOCK_SIZE : PAGE_SIZE).append("&max_photos=1&photo_sizes=1");
+            if (listId != 0) query.append("&list_id=").append(listId);
+            if (block) query.append("&start_time=").append(windowStart).append("&end_time=").append(windowEnd);
+            else if (tail) query.append("&end_time=").append(windowStart);
+        }
         if (!page.isEmpty()) query.append("&start_from=").append(page);
         final boolean requestBlock = block;
         final boolean requestTail = tail;
@@ -522,13 +545,18 @@ public class NewsFeedFragment extends Fragment {
                             JSONArray items = data.getJSONArray("items");
                             long pageNewestDate = 0;
                             for (int i = 0; i < items.length(); i++) {
-                                Post post = parsePost(items.getJSONObject(i), sources);
+                                JSONObject raw = items.getJSONObject(i);
+                                // newsfeed.search отдаёт записи стены с owner_id, а лента ждёт source_id.
+                                if (!raw.has("source_id") && raw.has("owner_id")) raw.put("source_id", raw.optLong("owner_id"));
+                                Post post = parsePost(raw, sources);
                                 if (post != null) {
                                     posts.add(post);
                                     origins.add(i);
                                     pageNewestDate = Math.max(pageNewestDate, post.date);
                                 }
                             }
+                            if (tagQuery != null) android.util.Log.d("VKTea", "feed tag " + items.length()
+                                    + " items, " + posts.size() + " parsed");
                             if (requestBlock) {
                                 showBlock(data, items, origins, posts, blockEnd);
                                 state.appliedLive = true;
@@ -556,6 +584,7 @@ public class NewsFeedFragment extends Fragment {
                             cacheStatus.setVisibility(View.GONE);
                         } catch (Exception ignored) {
                             state.failed = true;
+                            if (tagQuery != null) android.util.Log.d("VKTea", "feed tag parse failed: " + ignored);
                             if (showingCache) cacheStatus.setText(R.string.feed_saved_copy);
                         }
                         loading = false;
@@ -566,6 +595,7 @@ public class NewsFeedFragment extends Fragment {
                     @Override
                     public void error(Exception e) {
                         if (!currentFeedRequest(request, session.generation)) return;
+                        if (tagQuery != null) android.util.Log.d("VKTea", "feed tag request failed: " + e);
                         if (requestBlock && !(e instanceof VKApi.SessionChangedException)) {
                             // Без популярного блока лента остаётся обычной до следующего обновления.
                             plainFeed = true;
@@ -680,6 +710,7 @@ public class NewsFeedFragment extends Fragment {
     protected FeedDiskCache createFeedCache(Context context) { return new FeedDiskCache(context); }
 
     private void saveCache(JSONObject response, Session.Snapshot session, long epoch, long feedList, boolean recent) {
+        if (tagQuery != null) return;
         Context app = requireContext().getApplicationContext();
         FeedDiskCache cache = createFeedCache(app);
         FeedDiskCache.IO.execute(() -> cache.write(session.userId, session.generation,
@@ -688,6 +719,7 @@ public class NewsFeedFragment extends Fragment {
 
     private void loadCache(Session.Snapshot session, long epoch, int request, long feedList, boolean recent,
                            FeedRequestState state) {
+        if (tagQuery != null) return;
         Context app = requireContext().getApplicationContext();
         android.os.Handler main = new android.os.Handler(android.os.Looper.getMainLooper());
         FeedDiskCache cache = createFeedCache(app);

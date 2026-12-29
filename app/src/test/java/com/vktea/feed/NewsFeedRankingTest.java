@@ -53,6 +53,7 @@ public class NewsFeedRankingTest {
     private Context context;
     private ActivityController<AppCompatActivity> host;
     private RankingFeed fragment;
+    private int containerId;
 
     @Before public void setUp() throws Exception {
         context = RuntimeEnvironment.getApplication();
@@ -64,6 +65,7 @@ public class NewsFeedRankingTest {
         host.setup();
         FrameLayout container = new FrameLayout(host.get());
         container.setId(View.generateViewId());
+        containerId = container.getId();
         host.get().setContentView(container);
         fragment = new RankingFeed();
         fragment.setArguments(new Bundle());
@@ -87,6 +89,20 @@ public class NewsFeedRankingTest {
         assertTrue(query, end.find());
         assertEquals(FeedRanker.WINDOW_SECONDS, Long.parseLong(end.group(1)) - Long.parseLong(start.group(1)));
         assertFalse(query, query.contains("start_from"));
+    }
+
+    /** Хэштег из текста записи открывается своей лентой: тот же список записей, но из newsfeed.search. */
+    @Test public void aHashtagReadsNewsfeedSearchWithoutStoriesOrCache() throws Exception {
+        host.get().getSupportFragmentManager().beginTransaction().remove(fragment).commitNow();
+        TagFeed tag = new TagFeed();
+        tag.setArguments(NewsFeedFragment.forTag("чай").getArguments());
+        host.get().getSupportFragmentManager().beginTransaction().add(containerId, tag).commitNow();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(1, tag.calls.size());
+        String query = tag.calls.get(0);
+        assertTrue(query, query.startsWith("newsfeed.search "));
+        assertTrue(query, query.contains("&q=" + android.net.Uri.encode("чай")));
+        assertTrue(query, query.contains("extended=1"));
     }
 
     @Test public void theMostReactedPostsComeFirstAndSeenOnesSink() throws Exception {
@@ -222,6 +238,15 @@ public class NewsFeedRankingTest {
                 .put("likes", new JSONObject().put("count", likes))
                 .put("comments", new JSONObject().put("count", 0))
                 .put("reposts", new JSONObject().put("count", 0));
+    }
+
+    /** Лента по хэштегу: запросы записываются вместе с методом, ответов нет. */
+    public static final class TagFeed extends NewsFeedFragment {
+        final List<String> calls = new ArrayList<>();
+        @Override protected void requestFeed(String params, VKApi.Callback callback) {
+            calls.add(feedMethod() + " " + params);
+        }
+        @Override protected void requestStories(VKApi.Callback callback) { calls.add("stories.get"); }
     }
 
     public static final class RankingFeed extends NewsFeedFragment {
