@@ -22,11 +22,11 @@ public class VkTextUtils {
     }
 
     private static final Pattern VK_LINK = Pattern.compile("\\[([^|\\]]+)\\|([^\\]]+)\\]");
-    /** Адрес со схемой, адрес без схемы (www или домен), хэштег, упоминание. */
+    /** Адрес со схемой, адрес без схемы (www или домен), хэштег, упоминание. В адрес не входят решётка-разделитель «заголовок|адрес» и кавычки. */
     private static final Pattern AUTO_LINK = Pattern.compile(
-            "(?<url>https?://[^\\s]+)"
+            "(?<url>https?://[^\\s|<>\"]+)"
                     + "|(?<![\\w@#/.&=%-])(?:(?:www\\.)?(?:(?:[a-z0-9][a-z0-9-]*\\.)+)"
-                    + "(?:ru|com|net|org|ua|by|kz|uz|md|az|ge|am|kg|lt|lv|ee|pl|de|fr|uk|co|io|ai|dev|app|me|info|biz|online|site|xyz|top|tv|gg|to|so|club|blog|news|cloud|pro|su|рф)(?:/[^\\s]*)?(?![a-z0-9-])"
+                    + "(?:ru|com|net|org|ua|by|kz|uz|md|az|ge|am|kg|lt|lv|ee|pl|de|fr|uk|co|io|ai|dev|app|me|info|biz|online|site|xyz|top|tv|gg|to|so|club|blog|news|cloud|pro|su|рф)(?:/[^\\s|<>\"]*)?(?![a-z0-9-])"
                     + "|(?<tag>#[\\w\\u0400-\\u04FF]+)"
                     + "|(?<user>@[a-zA-Z][\\w\\-.]*))",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
@@ -44,6 +44,16 @@ public class VkTextUtils {
             builder.append(raw, last, vkLink.start());
             String url = vkLink.group(1);
             String title = vkLink.group(2);
+            // VK прячет настоящий адрес в конце заголовка: «[#alias|подпись|адрес]». Показываем подпись,
+            // а открываем адрес. Ссылка вида «[#тег|подпись]» ведёт на поиск записей по хэштегу.
+            int pipe = title.lastIndexOf('|');
+            if (pipe >= 0 && isAddress(title.substring(pipe + 1).trim())) {
+                url = title.substring(pipe + 1).trim();
+                title = title.substring(0, pipe).trim();
+            }
+            if (url.startsWith("#")) {
+                url = "https://vk.com/search?c[q]=" + android.net.Uri.encode(url) + "&c[section]=statuses";
+            }
             int start = builder.length();
             builder.append(title);
             applySpan(builder, start, builder.length(), url, linkColor, listener);
@@ -56,9 +66,13 @@ public class VkTextUtils {
         List<int[]> found = new ArrayList<>();
         List<String> kinds = new ArrayList<>();
         while (auto.find()) {
+            // В паре «заголовок|адрес» заголовок остаётся текстом, ссылкой становится только адрес.
+            String kind = auto.group("url") != null ? "url" : auto.group("tag") != null ? "tag"
+                    : auto.group("user") != null ? "user" : "site";
+            if (kind.equals("site") && builder.subSequence(auto.end(), Math.min(builder.length(), auto.end() + 5))
+                    .toString().startsWith("|http")) continue;
             found.add(new int[]{auto.start(), auto.end()});
-            kinds.add(auto.group("url") != null ? "url" : auto.group("tag") != null ? "tag"
-                    : auto.group("user") != null ? "user" : "site");
+            kinds.add(kind);
         }
         for (int index = found.size() - 1; index >= 0; index--) {
             int start = found.get(index)[0];
@@ -69,7 +83,7 @@ public class VkTextUtils {
             if (shown.isEmpty()) continue;
             String url;
             if (kind.equals("url")) url = shown;
-            else if (kind.equals("tag")) url = "https://vk.com/search?c[q]=" + shown.substring(1) + "&c[section]=statuses";
+            else if (kind.equals("tag")) url = "https://vk.com/search?c[q]=" + android.net.Uri.encode(shown) + "&c[section]=statuses";
             else if (kind.equals("user")) url = "https://vk.com/" + shown.substring(1);
             else url = "https://" + shown;
             // Ссылки-обёртки away.php показывают адрес, куда они ведут; остальной текст не меняется,
@@ -92,6 +106,12 @@ public class VkTextUtils {
         if (!away.find()) return url;
         String target = android.net.Uri.decode(away.group(1)).trim();
         return target.startsWith("http://") || target.startsWith("https://") ? target : url;
+    }
+
+    /** Похоже ли на адрес: со схемой или домен из нескольких частей. */
+    private static boolean isAddress(String value) {
+        if (value.startsWith("http://") || value.startsWith("https://") || value.startsWith("//")) return true;
+        return value.matches("(?i)(?:[a-z0-9][a-z0-9-]*\\.)+[a-z\\u0400-\\u04FF]{2,24}(?:[/?#]\\S*)?");
     }
 
     /** Цвет ссылок в тексте записи: как у имени автора в классике, фирменный синий в современной теме. */

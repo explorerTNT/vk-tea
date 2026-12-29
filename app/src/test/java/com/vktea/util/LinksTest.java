@@ -39,6 +39,9 @@ public class LinksTest {
         assertProfile("wall-1", -1);
         assertProfile("https://vk.com/id3", 3);
         assertProfile("https://m.vk.com/durov?w=club8", -8);
+        // vk.ru - тот же ВКонтакте: его ссылки разбираются как объекты приложения, а не уходят в браузер.
+        assertProfile("https://vk.ru/id3", 3);
+        assertPost("https://vk.ru/wall-1_2", -1, 2, 0);
 
         assertPost("wall-1_2", -1, 2, 0);
         assertPost("wall-1_2?reply=5", -1, 2, 5);
@@ -61,7 +64,9 @@ public class LinksTest {
         assertVkPage("topic-1_2", "https://m.vk.com/topic-1_2");
         assertVkPage("photo-1_456", "https://m.vk.com/photo-1_456");
         String search = "https://vk.com/search?c[q]=%23tag&c[section]=statuses";
-        assertVkPage(search, search);
+        Target tag = Links.resolve(search);
+        assertEquals(Kind.HASHTAG, tag.kind);
+        assertEquals("tag", tag.name);
         assertVkPage("https://vk.com/feed?section=groups", "https://vk.com/feed?section=groups");
 
         assertExternal("https://example.com/a?b=c", "https://example.com/a?b=c");
@@ -69,6 +74,11 @@ public class LinksTest {
         assertExternal("https://en.wikipedia.org/wiki/A_(b)", "https://en.wikipedia.org/wiki/A_(b)");
         assertExternal("//example.com/x", "https://example.com/x");
         assertExternal("https://vk.com/away.php?to=https%3A%2F%2Fexample.com%2Fx", "https://example.com/x");
+        // Адрес без схемы - внешний сайт, а не страница VK; свой домен разбирается как обычно.
+        assertExternal("example.org/news/2026/x.html", "https://example.org/news/2026/x.html");
+        Target ownPage = Links.resolve("vk.com/feed?section=groups");
+        assertEquals(Kind.WEB, ownPage.kind);
+        assertTrue(ownPage.vkPage);
         assertExternal("mailto:a@b.c", "mailto:a@b.c");
 
         assertNull(Links.resolve(null));
@@ -102,6 +112,12 @@ public class LinksTest {
         Intent chat = shadowOf(activity).getNextStartedActivity();
         assertEquals(ChatActivity.class.getName(), chat.getComponent().getClassName());
         assertEquals(2_000_000_042L, chat.getLongExtra(ChatActivity.EXTRA_PEER_ID, 0));
+
+        // Хэштег остаётся в приложении: открывается лента записей по тегу.
+        Links.open(activity, "https://vk.com/search?c[q]=%23tea&c[section]=statuses");
+        Intent tag = shadowOf(activity).getNextStartedActivity();
+        assertEquals(com.vktea.feed.TagFeedActivity.class.getName(), tag.getComponent().getClassName());
+        assertEquals("tea", tag.getStringExtra(com.vktea.feed.TagFeedActivity.EXTRA_TAG));
     }
 
     @Test public void externalLinksGoToTheBrowser() {

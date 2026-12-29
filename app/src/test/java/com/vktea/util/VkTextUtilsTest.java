@@ -54,6 +54,46 @@ public class VkTextUtilsTest {
         assertEquals("https://example.com", clicked.get(0));
     }
 
+    @Test public void aTitleAndAddressPairLinksOnlyTheAddress() {
+        String raw = "example.org/news/2026/...|https://example.org/news/2026/12/29/modder.html";
+        Spanned parsed = parse(raw);
+        ClickableSpan[] spans = spans(parsed);
+        assertEquals(1, spans.length);
+        assertEquals("https://example.org/news/2026/12/29/modder.html", text(parsed, spans[0]));
+        assertEquals(raw, parsed.toString());
+        spans[0].onClick(null);
+        assertEquals(java.util.Collections.singletonList("https://example.org/news/2026/12/29/modder.html"), clicked);
+    }
+
+    @Test public void aVkLinkShowsItsTitleAndOpensItsAddress() {
+        Spanned parsed = parse("[https://example.org/news/2026/12/29/modder.html|example.org/news/2026/...]");
+        ClickableSpan[] spans = spans(parsed);
+        assertEquals(1, spans.length);
+        assertEquals("example.org/news/2026/...", parsed.toString());
+        spans[0].onClick(null);
+        assertEquals(java.util.Collections.singletonList("https://example.org/news/2026/12/29/modder.html"), clicked);
+    }
+
+    @Test public void aHiddenAddressLinkShowsTheCaptionAndOpensTheRealAddress() {
+        // VK подменяет адрес служебной меткой, настоящий адрес стоит в конце заголовка.
+        Spanned parsed = parse("[#alias|example.org/news/2026/...|https://example.org/news/2026/12/29/modder.html]");
+        ClickableSpan[] spans = spans(parsed);
+        assertEquals(1, spans.length);
+        assertEquals("example.org/news/2026/...", parsed.toString());
+        spans[0].onClick(null);
+        assertEquals(java.util.Collections.singletonList("https://example.org/news/2026/12/29/modder.html"), clicked);
+    }
+
+    @Test public void aHashtagLinkOpensTheTagSearch() {
+        Spanned parsed = parse("[#чай|Наш чай]");
+        ClickableSpan[] spans = spans(parsed);
+        assertEquals(1, spans.length);
+        assertEquals("Наш чай", parsed.toString());
+        spans[0].onClick(null);
+        assertEquals(java.util.Collections.singletonList(
+                "https://vk.com/search?c[q]=" + android.net.Uri.encode("#чай") + "&c[section]=statuses"), clicked);
+    }
+
     @Test public void twoLinksInOneTextKeepTheirPlaces() {
         Spanned parsed = parse("https://a.com/x., https://b.org/y!");
         ClickableSpan[] spans = spans(parsed);
@@ -83,7 +123,8 @@ public class VkTextUtilsTest {
         assertEquals("@ivan.p", text(parsed, spans[2]));
         for (ClickableSpan span : spans) span.onClick(null);
         assertEquals("id1", clicked.get(0));
-        assertEquals("https://vk.com/search?c[q]=чай&c[section]=statuses", clicked.get(1));
+        // Хэштег уходит в адрес поиска в закодированном виде, вместе с решёткой.
+        assertEquals("https://vk.com/search?c[q]=" + android.net.Uri.encode("#чай") + "&c[section]=statuses", clicked.get(1));
         assertEquals("https://vk.com/ivan.p", clicked.get(2));
     }
 }

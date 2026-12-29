@@ -34,7 +34,7 @@ import java.util.regex.Pattern;
 public final class Links {
     private Links() {}
 
-    public enum Kind { PROFILE, POST, VIDEO, CHAT, SHORT_NAME, WEB }
+    public enum Kind { PROFILE, POST, VIDEO, CHAT, SHORT_NAME, WEB, HASHTAG }
 
     /** Разобранная ссылка; поля имеют смысл только для своего {@link #kind}. */
     public static final class Target {
@@ -44,7 +44,7 @@ public final class Links {
         public final long commentId; // POST: комментарий, к которому нужно перейти (0 - нет)
         public final String url;     // WEB: нормализованный адрес
         public final boolean vkPage; // WEB: страница VK, открывать встроенным WebView
-        public final String name;    // SHORT_NAME: короткое имя
+        public final String name;    // SHORT_NAME: короткое имя; HASHTAG: хэштег без решётки
 
         private Target(Kind kind, long ownerId, long itemId, long commentId,
                        String url, boolean vkPage, String name) {
@@ -62,8 +62,11 @@ public final class Links {
         static Target video(long ownerId, long videoId) { return new Target(Kind.VIDEO, ownerId, videoId, 0, null, false, null); }
         static Target chat(long peerId) { return new Target(Kind.CHAT, peerId, 0, 0, null, false, null); }
         static Target shortName(String name) { return new Target(Kind.SHORT_NAME, 0, 0, 0, null, false, name); }
+        static Target hashtag(String tag) { return new Target(Kind.HASHTAG, 0, 0, 0, null, false, tag); }
         static Target web(String url, boolean vkPage) { return new Target(Kind.WEB, 0, 0, 0, url, vkPage, null); }
     }
+
+    private static final Pattern TAG_QUERY = Pattern.compile("(?:^|&)c\\[q\\]=([^&]+)");
 
     private static final Pattern OBJECT = Pattern.compile(
             "^(id|club|public|event|wall|video|photo|topic|page|note|app|album|im|write)(-?\\d+)?(?:_(-?\\d+))?$",
@@ -74,7 +77,9 @@ public final class Links {
     private static final Pattern OVERLAY = Pattern.compile("(?:^|&)[wz]=([^&]+)");
     private static final Pattern SHORT_NAME = Pattern.compile("[A-Za-z][A-Za-z0-9_.-]*");
     private static final Set<String> VK_HOSTS = new HashSet<>(Arrays.asList(
-            "vk.com", "m.vk.com", "new.vk.com", "vkontakte.ru", "m.vkontakte.ru", "vk.me"));
+            "vk.com", "m.vk.com", "new.vk.com", "vkontakte.ru", "m.vkontakte.ru", "vk.me",
+            // vk.ru - тот же ВКонтакте под новым доменом; записи и профили открываются в приложении.
+            "vk.ru", "m.vk.ru", "new.vk.ru"));
     private static final Set<String> SCHEMES = new HashSet<>(Arrays.asList(
             "http", "https", "tel", "mailto", "market", "geo", "ftp", "ftps", "magnet", "intent"));
     private static final Set<String> SERVICE_PAGES = new HashSet<>(Arrays.asList(
@@ -101,6 +106,9 @@ public final class Links {
             String host = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
             if (!VK_HOSTS.contains(host)) return Target.web(stripTail(link), false);
             String query = uri.getQuery() == null ? "" : uri.getQuery();
+            // Хэштег из поиска VK открываем своей лентой, а не веб-страницей.
+            String tag = hashtagOf(uri, query);
+            if (tag != null) return Target.hashtag(tag);
             String away = queryParam(query, AWAY_TO);
             // Значение приходит в зашифрованном виде (https%3A%2F%2F...), браузеру нужен адрес как есть.
             if (away != null && !away.isEmpty()) return Target.web(Uri.decode(away).trim(), false);
@@ -110,8 +118,19 @@ public final class Links {
             path = path.startsWith("/") ? path.substring(1) : path;
             return resolveObject(query.isEmpty() ? path : path + "?" + query, link);
         }
+        // Адрес без схемы («example.org/news/...») - внешний сайт, а не страница VK.
+        String lower = link.toLowerCase(Locale.ROOT);
+        for (String host : VK_HOSTS) {
+            if (lower.equals(host) || lower.startsWith(host + "/")) return resolve("https://" + link);
+        }
+        if (BARE_SITE.matcher(link).matches()) return Target.web("https://" + stripTail(link), false);
         return resolveObject(link, "https://m.vk.com/" + Uri.encode(link, "/?&=%._-"));
     }
+
+    /** Адрес без схемы: домен из нескольких частей с зоной из 2-24 букв, возможно с путём. У коротких имён VK точек нет. */
+    private static final Pattern BARE_SITE = Pattern.compile(
+            "^(?:[a-z0-9][a-z0-9-]*\\.)+[a-z\\u0400-\\u04FF]{2,24}(?:[/?#][^\\s]*)?$",
+            Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CASE);
 
     private static Target resolveObject(String body, String fallback) {
         int question = body.indexOf('?');
@@ -155,6 +174,11 @@ public final class Links {
     public static boolean open(Context context, String raw) {
         Target target = resolve(raw);
         if (target == null) return false;
+        // Журнал для диагностики: какой адрес пришёл из текста и куда он разрешён.
+        android.util.Log.d("VKTea", "link " + raw + " -> " + target.kind + " "
+                + (target.url != null ? target.url : target.name != null ? target.name
+                : String.valueOf(target.ownerId)));
+        com.vktea.util.AppLog.log("links", raw + " -> " + target.kind);
         boolean started;
         try {
             switch (target.kind) {
@@ -177,6 +201,10 @@ public final class Links {
                 case SHORT_NAME:
                     resolveScreenName(context, target.name);
                     return true;
+                case HASHTAG:
+                    started = start(context, new Intent(context, com.vktea.feed.TagFeedActivity.class)
+                            .putExtra(com.vktea.feed.TagFeedActivity.EXTRA_TAG, target.name));
+                    break;
                 default:
                     started = target.vkPage ? inApp(context, target.url) : external(context, target.url);
             }
@@ -192,8 +220,51 @@ public final class Links {
         void open(Context context, Uri uri);
     }
 
-    static volatile Browser browser =
-            (context, uri) -> new CustomTabsIntent.Builder().build().launchUrl(context, uri);
+    static volatile Browser browser = (context, uri) -> {
+        // Без явного пакета система показывает выбор браузера, если он не назначен по умолчанию.
+        CustomTabsIntent tabs = new CustomTabsIntent.Builder().build();
+        String browser = browserPackage(context, uri);
+        if (browser != null) tabs.intent.setPackage(browser);
+        tabs.launchUrl(context, uri);
+    };
+
+    /** Браузер, которому отдаём внешнюю ссылку: системный по умолчанию, иначе известный, иначе вкладки Custom Tabs. */
+    static String browserPackage(Context context, Uri uri) {
+        android.content.pm.PackageManager manager = context.getPackageManager();
+        try {
+            android.content.pm.ResolveInfo resolved = manager.resolveActivity(
+                    new android.content.Intent(android.content.Intent.ACTION_VIEW, uri)
+                            .addCategory(android.content.Intent.CATEGORY_BROWSABLE),
+                    android.content.pm.PackageManager.MATCH_DEFAULT_ONLY);
+            if (resolved != null && resolved.activityInfo != null && resolved.activityInfo.packageName != null
+                    && !"android".equals(resolved.activityInfo.packageName)) return resolved.activityInfo.packageName;
+        } catch (RuntimeException ignored) {
+            // Некоторые прошивки отвечают ошибкой на запрос без кандидатов.
+        }
+        for (String known : new String[]{"com.android.chrome", "com.sec.android.app.sbrowser", "org.mozilla.firefox",
+                "com.brave.browser", "com.microsoft.emmx", "com.yandex.browser", "com.opera.browser",
+                "org.vivaldi.browser", "com.opera.mini.native"}) {
+            try {
+                manager.getPackageInfo(known, 0);
+                return known;
+            } catch (android.content.pm.PackageManager.NameNotFoundException ignored) {
+                // Браузер не установлен.
+            }
+        }
+        return androidx.browser.customtabs.CustomTabsClient.getPackageName(context, null);
+    }
+
+    /** @return хэштег без решётки, если ссылка ведёт на поиск записей VK, иначе null. */
+    private static String hashtagOf(Uri uri, String query) {
+        String path = uri.getPath() == null ? "" : uri.getPath();
+        if (!"/search".equalsIgnoreCase(path)) return null;
+        String value = queryParam(query, TAG_QUERY);
+        if (value == null) return null;
+        // Решётка в запросе бывает закодирована (%23tag), а бывает опущена (tag).
+        String decoded = Uri.decode(value).trim();
+        String tag = decoded.startsWith("#") ? decoded.substring(1) : decoded;
+        return tag.length() > 0 && !tag.contains(" ") ? tag : null;
+    }
 
     /** Внешняя ссылка: вкладка браузера, без браузера - встроенный WebView. */
     private static boolean external(Context context, String url) {
