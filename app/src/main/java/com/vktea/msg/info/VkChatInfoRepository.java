@@ -44,13 +44,13 @@ import okhttp3.ResponseBody;
 /** VK-транспорт экрана беседы: чтение GET-ом, изменения одним POST-ом без повторов. */
 final class VkChatInfoRepository implements ChatInfoRepository {
     static final int MEMBERS_PAGE = 1000;
-    /** Больше стольких страниц участников за один показ не читаем: список обрезается и помечается. */
-    static final int MAX_MEMBER_PAGES = 10;
     static final int MATERIAL_PAGE = 50;
     static final int SEARCH_PAGE = 20;
     private static final long CHAT_OFFSET = 2_000_000_000L;
     private static final long MAX_RESPONSE_BYTES = 4 * 1024 * 1024;
     private static final String VERSION = "5.131";
+    /** Список участников беседы: extended, count и offset появились в API позже базовой версии. */
+    private static final String MEMBERS_API = "5.154";
     private static final String FIELDS = "first_name,last_name,sex,online,photo_50,photo_100";
 
     interface Sessions { Snapshot get(); }
@@ -110,15 +110,19 @@ final class VkChatInfoRepository implements ChatInfoRepository {
         loadMembers(peerId, 0, 1, null, callback);
     }
 
+    /** Больше стольких страниц участников за один показ не читаем: список обрезается и помечается. */
+    private static final int MAX_MEMBER_PAGES = 10;
+
     private void loadMembers(long peerId, int offset, int page, Members base, Callback<Members> callback) {
         LinkedHashMap<String, String> args = new LinkedHashMap<>();
         args.put("peer_id", Long.toString(peerId));
         args.put("extended", "1");
         args.put("fields", FIELDS);
-        // Без sort и start_from: как в официальном приложении до 5.131, страницы идут сдвигом offset.
         args.put("count", Integer.toString(MEMBERS_PAGE));
         args.put("offset", Integer.toString(offset));
-        get("messages.getConversationMembers", args, ChatInfoParser::members, new Callback<Members>() {
+        // В 5.131 этот метод не знает ни extended (с 5.144), ни count и offset (с 5.154), поэтому
+        // список участников читается более новой версией API, как делает официальное приложение.
+        get("messages.getConversationMembers", args, MEMBERS_API, ChatInfoParser::members, new Callback<Members>() {
             @Override public void success(Members next) {
                 if (closed) return;
                 Members merged = ChatInfoParser.merge(base, next);
@@ -270,15 +274,21 @@ final class VkChatInfoRepository implements ChatInfoRepository {
     }
 
     private <T> void get(String method, LinkedHashMap<String, String> args, Parse<T> parse, Callback<T> callback) {
-        send(false, method, args, parse, callback);
+        send(false, method, args, VERSION, parse, callback);
+    }
+
+    /** Чтение другой версией API: отдельные методы появились или изменились позже 5.131. */
+    private <T> void get(String method, LinkedHashMap<String, String> args, String version, Parse<T> parse,
+                         Callback<T> callback) {
+        send(false, method, args, version, parse, callback);
     }
 
     private void post(String method, LinkedHashMap<String, String> args, Callback<Boolean> callback) {
-        send(true, method, args, root -> Boolean.TRUE, callback);
+        send(true, method, args, VERSION, root -> Boolean.TRUE, callback);
     }
 
-    private <T> void send(boolean post, String method, LinkedHashMap<String, String> args, Parse<T> parse,
-                          Callback<T> callback) {
+    private <T> void send(boolean post, String method, LinkedHashMap<String, String> args, String version,
+                          Parse<T> parse, Callback<T> callback) {
         Snapshot current = sessions.get();
         Snapshot session = current == null ? new Snapshot("", "", "") : current;
         if (session.token.isEmpty()) {
@@ -286,7 +296,7 @@ final class VkChatInfoRepository implements ChatInfoRepository {
             return;
         }
         LinkedHashMap<String, String> params = new LinkedHashMap<>();
-        params.put("v", VERSION);
+        params.put("v", version);
         params.put("lang", Locale.getDefault().getLanguage());
         params.put("https", "1");
         params.put("access_token", session.token);

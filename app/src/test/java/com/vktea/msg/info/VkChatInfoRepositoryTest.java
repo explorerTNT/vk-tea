@@ -82,7 +82,7 @@ public class VkChatInfoRepositoryTest {
     }
 
     @Test public void membersFollowEveryPageAndPutTheCreatorFirst() throws Exception {
-        create(chain -> chain.request().url().queryParameter("offset").equals("0")
+        create(chain -> "0".equals(chain.request().url().queryParameter("offset"))
                 ? response(chain, 200, "{\"response\":{\"count\":3,\"items\":[{\"member_id\":9},{\"member_id\":5,\"is_admin\":1}],"
                 + "\"profiles\":[{\"id\":9,\"first_name\":\"Me\"},{\"id\":5,\"first_name\":\"Ann\"}]}}")
                 : response(chain, 200, "{\"response\":{\"count\":3,\"items\":[{\"member_id\":7,\"invited_by\":5}],"
@@ -91,7 +91,10 @@ public class VkChatInfoRepositoryTest {
         repository.members(2000000001L, result);
         await(() -> result.callbacks == 1);
         assertEquals(2, calls.get());
+        // Базовая версия 5.131 отказывает extended, count и offset: участники читаются более новой версией API.
+        assertEquals("5.154", requests.get(0).url().queryParameter("v"));
         assertEquals("1000", requests.get(0).url().queryParameter("count"));
+        assertEquals("0", requests.get(0).url().queryParameter("offset"));
         assertNull(requests.get(0).url().queryParameter("sort"));
         assertEquals("2000000001", requests.get(0).url().queryParameter("peer_id"));
         // Offset follows the raw page size, not the deduplicated list.
@@ -108,7 +111,7 @@ public class VkChatInfoRepositoryTest {
     }
 
     @Test public void membersListCutShortIsMarkedTruncated() throws Exception {
-        create(chain -> chain.request().url().queryParameter("offset").equals("0")
+        create(chain -> "0".equals(chain.request().url().queryParameter("offset"))
                 ? response(chain, 200, "{\"response\":{\"count\":2500,\"items\":[{\"member_id\":3}]}}")
                 : response(chain, 200, "{\"response\":{\"count\":2500,\"items\":[]}}"));
         Result<Members> result = new Result<>();
