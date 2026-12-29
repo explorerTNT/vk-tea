@@ -5,6 +5,7 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.RelativeLayout;
 
 import com.vktea.R;
 import com.vktea.ui.AppearanceSettings;
@@ -39,6 +40,17 @@ final class StyleBPostCard {
             pill.setColor(TeaColors.get(item.getContext(), R.color.surface_secondary));
             pill.setCornerRadius(24 * density);
             action.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33FFFFFF), pill, null));
+        }
+        View reposts = item.findViewById(R.id.post_reposts);
+        if (reposts != null) {
+            ViewGroup.LayoutParams rawReposts = reposts.getLayoutParams();
+            if (rawReposts instanceof RelativeLayout.LayoutParams) {
+                // Classic keeps the transparent stretch between the counters; the pill makes it visible.
+                RelativeLayout.LayoutParams rule = (RelativeLayout.LayoutParams) rawReposts;
+                rule.removeRule(RelativeLayout.START_OF);
+                rule.removeRule(RelativeLayout.LEFT_OF);
+                reposts.setLayoutParams(rule);
+            }
         }
     }
 }
