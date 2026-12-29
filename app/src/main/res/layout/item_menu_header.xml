@@ -28,7 +28,7 @@
         android:layout_width="88dp"
         android:layout_height="88dp"
         android:layout_marginStart="8dp"
-        android:layout_marginTop="8dp"
+        android:layout_marginTop="48dp"
         android:contentDescription="@null"
         android:padding="8dp"
         android:scaleType="centerCrop" />

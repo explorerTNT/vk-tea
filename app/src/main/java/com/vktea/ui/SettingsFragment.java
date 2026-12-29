@@ -330,6 +330,7 @@ public class SettingsFragment extends Fragment implements CardListDecoration.Blo
 
     private void bindSwitch(Views views, Row row) {
         SwitchCompat toggle = views.toggle;
+        toggle.setVisibility(View.VISIBLE);
         toggle.setId(switchId(row.key));
         toggle.setContentDescription(row.title != 0 ? getString(row.title) : null);
         boolean enabled = switchEnabled(row.key);
@@ -545,6 +546,12 @@ public class SettingsFragment extends Fragment implements CardListDecoration.Blo
             case SettingsItems.FEEDBACK:
                 BugReporter.report(context);
                 break;
+            case SettingsItems.PROJECT_SITE:
+                com.vktea.util.Links.open(context, "https://explorertnt.github.io/vk-tea/");
+                break;
+            case SettingsItems.PROJECT_CODE:
+                com.vktea.util.Links.open(context, "https://github.com/explorerTNT/vk-tea");
+                break;
             case SettingsItems.MENU_ORDER:
             case SettingsItems.CHECK_UPDATES:
                 if (section != null) requestHostAction(key);
@@ -741,6 +748,8 @@ public class SettingsFragment extends Fragment implements CardListDecoration.Blo
                 toggle.setOnCheckedChangeListener(null);
                 toggle.setId(R.id.settings_row_switch);
                 toggle.setContentDescription(null);
+                // Переключатель есть только у строк-переключателей; у прочих строк место занимает стрелка.
+                toggle.setVisibility(View.GONE);
             }
             if (chevron != null) chevron.setVisibility(View.GONE);
         }

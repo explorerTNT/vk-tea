@@ -37,6 +37,8 @@ public final class SettingsItems {
     public static final String FEEDBACK = "feedback";
     public static final String CHECK_UPDATES = "check_updates";
     public static final String VERSION = "version";
+    public static final String PROJECT_SITE = "project_site";
+    public static final String PROJECT_CODE = "project_code";
     public static final String LOGOUT = "logout";
 
     /** Одна строка любого списка настроек. */
@@ -129,6 +131,8 @@ public final class SettingsItems {
             default:
                 rows.add(action(VERSION, R.string.settings_version, 0));
                 rows.add(action(CHECK_UPDATES, R.string.update_check, 0));
+                rows.add(action(PROJECT_SITE, R.string.settings_project_site, R.string.settings_project_site_url));
+                rows.add(action(PROJECT_CODE, R.string.settings_project_code, R.string.settings_project_code_url));
                 break;
         }
         return rows;
@@ -150,6 +154,8 @@ public final class SettingsItems {
         rows.add(new Row(Kind.GROUP, SECTION_ABOUT, R.string.settings_about, 0, R.drawable.ic_settings_coffee, null));
         rows.add(action(VERSION, R.string.settings_version, 0));
         rows.add(action(CHECK_UPDATES, R.string.update_check, 0));
+        rows.add(action(PROJECT_SITE, R.string.settings_project_site, R.string.settings_project_site_url));
+        rows.add(action(PROJECT_CODE, R.string.settings_project_code, R.string.settings_project_code_url));
         rows.add(action(CLEAR_CACHE, R.string.settings_clear_cache, 0));
         rows.add(action(FEEDBACK, R.string.settings_feedback, R.string.settings_report_details));
         rows.add(new Row(Kind.BUTTON, LOGOUT, R.string.settings_logout_button, 0, 0, null));
