@@ -92,7 +92,7 @@ public class VkChatInfoRepositoryTest {
         await(() -> result.callbacks == 1);
         assertEquals(2, calls.get());
         assertEquals("1000", requests.get(0).url().queryParameter("count"));
-        assertEquals("id_asc", requests.get(0).url().queryParameter("sort"));
+        assertNull(requests.get(0).url().queryParameter("sort"));
         assertEquals("2000000001", requests.get(0).url().queryParameter("peer_id"));
         // Offset follows the raw page size, not the deduplicated list.
         assertEquals("2", requests.get(1).url().queryParameter("offset"));

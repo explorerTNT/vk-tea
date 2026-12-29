@@ -63,7 +63,7 @@ public class ChatInfoActivity extends TeaActivity implements ChatMembersFragment
     private static final int MENU_SEARCH = 1, MENU_ADD = 2, MENU_SOUND = 3, MENU_DND = 4, MENU_LEAVE = 5;
 
     private long peerId, me, sessionGeneration, loadGeneration;
-    private boolean chat, modern, left, loaded, loading, busy, sessionEnded;
+    private boolean chat, modern, left, loaded, loading, busy, sessionEnded, self;
     private String sessionUser;
     private String title = "";
     private ChatInfoRepository repository;
@@ -102,6 +102,7 @@ public class ChatInfoActivity extends TeaActivity implements ChatMembersFragment
         peerId = getIntent().getLongExtra(EXTRA_PEER_ID, 0);
         if (peerId == 0) { finish(); return; }
         chat = peerId >= 2_000_000_000L;
+        self = com.vktea.msg.DialogsParser.isSelfChat(this, peerId);
         Session.Snapshot initial = Session.snapshot(this);
         sessionGeneration = initial.generation;
         sessionUser = initial.userId;
@@ -139,6 +140,9 @@ public class ChatInfoActivity extends TeaActivity implements ChatMembersFragment
 
     private void setupModern() {
         StyleBCards.card(findViewById(R.id.chat_info_header), false, 12, 12);
+        // Личка: тап по шапке открывает страницу собеседника, как тап по шапке чата.
+        View header = findViewById(R.id.chat_info_header);
+        header.setOnClickListener(v -> { if (!chat && !self) openProfile(peerId); });
         photoView = findViewById(R.id.chat_info_photo);
         nameView = findViewById(R.id.chat_info_name);
         subtitleView = findViewById(R.id.chat_info_subtitle);
@@ -242,8 +246,13 @@ public class ChatInfoActivity extends TeaActivity implements ChatMembersFragment
             @Override public void error(ChatInfoError error) {
                 if (!loadAlive(request, session)) return;
                 // Вышедшему из беседы VK не отдаёт список участников.
-                if (error.kind == ChatInfoError.Kind.ACCESS) { members = null; left = true; finishLoad(); }
-                else showError(error);
+                if (error.kind == ChatInfoError.Kind.ACCESS) { members = null; left = true; finishLoad(); return; }
+                // Без списка участников беседа всё равно нужна: вложения, поиск и название работают.
+                members = null;
+                left = !info.member();
+                Toast.makeText(ChatInfoActivity.this, errorText(R.string.chat_info_members_failed_code, error),
+                        Toast.LENGTH_LONG).show();
+                finishLoad();
             }
         });
     }
@@ -335,7 +344,21 @@ public class ChatInfoActivity extends TeaActivity implements ChatMembersFragment
     }
 
     private void renderModern() {
+        if (self) {
+            // «Избранное» - диалог с самим собой, но шапка показывает закладку, как список диалогов.
+            photoView.setImageResource(R.drawable.ic_favorites);
+            photoView.setScaleType(android.widget.ImageView.ScaleType.FIT_CENTER);
+            int pad = Math.round(6 * getResources().getDisplayMetrics().density);
+            photoView.setPadding(pad, pad, pad, pad);
+            photoView.setContentDescription(null);
+            nameView.setText(R.string.favorites);
+            nameView.setEnabled(false);
+            findViewById(R.id.chat_info_rename).setVisibility(View.GONE);
+            subtitleView.setVisibility(View.GONE);
+            return;
+        }
         com.vktea.msg.MessageAvatars.bind(photoView, peerId, info.photo, chat);
+        if (!chat) photoView.setContentDescription(getString(R.string.chat_info_profile));
         // Во время ввода поле не трогаем, иначе сотрём то, что набирает пользователь.
         if (!nameView.hasFocus() && !title.contentEquals(nameView.getText())) {
             nameView.setText(title);

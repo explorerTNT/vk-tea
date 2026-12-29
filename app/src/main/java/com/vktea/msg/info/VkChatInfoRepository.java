@@ -115,7 +115,7 @@ final class VkChatInfoRepository implements ChatInfoRepository {
         args.put("peer_id", Long.toString(peerId));
         args.put("extended", "1");
         args.put("fields", FIELDS);
-        args.put("sort", "id_asc");
+        // Без sort и start_from: как в официальном приложении до 5.131, страницы идут сдвигом offset.
         args.put("count", Integer.toString(MEMBERS_PAGE));
         args.put("offset", Integer.toString(offset));
         get("messages.getConversationMembers", args, ChatInfoParser::members, new Callback<Members>() {
@@ -330,8 +330,12 @@ final class VkChatInfoRepository implements ChatInfoRepository {
                                 else value = parse.parse(root);
                             } else {
                                 JSONObject refused = root.optJSONObject("error");
-                                error = apiError(refused == null ? 0 : refused.optInt("error_code", 0),
-                                        refused == null ? "" : refused.optString("error_msg", ""));
+                                int code = refused == null ? 0 : refused.optInt("error_code", 0);
+                                String message = refused == null ? "" : refused.optString("error_msg", "");
+                                // Код и текст отказа уходят в журнал: по ним видно, какой запрос VK не принял.
+                                android.util.Log.e("VKTea", "api error " + method + " code " + code + " " + message);
+                                com.vktea.util.AppLog.log("api", method + ": refused " + code);
+                                error = apiError(code, message);
                             }
                         }
                     }
