@@ -366,9 +366,38 @@ public class ChatMessagesAdapterTest {
         ChatMessagesAdapter.Holder holder = bind(0, 280, 1.5f);
         assertInsideRow(holder, 280);
         assertTrue(holder.avatar.getRight() <= holder.bubble.getLeft());
-        assertEquals(View.VISIBLE, holder.avatar.getVisibility());
-        assertNotNull(holder.avatar.getDrawable());
+        // Coffee ChatMessageHolder: в личной переписке фото отправителя не показывается.
+        assertEquals(View.GONE, holder.avatar.getVisibility());
         assertTrue(holder.text.getLayout().getLineCount() > 1);
+    }
+
+    @Test @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    public void groupChatShowsTheSenderPhotoOnTheFirstRowOfAGroup() {
+        ChatMessagesAdapter group = groupAdapter(images, authorClicks);
+        group.replaceAll(Arrays.asList(message(false, 1, "Первое"), message(false, 2, "Второе")));
+        ChatMessagesAdapter.Holder first = bind(group, 0, 320);
+        assertEquals(View.VISIBLE, first.avatar.getVisibility());
+        assertNotNull(first.avatar.getDrawable());
+        assertTrue(first.avatar.performClick());
+        assertEquals(Collections.singletonList(42L), authorClicks);
+        ChatMessagesAdapter.Holder second = bind(group, 1, 320);
+        assertEquals(View.INVISIBLE, second.avatar.getVisibility());
+        assertFalse(second.avatar.performClick());
+    }
+
+    private static ChatMessagesAdapter groupAdapter(ChatMessagesAdapter.Images images, List<Long> clicks) {
+        return new ChatMessagesAdapter(new ChatMessagesAdapter.Callback() {
+            @Override public void onAuthorClicked(long fromId) { clicks.add(fromId); }
+            @Override public void onAttachmentClicked(ChatAttachment attachment) { }
+        }, images, 2_000_000_007L);
+    }
+
+    private ChatMessagesAdapter.Holder bind(ChatMessagesAdapter source, int position, int widthDp) {
+        Context context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VKTea);
+        ChatMessagesAdapter.Holder holder = source.onCreateViewHolder(new FrameLayout(context), source.getItemViewType(position));
+        source.onBindViewHolder(holder, position);
+        measure(holder.itemView, widthDp);
+        return holder;
     }
 
     @Test public void portraitAndWidePreviewsPreserveActualAspectAndBoundWidth() {
@@ -560,8 +589,9 @@ public class ChatMessagesAdapterTest {
     @Test public void avatarLoadsCarryTheSenderSoTheCacheFollowsThePerson() {
         ChatMessage media = new ChatMessage(1, false, 42, "Synthetic author", "synthetic-avatar", "",
                 time(), Collections.singletonList(attachment("photo", "Фото", "synthetic-preview", 0, 0, 0)));
-        adapter.replaceAll(Collections.singletonList(media));
-        bind(0, 320, 1f);
+        ChatMessagesAdapter group = groupAdapter(images, authorClicks);
+        group.replaceAll(Collections.singletonList(media));
+        bind(group, 0, 320);
         assertEquals(42L, images.lastAvatarId);
     }
 
@@ -583,7 +613,9 @@ public class ChatMessagesAdapterTest {
         assertEquals(0, holder.attachments.getChildCount());
         assertEquals(View.GONE, holder.attachments.getVisibility());
         assertEquals("Replacement text", holder.text.getText().toString());
-        assertNotNull(holder.avatar.getDrawable());
+        // В личной переписке аватар скрыт, поэтому после перерисовки он остаётся пустым.
+        assertNull(holder.avatar.getDrawable());
+        assertEquals(View.GONE, holder.avatar.getVisibility());
         assertNotNull(deferredSize);
         deferredSize.onSize(100, 1000);
         oldPreview.measure(View.MeasureSpec.makeMeasureSpec(dp(oldPreview.getContext(), 320), View.MeasureSpec.AT_MOST),
@@ -646,17 +678,21 @@ public class ChatMessagesAdapterTest {
 
     @Test public void senderAvatarOpensTheAuthorProfileLikeInCoffee() {
         Context context = new ContextThemeWrapper(RuntimeEnvironment.getApplication(), R.style.Theme_VKTea);
-        ChatMessagesAdapter.Holder holder = adapter.onCreateViewHolder(new FrameLayout(context), 0);
-        adapter.replaceAll(Arrays.asList(message(false, 7, "Первое"), message(false, 8, "Второе")));
-        adapter.onBindViewHolder(holder, 0);
-        // A row in the middle of a group hides the photo; only the last row of a group opens the profile.
-        assertEquals(View.INVISIBLE, holder.avatar.getVisibility());
-        assertFalse(holder.avatar.performClick());
-        assertTrue(authorClicks.isEmpty());
-        adapter.onBindViewHolder(holder, 1);
+        // Coffee: в беседе фото стоит у первой строки группы, в личной переписке его нет.
+        ChatMessagesAdapter group = groupAdapter(images, authorClicks);
+        ChatMessagesAdapter.Holder holder = group.onCreateViewHolder(new FrameLayout(context), 0);
+        group.replaceAll(Arrays.asList(message(false, 7, "Первое"), message(false, 8, "Второе")));
+        group.onBindViewHolder(holder, 0);
         assertEquals(View.VISIBLE, holder.avatar.getVisibility());
         assertTrue(holder.avatar.performClick());
         assertEquals(Collections.singletonList(42L), authorClicks);
+        group.onBindViewHolder(holder, 1);
+        assertFalse(holder.avatar.performClick());
+        assertEquals(Collections.singletonList(42L), authorClicks);
+        ChatMessagesAdapter.Holder direct = adapter.onCreateViewHolder(new FrameLayout(context), 0);
+        adapter.replaceAll(Collections.singletonList(message(false, 7, "Первое")));
+        adapter.onBindViewHolder(direct, 0);
+        assertEquals(View.GONE, direct.avatar.getVisibility());
     }
 
     private static void measure(View view, int widthDp) {

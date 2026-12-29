@@ -3,6 +3,7 @@ package com.vktea.groups;
 import static org.junit.Assert.*;
 import static org.robolectric.Shadows.shadowOf;
 
+import android.content.Context;
 import android.os.Bundle;
 import android.os.Looper;
 import android.view.View;
@@ -26,6 +27,7 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.Robolectric;
 import org.robolectric.RobolectricTestRunner;
+import org.robolectric.RuntimeEnvironment;
 import org.robolectric.android.controller.ActivityController;
 import org.robolectric.annotation.Config;
 import org.robolectric.annotation.LooperMode;
@@ -146,6 +148,9 @@ public class GroupsFragmentTest {
     }
 
     @Test public void recycledRowReplacesActivityTypeCountsAndNavigationPayload() {
+        // Число участников видно только в современной теме; классика повторяет строку Coffee без него.
+        RuntimeEnvironment.getApplication().getSharedPreferences("appearance", Context.MODE_PRIVATE)
+                .edit().putBoolean("style_b", true).commit();
         Group[] opened = {null};
         GroupsAdapter adapter = new GroupsAdapter(group -> opened[0] = group);
         GroupsAdapter.Holder holder = adapter.onCreateViewHolder(new FrameLayout(activity.get()), 0);

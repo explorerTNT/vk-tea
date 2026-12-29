@@ -110,7 +110,7 @@ public class DialogsAdapterTest {
     }
 
     @Test @Config(qualifiers = "xxxhdpi")
-    public void avatarUsesActual56DpViewAtHighDensity() {
+    public void avatarUsesActual64DpViewAtHighDensity() {
         adapter.add(dialog(42, "Person", "synthetic-person"));
         DialogsAdapter.DialogViewHolder holder = holder();
         adapter.onBindViewHolder(holder, 0);
@@ -119,8 +119,9 @@ public class DialogsAdapterTest {
         holder.itemView.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
         holder.itemView.layout(0, 0, width, holder.itemView.getMeasuredHeight());
-        assertEquals(Math.round(56 * density), holder.avatar.getWidth());
-        assertEquals(Math.round(56 * density), holder.avatar.getHeight());
+        // Coffee DialogEntryView: фото собеседника 64dp.
+        assertEquals(Math.round(64 * density), holder.avatar.getWidth());
+        assertEquals(Math.round(64 * density), holder.avatar.getHeight());
         assertTrue(holder.avatar.getWidth() > 120);
     }
 

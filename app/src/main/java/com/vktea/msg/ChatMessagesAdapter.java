@@ -82,8 +82,12 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
     }
 
     ChatMessagesAdapter(Callback callback, Images images) {
+        this(callback, images, 0L);
+    }
+
+    ChatMessagesAdapter(Callback callback, Images images, long peerId) {
         this.callback = callback;
-        this.peerId = 0;
+        this.peerId = peerId;
         this.images = images;
     }
 
@@ -369,6 +373,21 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
                         && message.replyTo == null ? dp(holder.text, 4) : 0;
 
         if (holder.avatar != null) {
+            boolean classic = com.vktea.ui.ClassicRows.classic(holder.avatar.getContext());
+            if (classic) {
+                // Coffee ChatMessageHolder: в личной переписке аватара нет, в беседе он стоит у первого сообщения группы.
+                boolean inChat = peerId >= 2_000_000_000L;
+                boolean first = inChat && (group == SINGLE || group == TOP);
+                com.vktea.ui.ClassicRows.senderAvatar(holder.avatar, inChat, first);
+                if (first) {
+                    holder.avatar.setImageResource(R.drawable.chat_avatar_placeholder);
+                    holder.avatar.setContentDescription(message.author);
+                    if (!message.avatar.isEmpty())
+                        images.load(holder.avatar, message.fromId, message.avatar, true, null);
+                }
+                holder.avatar.setOnClickListener(first && callback != null && message.fromId != 0
+                        ? v -> callback.onAuthorClicked(message.fromId) : null);
+            } else {
             boolean endOfGroup = group == SINGLE || group == BOTTOM;
             holder.avatar.setVisibility(endOfGroup ? View.VISIBLE : View.INVISIBLE);
             holder.avatar.setImageResource(R.drawable.chat_avatar_placeholder);
@@ -378,6 +397,7 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
             // Coffee ChatMessageHolder: the sender photo opens the author's profile (incoming group rows only).
             holder.avatar.setOnClickListener(endOfGroup && callback != null && message.fromId != 0
                     ? v -> callback.onAuthorClicked(message.fromId) : null);
+            }
         }
         for (ChatAttachment attachment : message.attachments) addAttachment(holder.attachments, holder.text, attachment);
         holder.attachments.setVisibility(holder.attachments.getChildCount() == 0 ? View.GONE : View.VISIBLE);
@@ -808,6 +828,8 @@ public final class ChatMessagesAdapter extends RecyclerView.Adapter<ChatMessages
             text = itemView.findViewById(R.id.msg_text);
             time = itemView.findViewById(R.id.msg_time);
             date = itemView.findViewById(R.id.msg_date);
+            // Coffee message_service_time: дата по центру, полужирная, высотой 32.
+            if (date != null && com.vktea.ui.ClassicRows.classic(itemView.getContext())) com.vktea.ui.ClassicRows.date(date);
             avatar = itemView.findViewById(R.id.msg_sender_photo);
             attachments = itemView.findViewById(R.id.msg_attachments);
             header = itemView.findViewById(R.id.msg_header);

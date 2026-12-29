@@ -503,6 +503,17 @@ public class ProfileFragment extends Fragment {
             }
             if (com.vktea.ui.AppearanceSettings.isStyleB(h.itemView.getContext())) {
                 friendBtn.setAlpha(friendBtn.isEnabled() ? 1f : 0.5f);
+            } else {
+                // Coffee profile_head: both actions stay blue until the user is a friend; own page has no actions.
+                boolean own = String.valueOf(userId).equals(com.vktea.auth.Session.getUserId(requireContext()));
+                h.buttons.setVisibility(own ? View.GONE : View.VISIBLE);
+                boolean friend = isFriend || friendStatus == 1;
+                friendBtn.setTextColor(friend ? 0xFF4774A8 : 0xFFFFFFFF);
+                friendBtn.setBackgroundResource(friend ? R.drawable.white_button : R.drawable.blue_button);
+                LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) friendBtn.getLayoutParams();
+                params.width = 0;
+                params.weight = 1;
+                friendBtn.setLayoutParams(params);
             }
             h.messageBtn.setOnClickListener(v ->
                     startActivity(new Intent(requireContext(), ChatActivity.class)

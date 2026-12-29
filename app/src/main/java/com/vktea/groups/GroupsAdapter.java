@@ -13,6 +13,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.vktea.R;
 import com.vktea.ui.AppearanceSettings;
+import com.vktea.ui.ClassicRows;
 import com.vktea.ui.StyleBCards;
 import com.vktea.msg.MessageAvatars;
 
@@ -62,6 +63,8 @@ public final class GroupsAdapter extends RecyclerView.Adapter<GroupsAdapter.Hold
             StyleBCards.card(item, true, 12, 4);
             // The individual card replaces the old full-width separator.
             ((ViewGroup) item).getChildAt(1).setVisibility(View.GONE);
+        } else {
+            ClassicRows.groupRow(item);
         }
         return new Holder(item);
     }
@@ -72,7 +75,8 @@ public final class GroupsAdapter extends RecyclerView.Adapter<GroupsAdapter.Hold
         holder.name.setText(group.name);
         MessageAvatars.bind(holder.avatar, group.photo, true);
         holder.subtitle.setText(group.activity.isEmpty() ? context.getString(typeLabel(group.type)) : group.activity);
-        holder.members.setVisibility(group.membersCount >= 0 ? View.VISIBLE : View.GONE);
+        // Coffee group_item: имя и одна строка описания, число участников не показывается.
+        holder.members.setVisibility(group.membersCount >= 0 && !ClassicRows.classic(context) ? View.VISIBLE : View.GONE);
         holder.members.setText(group.membersCount >= 0
                 ? context.getString(R.string.groups_members_count, NumberFormat.getIntegerInstance().format(group.membersCount)) : "");
         holder.itemView.setOnClickListener(view -> listener.openGroup(group));

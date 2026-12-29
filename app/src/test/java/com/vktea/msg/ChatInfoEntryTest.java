@@ -257,8 +257,27 @@ public class ChatInfoEntryTest {
         }
     }
 
+    @Test public void aClassicBubbleTapOpensTheMessageMenu() throws Exception {
+        ChatMessage sentinel = ChatHistoryParser.parse(new JSONObject("{\"response\":{\"items\":[{\"id\":5,"
+                + "\"from_id\":7,\"peer_id\":2000000007,\"date\":1700000000,\"text\":\"hi\",\"out\":0}]}}"),
+                CHAT).get(0);
+        EntryChat classicChat = chat(CHAT, 0);
+        callbackOf(classicChat).onMessageClicked(sentinel);
+        assertEquals(1, classicChat.menus);
+        controller.close();
+        modern(true);
+        EntryChat modernChat = chat(42, 0);
+        callbackOf(modernChat).onMessageClicked(sentinel);
+        assertEquals(0, modernChat.menus);
+    }
+
+    private static ChatMessagesAdapter.Callback callbackOf(ChatActivity activity) {
+        return ReflectionHelpers.callInstanceMethod(activity, "chatCallback");
+    }
+
     public static class EntryChat extends ChatActivityTest.OfflineChat {
         boolean infoOpened, searchOpened, attachmentsOpened;
+        int menus;
         long infoPeer;
         @Override protected void openChatInfo() {
             infoOpened = true;
@@ -266,6 +285,7 @@ public class ChatInfoEntryTest {
         }
         @Override protected void openChatSearch() { searchOpened = true; }
         @Override protected void openAttachments() { attachmentsOpened = true; }
+        @Override protected void openMessageMenu(ChatMessage message) { menus++; }
     }
 
     public static class SearchDialogs extends OfflineDialogs {

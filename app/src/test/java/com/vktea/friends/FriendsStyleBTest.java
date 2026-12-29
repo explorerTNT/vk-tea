@@ -49,7 +49,7 @@ public class FriendsStyleBTest {
         }
     }
 
-    @Test public void classicFriendKeepsOriginalSeparatorAndMargins() {
+    @Test public void classicFriendFollowsCoffeeWithoutSeparator() {
         RuntimeEnvironment.getApplication().getSharedPreferences("appearance", Context.MODE_PRIVATE).edit().clear().commit();
         try (org.robolectric.android.controller.ActivityController<TeaActivity> controller =
                      Robolectric.buildActivity(TeaActivity.class).setup()) {
@@ -61,7 +61,8 @@ public class FriendsStyleBTest {
             });
             FriendsAdapter.Holder holder = adapter.onCreateViewHolder(parent, 0);
             assertFalse(holder.itemView.getClipToOutline());
-            assertEquals(View.VISIBLE, ((ViewGroup) holder.itemView).getChildAt(1).getVisibility());
+            // Coffee user_item: строка без разделителя, имя в одну строку.
+            assertEquals(View.GONE, ((ViewGroup) holder.itemView).getChildAt(1).getVisibility());
         }
     }
 }

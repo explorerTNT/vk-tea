@@ -12,6 +12,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.vktea.R;
 import com.vktea.ui.AppearanceSettings;
+import com.vktea.ui.ClassicRows;
 import com.vktea.ui.StyleBCards;
 import com.vktea.msg.MessageAvatars;
 import com.vktea.util.RuDate;
@@ -81,6 +82,8 @@ public final class FriendsAdapter extends RecyclerView.Adapter<FriendsAdapter.Ho
             StyleBCards.card(item, true, 12, 4);
             // The individual card replaces the old full-width separator.
             ((ViewGroup) item).getChildAt(1).setVisibility(View.GONE);
+        } else {
+            ClassicRows.friendRow(item);
         }
         return new Holder(item);
     }
@@ -89,6 +92,9 @@ public final class FriendsAdapter extends RecyclerView.Adapter<FriendsAdapter.Ho
         Friend friend = items.get(position);
         holder.name.setText(friend.name);
         MessageAvatars.bind(holder.avatar, friend.photo, false);
+        // Coffee user_item: в списке друзей только имя; статус и кнопка письма остаются заявкам и современной теме.
+        boolean plain = ClassicRows.classic(holder.itemView.getContext()) && allowChat;
+        holder.status.setVisibility(plain ? View.GONE : View.VISIBLE);
         holder.online.setVisibility(allowChat && !cached && friend.online ? View.VISIBLE : View.GONE);
         int statusColor = allowChat && !cached && friend.online ? R.color.vk_blue : R.color.post_time;
         holder.status.setTextColor(AppearanceSettings.isStyleB(holder.status.getContext())
@@ -103,7 +109,7 @@ public final class FriendsAdapter extends RecyclerView.Adapter<FriendsAdapter.Ho
         holder.message.setImageResource(allowChat ? R.drawable.ic_menu_messages : R.drawable.photo_viewer_more);
         holder.message.setContentDescription(holder.message.getContext().getString(
                 allowChat ? R.string.friends_write : R.string.friends_request_actions, friend.name));
-        holder.message.setVisibility(View.VISIBLE);
+        holder.message.setVisibility(plain ? View.GONE : View.VISIBLE);
         holder.message.setEnabled(allowChat || requestsEnabled);
         holder.itemView.setOnClickListener(view -> listener.openProfile(friend));
         holder.message.setOnClickListener(allowChat ? view -> listener.openChat(friend) : view -> listener.respond(friend, view));

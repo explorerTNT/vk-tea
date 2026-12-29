@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.vktea.R;
 import com.vktea.auth.Session;
 import com.vktea.ui.AppearanceSettings;
+import com.vktea.ui.ClassicRows;
 import com.vktea.ui.TeaColors;
 
 import java.util.ArrayList;
@@ -84,6 +85,8 @@ public class DialogsAdapter extends RecyclerView.Adapter<DialogsAdapter.DialogVi
             params.setMarginEnd(Math.round(12 * density));
             params.bottomMargin = Math.round(4 * density);
             item.setLayoutParams(params);
+        } else {
+            ClassicRows.dialogRow(item);
         }
         return new DialogViewHolder(item);
     }
@@ -98,10 +101,13 @@ public class DialogsAdapter extends RecyclerView.Adapter<DialogsAdapter.DialogVi
         holder.time.setText(!offline && dialog.date > 0 ? DateUtils.getRelativeTimeSpanString(dialog.date * 1000L,
                 System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS) : "");
         holder.excerpt.setText(offline ? "" : dialog.excerpt);
+        boolean styleB = AppearanceSettings.isStyleB(holder.itemView.getContext());
         holder.unread.setVisibility(!offline && dialog.unread ? View.VISIBLE : View.GONE);
+        // Coffee показывает счётчик целиком, современная тема укорачивает его до 999+.
         holder.unread.setText(dialog.unreadCount > 0
-                ? (dialog.unreadCount > 999 ? "999+" : String.valueOf(dialog.unreadCount)) : "");
-        if (AppearanceSettings.isStyleB(holder.itemView.getContext())) holder.unread.setTextColor(0xFF1B1027);
+                ? (styleB ? (dialog.unreadCount > 999 ? "999+" : String.valueOf(dialog.unreadCount))
+                          : ClassicRows.unreadCount(dialog.unreadCount)) : "");
+        if (styleB) holder.unread.setTextColor(0xFF1B1027);
         boolean group = dialog.peerId < 0 || dialog.peerId >= 2000000000L;
         if (images == null) MessageAvatars.bindDialog(holder.avatar, dialog.peerId, dialog.photo, group);
         else MessageAvatars.bindDialog(holder.avatar, dialog.peerId, dialog.photo, group, images);

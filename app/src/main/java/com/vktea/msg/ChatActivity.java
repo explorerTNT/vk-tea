@@ -362,6 +362,7 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
             menu.show();
         });
         peerAvatar = findViewById(R.id.chat_peer_avatar);
+        if (com.vktea.ui.ClassicRows.classic(this)) com.vktea.ui.ClassicRows.toolbarLogo(peerAvatar);
         peerName = findViewById(R.id.chat_peer_name);
         peerStatus = findViewById(R.id.chat_peer_status);
         // Coffee: тап по шапке открывает страницу собеседника (не для бесед). Беседа открывает
@@ -590,7 +591,15 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
                 voicePlayer.seek(attachment, fraction);
             }
             @Override public void onMessageLongClicked(ChatMessage message) { showMessageActions(message); }
-            @Override public void onMessageClicked(ChatMessage message) { toggleSelection(message); }
+            @Override public void onMessageClicked(ChatMessage message) {
+                // Coffee: в классике тап по сообщению открывает меню действий, а выбор нескольких
+                // сообщений включается из этого же меню.
+                if (selectionMode == null && !com.vktea.ui.AppearanceSettings.isStyleB(ChatActivity.this)) {
+                    openMessageMenu(message);
+                    return;
+                }
+                toggleSelection(message);
+            }
             @Override public void onAuthorClicked(long fromId) { openAuthorProfile(fromId); }
             @Override public void onQuoteClicked(long messageId) { scrollToMessage(messageId); }
             @Override public void onAttachmentLongClicked(ChatAttachment attachment) {
@@ -1634,6 +1643,9 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
         };
         operation.deleteMessages(ids, deleteForAll, callback);
     }
+
+    /** Меню одного сообщения; в классике открывается и тапом, и долгим нажатием. */
+    protected void openMessageMenu(ChatMessage message) { showMessageActions(message); }
 
     private void toggleSelection(ChatMessage message) {
         if (selectionMode == null || message.id <= 0) return;
