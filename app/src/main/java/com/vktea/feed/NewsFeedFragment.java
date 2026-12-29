@@ -131,6 +131,7 @@ public class NewsFeedFragment extends Fragment {
         sortRecent = requireArguments().getBoolean("sort_recent", false);
         refresh = view.findViewById(R.id.feed_refresh);
         newPostsButton = view.findViewById(R.id.feed_new_posts);
+        ClassicPostCard.newPostsPill(newPostsButton);
         cacheStatus = view.findViewById(R.id.feed_cache_status);
         storiesRow = view.findViewById(R.id.stories_row);
         if (com.vktea.ui.AppearanceSettings.isStyleB(requireContext())) {
@@ -145,6 +146,11 @@ public class NewsFeedFragment extends Fragment {
                 content.addView(navigation, content.indexOfChild(storiesRow), new android.widget.LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, Math.round(48 * getResources().getDisplayMetrics().density)));
             }
+        } else {
+            // Классика: полоса историй высотой 108dp, как в Coffee.
+            ViewGroup.LayoutParams rowParams = storiesRow.getLayoutParams();
+            rowParams.height = Math.round(108 * getResources().getDisplayMetrics().density);
+            storiesRow.setLayoutParams(rowParams);
         }
 
         list = view.findViewById(R.id.feed_list);
@@ -165,6 +171,7 @@ public class NewsFeedFragment extends Fragment {
             }
         });
         list.setAdapter(adapter);
+        ClassicPostCard.prepareList(list);
         com.vktea.util.RecyclerSteady.steady(list);
 
         newPostsButton.setOnClickListener(v -> {
@@ -295,8 +302,9 @@ public class NewsFeedFragment extends Fragment {
                 try {
                     int n = response.getJSONObject("response").getJSONArray("items").length();
                     if (n > 0 && isAdded()) {
-                        newPostsButton.setText(String.format(
-                                getString(R.string.new_posts_fmt), n));
+                        newPostsButton.setText(ClassicPostCard.classic(requireContext())
+                                ? getResources().getQuantityString(R.plurals.new_posts_pill, n, n)
+                                : String.format(getString(R.string.new_posts_fmt), n));
                         newPostsButton.setVisibility(View.VISIBLE);
                     }
                 } catch (Exception ignored) {
@@ -385,6 +393,16 @@ public class NewsFeedFragment extends Fragment {
             Story story = stories.get(position);
             String name = story.name.trim().isEmpty() ? holder.itemView.getContext().getString(R.string.feed_b_story_unknown) : story.name.trim();
             holder.name.setText(name);
+            if (ClassicPostCard.classic(holder.itemView.getContext())) {
+                // В Coffee подпись непросмотренной истории синяя и полужирная, просмотренной серая;
+                // у людей показывается только имя.
+                boolean keepFullName = story.owner == null || story.owner.group();
+                holder.name.setText(keepFullName ? name : name.split(" ")[0]);
+                holder.name.setTextColor(androidx.core.content.ContextCompat.getColor(
+                        holder.itemView.getContext(), story.seen ? R.color.story_name_seen : R.color.story_name_unseen));
+                holder.name.setTypeface(story.seen ? android.graphics.Typeface.DEFAULT
+                        : android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.NORMAL));
+            }
             holder.itemView.setContentDescription(holder.itemView.getContext().getString(R.string.feed_b_story_description, name));
             com.vktea.msg.MessageAvatars.bind(holder.avatar, story.avatar, false);
             holder.avatar.setBackgroundResource(story.seen

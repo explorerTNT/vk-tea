@@ -407,7 +407,8 @@ public class LeftMenuAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
             icon.setImageResource(entry.iconRes);
             title.setText(entry.titleRes);
             boolean styleB = com.vktea.ui.AppearanceSettings.isStyleB(itemView.getContext());
-            itemView.setBackgroundColor(!styleB && selected
+            // Coffee drawer_item_bg: выбранная строка чуть темнее, цвет берётся из палитры темы.
+            itemView.setBackgroundColor(selected
                     ? com.vktea.ui.TeaColors.get(itemView.getContext(), R.color.menu_selected_bg)
                     : com.vktea.ui.TeaColors.get(itemView.getContext(), R.color.menu_bg));
             if (styleB) {
@@ -418,19 +419,27 @@ public class LeftMenuAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolde
                 primary.setBackground(new android.graphics.drawable.RippleDrawable(
                         android.content.res.ColorStateList.valueOf(0x33FFFFFF), surface, null));
             }
-            int iconColor = selected
-                    ? com.vktea.ui.TeaColors.get(icon.getContext(), R.color.vk_blue)
+            // Coffee leftmenu_icon: у выбранного пункта значок полупрозрачный фирменный синий.
+            int brand = com.vktea.ui.TeaColors.get(icon.getContext(), R.color.vk_blue);
+            int iconColor = selected ? (!styleB ? (brand & 0x00FFFFFF) | 0xDE000000 : brand)
                     : com.vktea.ui.TeaColors.get(icon.getContext(), R.color.menu_icon_normal);
             icon.setColorFilter(iconColor);
             title.setTextColor(com.vktea.ui.TeaColors.get(title.getContext(),
                     selected ? R.color.vk_blue : R.color.almost_black));
             if (entry.counter > 0) {
                 counter.setVisibility(View.VISIBLE);
-                counter.setText(String.valueOf(entry.counter));
+                counter.setText(styleB ? String.valueOf(entry.counter) : formatCounter(entry.counter));
             } else {
                 counter.setVisibility(View.GONE);
             }
             bindSection(entry);
+        }
+
+        /** Классика считает как Coffee: тысячи и миллионы сокращаются до 1,23K и 1,23M. */
+        static String formatCounter(int count) {
+            if (count > 1_000_000) return String.format(java.util.Locale.US, "%.2fM", count / 1_000_000.0);
+            if (count > 1000) return String.format(java.util.Locale.US, "%.2fK", count / 1000.0);
+            return String.valueOf(count);
         }
 
         void clearRows() {

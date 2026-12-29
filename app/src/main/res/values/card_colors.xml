@@ -2,4 +2,10 @@
 <resources>
     <!-- Серая подложка под белыми карточками классической темы, как в Coffee. -->
     <color name="card_substrate">#FFECEFF1</color>
+    <!-- Счётчики записи и подписи в ленте историй: цвета Coffee для классической темы. -->
+    <color name="post_counter_text">#FF8E969E</color>
+    <color name="post_counter_icon">#FFC0C5CC</color>
+    <color name="post_counter_selected">#FF5186C2</color>
+    <color name="story_name_seen">#FF71757A</color>
+    <color name="story_name_unseen">#FF5181B8</color>
 </resources>

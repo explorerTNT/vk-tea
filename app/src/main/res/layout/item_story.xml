@@ -1,28 +1,29 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Полоса историй классической темы: элемент 72x108dp, снимок 64dp, подпись 12sp, как в Coffee. -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="wrap_content"
-    android:layout_height="wrap_content"
+    android:layout_width="72dp"
+    android:layout_height="108dp"
     android:gravity="center_horizontal"
-    android:orientation="vertical"
-    android:padding="6dp">
+    android:orientation="vertical">
 
     <ImageView
         android:id="@+id/story_avatar"
         android:layout_width="64dp"
         android:layout_height="64dp"
+        android:layout_marginTop="14dp"
         android:background="@drawable/bg_story_ring"
-        android:padding="3dp"
         android:contentDescription="@null"
+        android:padding="2dp"
         android:scaleType="centerCrop" />
 
     <TextView
         android:id="@+id/story_name"
         android:layout_width="72dp"
         android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
+        android:layout_marginTop="6dp"
         android:ellipsize="end"
         android:gravity="center"
         android:singleLine="true"
-        android:textColor="?attr/teaAlmostBlack"
-        android:textSize="11sp" />
+        android:textColor="@color/story_name_seen"
+        android:textSize="12sp" />
 </LinearLayout>

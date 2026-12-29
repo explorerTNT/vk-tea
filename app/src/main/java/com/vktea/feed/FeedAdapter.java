@@ -13,6 +13,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.annotation.NonNull;
+import androidx.core.content.ContextCompat;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
@@ -127,6 +128,7 @@ public class FeedAdapter extends RecyclerView.Adapter<FeedAdapter.PostViewHolder
     public PostViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         View item = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_post, parent, false);
         StyleBPostCard.apply(item);
+        ClassicPostCard.apply(item);
         return new PostViewHolder(item);
     }
 
@@ -191,10 +193,10 @@ public class FeedAdapter extends RecyclerView.Adapter<FeedAdapter.PostViewHolder
         }
 
         applyLikeState(holder.likes, post);
-        holder.likes.setText(post.likes > 0 ? formatCount(post.likes) : "");
-        holder.comments.setText(post.comments > 0 ? formatCount(post.comments) : "");
-        holder.reposts.setText(post.reposts > 0 ? formatCount(post.reposts) : "");
-        holder.views.setText(post.views > 0 ? formatCount(post.views) : "");
+        bindCounter(holder.likes, post.likes, false);
+        bindCounter(holder.comments, post.comments, true);
+        bindCounter(holder.reposts, post.reposts, false);
+        bindCounter(holder.views, post.views, false);
 
         holder.likes.setOnClickListener(v -> {
             toggleLike(post, holder.getAdapterPosition(), v);
@@ -368,10 +370,34 @@ public class FeedAdapter extends RecyclerView.Adapter<FeedAdapter.PostViewHolder
     }
 
     private void applyLikeState(TextView view, Post post) {
-        int color = com.vktea.ui.TeaColors.get(view.getContext(),
-                post.userLikes ? R.color.vk_blue : R.color.post_icons);
-        view.setTextColor(color);
-        androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(view, ColorStateList.valueOf(color));
+        boolean classic = ClassicPostCard.classic(view.getContext());
+        int text = classic
+                ? ContextCompat.getColor(view.getContext(),
+                        post.userLikes ? R.color.post_counter_selected : R.color.post_counter_text)
+                : com.vktea.ui.TeaColors.get(view.getContext(),
+                        post.userLikes ? R.color.vk_blue : R.color.post_icons);
+        int icon = classic
+                ? ContextCompat.getColor(view.getContext(),
+                        post.userLikes ? R.color.post_counter_selected : R.color.post_counter_icon)
+                : text;
+        view.setTextColor(text);
+        androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(view, ColorStateList.valueOf(icon));
+    }
+
+    /**
+     * В классике пустой счётчик не показывается вовсе (значок вместе с числом), а значок с числом
+     * стоит вплотную к левому краю, как в Coffee. В современной теме пилюля видна всегда.
+     */
+    private static void bindCounter(TextView view, int count, boolean goneWhenEmpty) {
+        view.setText(count > 0 ? formatCount(count) : "");
+        float density = view.getResources().getDisplayMetrics().density;
+        if (ClassicPostCard.classic(view.getContext())) {
+            view.setCompoundDrawablePadding(Math.round((count > 0 ? 10 : 0) * density));
+            view.setVisibility(count > 0 ? View.VISIBLE : goneWhenEmpty ? View.GONE : View.INVISIBLE);
+        } else {
+            view.setCompoundDrawablePadding(Math.round(6 * density));
+            view.setVisibility(View.VISIBLE);
+        }
     }
 
     private void toggleLike(Post post, int position, View view) {

@@ -9,17 +9,6 @@
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/feed_new_posts"
-            android:layout_width="match_parent"
-            android:layout_height="40dp"
-            android:background="?attr/teaBrandBar"
-            android:gravity="center"
-            android:textColor="@color/text_on_color"
-            android:textSize="14sp"
-            android:fontFamily="sans-serif-medium"
-            android:visibility="gone" />
-
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/stories_row"
             android:layout_width="match_parent"
@@ -32,23 +21,39 @@
 
         <include layout="@layout/view_news_panel" />
 
-        <TextView
-            android:id="@+id/feed_cache_status"
+        <FrameLayout
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:background="?attr/teaSurface"
-            android:padding="8dp"
-            android:accessibilityLiveRegion="polite"
-            android:text="@string/feed_saved_copy"
-            android:textColor="?android:attr/textColorSecondary"
-            android:visibility="gone" />
+            android:layout_height="match_parent">
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/feed_list"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:background="?attr/teaPageBackground"
-            android:clipToPadding="false" />
+            <TextView
+                android:id="@+id/feed_cache_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:background="?attr/teaSurface"
+                android:padding="8dp"
+                android:accessibilityLiveRegion="polite"
+                android:text="@string/feed_saved_copy"
+                android:textColor="?android:attr/textColorSecondary"
+                android:visibility="gone" />
+
+            <androidx.recyclerview.widget.RecyclerView
+                android:id="@+id/feed_list"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="?attr/teaPageBackground"
+                android:clipToPadding="false" />
+
+            <TextView
+                android:id="@+id/feed_new_posts"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:background="?attr/teaBrandBar"
+                android:gravity="center"
+                android:textColor="@color/text_on_color"
+                android:textSize="14sp"
+                android:fontFamily="sans-serif-medium"
+                android:visibility="gone" />
+        </FrameLayout>
     </LinearLayout>
 
 </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>

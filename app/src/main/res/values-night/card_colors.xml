@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="card_substrate">#FF0F0F0F</color>
+    <color name="post_counter_text">#FF9AA3AC</color>
+    <color name="post_counter_icon">#FF6F777F</color>
+    <color name="story_name_seen">#FF9A9EA3</color>
 </resources>
