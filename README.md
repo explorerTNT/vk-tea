@@ -219,6 +219,7 @@ git push origin v1.1.0
 - [`docs/chat-info.md`](docs/chat-info.md) - сведения о беседе, участники, вложения и поиск по чату
 - [`docs/avatar-cache.md`](docs/avatar-cache.md) - кеш аватарок по владельцу в памяти и на диске
 - [`docs/feed-order.md`](docs/feed-order.md) - популярные записи за последние дни в начале ленты
+- [`docs/settings.md`](docs/settings.md) - экран настроек: разделы классики и группы современной темы
 - [`AGENTS.md`](AGENTS.md) - правила для агентов и разработчиков: ветки, коммиты, требования к коду, шпаргалка по VK API
 
 ## Структура
