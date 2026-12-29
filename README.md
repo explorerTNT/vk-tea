@@ -216,6 +216,7 @@ git push origin v1.1.0
 - [`docs/photos-album-mutations.md`](docs/photos-album-mutations.md) - альбомы фото: создание, изменение, удаление, загрузка
 - [`docs/music-recommendations-pagination.md`](docs/music-recommendations-pagination.md) - постраничные рекомендации
 - [`docs/link-routing.md`](docs/link-routing.md) - ссылки из текстов: что открывается нативно, что в браузере
+- [`docs/chat-info.md`](docs/chat-info.md) - сведения о беседе, участники, вложения и поиск по чату
 - [`AGENTS.md`](AGENTS.md) - правила для агентов и разработчиков: ветки, коммиты, требования к коду, шпаргалка по VK API
 
 ## Структура
