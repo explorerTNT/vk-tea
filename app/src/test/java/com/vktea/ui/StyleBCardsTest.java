@@ -28,8 +28,8 @@ public class StyleBCardsTest {
                 .edit().putBoolean("style_b", true).commit();
         try (org.robolectric.android.controller.ActivityController<TeaActivity> controller =
                      Robolectric.buildActivity(TeaActivity.class).setup()) {
-            View settings = LayoutInflater.from(controller.get()).inflate(R.layout.fragment_settings, null, false);
-            SwitchCompat toggle = settings.findViewById(R.id.settings_hide_typing);
+            View settings = LayoutInflater.from(controller.get()).inflate(R.layout.item_settings_switch, null, false);
+            SwitchCompat toggle = settings.findViewById(R.id.settings_row_switch);
             boolean previous = toggle.isChecked();
             java.util.concurrent.atomic.AtomicBoolean notified = new java.util.concurrent.atomic.AtomicBoolean();
             toggle.setOnCheckedChangeListener((button, checked) -> notified.set(true));

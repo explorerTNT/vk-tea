@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Серая подложка под белыми карточками классической темы, как в Coffee. -->
+    <color name="card_substrate">#FFECEFF1</color>
+</resources>

@@ -38,6 +38,7 @@ public class MessageNotificationSettingsTest {
     @Before public void setup() {
         controller = Robolectric.buildActivity(Host.class).setup();
         fragment = new OfflineSettings();
+        SettingsFragment.selectSection(fragment, SettingsItems.SECTION_NOTIFICATIONS);
         controller.get().getSupportFragmentManager().beginTransaction().add(R.id.content, fragment).commitNow();
         shadowOf(Looper.getMainLooper()).idle();
     }

@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_hub_important">Важное</string>
+    <string name="settings_hub_project">О проекте VK Tea</string>
+    <string name="settings_hub_app">Настройки VK Tea</string>
+    <string name="settings_hub_help">Помощь</string>
+    <string name="settings_section_appearance">Интерфейс</string>
+    <string name="settings_section_notifications">Уведомления</string>
+    <string name="settings_section_security">Безопасность</string>
+    <string name="settings_section_general">Основные</string>
+    <string name="settings_logout_button">Выйти</string>
+</resources>

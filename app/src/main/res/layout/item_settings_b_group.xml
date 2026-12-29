@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Заголовок группы на странице настроек современной темы. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="28dp"
+    android:paddingTop="16dp"
+    android:paddingEnd="28dp"
+    android:paddingBottom="8dp">
+
+    <ImageView
+        android:id="@+id/settings_row_icon"
+        android:layout_width="18dp"
+        android:layout_height="18dp"
+        android:contentDescription="@null"
+        android:tint="?attr/teaVkBlue" />
+
+    <TextView
+        android:id="@+id/settings_row_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="10dp"
+        android:fontFamily="sans-serif-medium"
+        android:textAllCaps="true"
+        android:textColor="?attr/teaSectionHeader"
+        android:textSize="13sp" />
+</LinearLayout>

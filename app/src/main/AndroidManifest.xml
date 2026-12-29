@@ -67,6 +67,7 @@
             android:exported="false" />
 
         <activity android:name=".ui.ThemeCatalogActivity" android:exported="false" />
+        <activity android:name=".ui.SettingsSectionActivity" android:exported="false" />
         <activity android:name=".pin.PinActivity" android:exported="false" />
         <activity android:name=".pin.PinSettingsActivity" android:exported="false" />
 

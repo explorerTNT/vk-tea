@@ -22,4 +22,20 @@
     <item name="style_b_playlist_description" type="id" />
     <item name="chat_menu_attachments" type="id" />
     <item name="avatar_request" type="id" />
+    <item name="settings_logout" type="id" />
+    <item name="settings_style_b_switch" type="id" />
+    <item name="settings_dark_theme_switch" type="id" />
+    <item name="settings_cover_theme_switch" type="id" />
+    <item name="settings_hide_read_receipts" type="id" />
+    <item name="settings_hide_typing" type="id" />
+    <item name="settings_message_notifications" type="id" />
+    <item name="settings_message_notifications_blocked" type="id" />
+    <item name="settings_theme_catalog" type="id" />
+    <item name="settings_app_icon" type="id" />
+    <item name="settings_menu_order" type="id" />
+    <item name="settings_pin_entry" type="id" />
+    <item name="settings_clear_cache" type="id" />
+    <item name="settings_report" type="id" />
+    <item name="settings_check_updates" type="id" />
+    <item name="settings_version" type="id" />
 </resources>

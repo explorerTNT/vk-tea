@@ -37,7 +37,7 @@ public class SettingsChatPrivacyTest {
         context.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().clear().commit();
         controller = Robolectric.buildActivity(Host.class).setup();
         controller.get().getSupportFragmentManager().beginTransaction()
-                .add(R.id.content, new SettingsFragment()).commitNow();
+                .add(R.id.content, SettingsFragment.section(SettingsItems.SECTION_MESSAGES)).commitNow();
         shadowOf(Looper.getMainLooper()).idle();
     }
 

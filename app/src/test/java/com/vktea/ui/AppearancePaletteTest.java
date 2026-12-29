@@ -125,11 +125,12 @@ public class AppearancePaletteTest {
         View search = inflater.inflate(R.layout.activity_search, null, false);
         assertEquals(TeaColors.get(context, R.color.vk_blue),
                 ((android.widget.TextView) search.findViewById(R.id.search_people_filters)).getCurrentTextColor());
-        View settings = inflater.inflate(R.layout.fragment_settings, null, false);
+        View settings = inflater.inflate(R.layout.item_settings_action, null, false);
         assertEquals(TeaColors.get(context, R.color.almost_black),
-                ((android.widget.TextView) settings.findViewById(R.id.settings_report)).getCurrentTextColor());
+                ((android.widget.TextView) settings.findViewById(R.id.settings_row_title)).getCurrentTextColor());
+        View settingsRow = inflater.inflate(R.layout.item_settings_switch, null, false);
         assertEquals(TeaColors.get(context, R.color.almost_black),
-                ((android.widget.TextView) settings.findViewById(R.id.settings_message_notifications)).getCurrentTextColor());
+                ((android.widget.TextView) settingsRow.findViewById(R.id.settings_row_title)).getCurrentTextColor());
         View groups = inflater.inflate(R.layout.fragment_groups, null, false);
         assertEquals(TeaColors.get(context, R.color.post_time),
                 ((android.widget.TextView) groups.findViewById(R.id.groups_cache_notice)).getCurrentTextColor());
