@@ -158,14 +158,39 @@ public class ChatInfoEntryTest {
     @Test public void aLongPressOnADialogOffersSearchInTheClassicTheme() throws Exception {
         SearchDialogs fragment = dialogs();
         AlertDialog chooser = (AlertDialog) ShadowDialog.getLatestDialog();
-        assertEquals(2, chooser.getListView().getAdapter().getCount());
+        // Coffee DialogHolder: поиск, чтение, очистка истории; четвёртый пункт - наша приватность.
+        assertEquals(4, chooser.getListView().getAdapter().getCount());
         assertEquals(fragment.getString(R.string.chat_search_in_dialog, "Synthetic room"),
                 chooser.getListView().getAdapter().getItem(0).toString());
+        assertEquals(fragment.getString(R.string.dialog_action_read),
+                chooser.getListView().getAdapter().getItem(1).toString());
+        assertEquals(fragment.getString(R.string.dialog_action_clear),
+                chooser.getListView().getAdapter().getItem(2).toString());
         assertEquals(0, fragment.searches);
         chooser.getListView().performItemClick(chooser.getListView().getChildAt(0), 0, 0);
         assertEquals(1, fragment.searches);
         assertEquals(CHAT, fragment.searchPeer);
         assertEquals("Synthetic room", fragment.searchTitle);
+    }
+
+    @Test public void readingAndClearingADialogAskTheServerLikeInCoffee() throws Exception {
+        SearchDialogs fragment = dialogs();
+        AlertDialog chooser = (AlertDialog) ShadowDialog.getLatestDialog();
+        chooser.getListView().performItemClick(chooser.getListView().getChildAt(1), 1, 1);
+        assertEquals(java.util.Collections.singletonList("messages.markAsRead peer_id=" + CHAT), fragment.actions);
+
+        fragment = dialogs();
+        chooser = (AlertDialog) ShadowDialog.getLatestDialog();
+        chooser.getListView().performItemClick(chooser.getListView().getChildAt(2), 2, 2);
+        AlertDialog confirm = (AlertDialog) ShadowDialog.getLatestDialog();
+        assertEquals(fragment.getString(R.string.dialog_action_clear_confirm),
+                ((android.widget.TextView) confirm.findViewById(android.R.id.message)).getText().toString());
+        // Новый экземпляр экрана: очистка уходит на сервер только после подтверждения.
+        assertEquals(0, fragment.actions.size());
+        confirm.getButton(AlertDialog.BUTTON_POSITIVE).performClick();
+        shadowOf(Looper.getMainLooper()).idle();
+        assertEquals(1, fragment.actions.size());
+        assertEquals("messages.deleteConversation peer_id=" + CHAT, fragment.actions.get(0));
     }
 
     @Test public void aLongPressOnADialogOpensPrivacyRightAwayInTheModernTheme() throws Exception {
@@ -292,10 +317,14 @@ public class ChatInfoEntryTest {
         int searches;
         long searchPeer;
         String searchTitle;
+        final List<String> actions = new ArrayList<>();
         @Override protected void openChatSearch(Dialog dialog) {
             searches++;
             searchPeer = dialog.peerId;
             searchTitle = dialog.title;
+        }
+        @Override protected void runDialogAction(String method, String params, Runnable onSuccess) {
+            actions.add(method + " " + params);
         }
     }
 

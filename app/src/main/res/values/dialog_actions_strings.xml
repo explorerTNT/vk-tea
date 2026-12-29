@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="dialog_action_read">Прочитать диалог</string>
+    <string name="dialog_action_clear">Очистить историю</string>
+    <string name="dialog_action_clear_confirm">История переписки будет удалена без возможности восстановления. Продолжить?</string>
+    <string name="dialog_action_clear_title">Очистить историю</string>
+    <string name="dialog_action_failed">Не удалось выполнить действие</string>
+</resources>

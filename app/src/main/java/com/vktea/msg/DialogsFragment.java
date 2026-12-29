@@ -145,12 +145,17 @@ public class DialogsFragment extends Fragment {
         if (!com.vktea.ui.AppearanceSettings.isStyleB(requireContext())) {
             String name = dialog.title == null || dialog.title.trim().isEmpty()
                     ? getString(R.string.chat_search_title) : dialog.title.trim();
+            // Coffee DialogHolder: поиск, чтение, очистка истории; приватность остаётся нашей настройкой.
             new androidx.appcompat.app.AlertDialog.Builder(requireContext())
                     .setItems(new String[]{getString(R.string.chat_search_in_dialog, name),
+                            getString(R.string.dialog_action_read),
+                            getString(R.string.dialog_action_clear),
                             getString(R.string.chat_privacy)}, (menu, which) -> {
                         if (!isAdded()) return;
                         if (Session.generation() != sessionGeneration) { onSessionChanged(); return; }
                         if (which == 0) openChatSearch(dialog);
+                        else if (which == 1) markDialogRead(dialog);
+                        else if (which == 2) confirmClearDialog(dialog);
                         else if (!sessionRevoked)
                             ChatPrivacyDialog.show(requireContext(), sessionUser, sessionGeneration, dialog.peerId);
                     })
@@ -158,6 +163,40 @@ public class DialogsFragment extends Fragment {
             return;
         }
         ChatPrivacyDialog.show(requireContext(), sessionUser, sessionGeneration, dialog.peerId);
+    }
+
+    /** Отмечает переписку прочитанной на сервере, чтобы счётчик не возвращался в других приложениях. */
+    protected void markDialogRead(Dialog dialog) {
+        runDialogAction("messages.markAsRead", "peer_id=" + dialog.peerId, this::load);
+    }
+
+    private void confirmClearDialog(Dialog dialog) {
+        if (!isAdded()) return;
+        new androidx.appcompat.app.AlertDialog.Builder(requireContext())
+                .setTitle(R.string.dialog_action_clear_title)
+                .setMessage(R.string.dialog_action_clear_confirm)
+                .setPositiveButton(R.string.ok, (confirm, which) -> {
+                    if (!isAdded()) return;
+                    runDialogAction("messages.deleteConversation", "peer_id=" + dialog.peerId, this::load);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    /** Изменение в переписке: один запрос, без повторов; список обновляется только после ответа сервера. */
+    protected void runDialogAction(String method, String params, Runnable onSuccess) {
+        VKApi.mutate(requireContext(), method, params, new VKApi.Callback() {
+            @Override public void success(org.json.JSONObject response) {
+                if (!isAdded()) return;
+                onSuccess.run();
+            }
+
+            @Override public void error(Exception e) {
+                if (!isAdded()) return;
+                android.widget.Toast.makeText(requireContext(), R.string.dialog_action_failed,
+                        android.widget.Toast.LENGTH_SHORT).show();
+            }
+        });
     }
 
     /** Граница для офлайн-проверок: поиск по чату открывается без сети. */
