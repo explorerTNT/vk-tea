@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Ободок уже просмотренной истории. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <stroke android:width="3dp" android:color="#66212121" />
+    <solid android:color="?attr/teaAvatarPlaceholder" />
+</shape>

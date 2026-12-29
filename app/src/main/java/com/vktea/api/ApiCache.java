@@ -64,7 +64,6 @@ final class ApiCache {
             case "photos.getAlbums": return 600;
             case "video.get": return 120;
             case "video.search": return 60;
-            case "stories.get": return 45;
             case "docs.get": return 120;
             case "friends.get": return 120;
             case "utils.resolveScreenName":

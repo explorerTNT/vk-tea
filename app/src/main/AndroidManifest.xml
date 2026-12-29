@@ -68,6 +68,10 @@
 
         <activity android:name=".ui.ThemeCatalogActivity" android:exported="false" />
         <activity android:name=".ui.SettingsSectionActivity" android:exported="false" />
+        <activity
+            android:name=".stories.StoryViewerActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
         <activity android:name=".pin.PinActivity" android:exported="false" />
         <activity android:name=".pin.PinSettingsActivity" android:exported="false" />
 

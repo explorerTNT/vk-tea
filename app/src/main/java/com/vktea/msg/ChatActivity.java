@@ -59,6 +59,8 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
     public static final String EXTRA_PHOTO = "photo";
     /** Сообщение, к которому чат прокручивается после загрузки (переход из поиска по чату). */
     public static final String EXTRA_MESSAGE_ID = "message_id";
+    /** Текст, который лежит в поле ввода при открытии (ответ на историю со ссылкой на неё). */
+    public static final String EXTRA_DRAFT = "draft";
 
     private long peerId;
     private long anchorMessageId;
@@ -449,6 +451,14 @@ public class ChatActivity extends com.vktea.ui.TeaActivity implements StickerPan
             }
             @Override public void afterTextChanged(Editable s) { }
         });
+        // Ссылка на историю уже в поле, остаётся дописать слова.
+        if (savedInstanceState == null) {
+            String draft = getIntent().getStringExtra(EXTRA_DRAFT);
+            if (draft != null && !draft.isEmpty()) {
+                input.setText(draft);
+                input.setSelection(draft.length());
+            }
+        }
         updateComposerSend();
         send.setOnClickListener(v -> {
             if (!synchronizeSession()) return;

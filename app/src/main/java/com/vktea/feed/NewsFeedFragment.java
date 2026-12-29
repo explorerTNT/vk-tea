@@ -88,11 +88,32 @@ public class NewsFeedFragment extends Fragment {
         final String name;
         final String avatar;
         final String link;
+        /** Владелец в ленте историй: по нему открывается просмотрщик и гаснет кольцо. */
+        com.vktea.stories.StoryModels.Owner owner;
+        boolean seen;
 
         Story(String name, String avatar, String link) {
+            this(name, avatar, link, null, false);
+        }
+
+        Story(String name, String avatar, String link, com.vktea.stories.StoryModels.Owner owner, boolean seen) {
             this.name = name;
             this.avatar = avatar;
             this.link = link;
+            this.owner = owner;
+            this.seen = seen;
+        }
+    }
+
+    /** Истории всех владельцев целиком: их показывает просмотрщик, а не только первый снимок. */
+    private com.vktea.stories.StoryModels.StoryFeed storyFeed;
+
+    @Override public void onResume() {
+        super.onResume();
+        // После просмотрщика кольца погаснут: владелец сам помнит, что его уже смотрели.
+        if (storyFeed != null && storiesRow != null && storiesRow.getAdapter() != null) {
+            for (Story story : stories) story.seen = story.owner == null || story.owner.viewed();
+            storiesRow.getAdapter().notifyDataSetChanged();
         }
     }
 
@@ -300,6 +321,15 @@ public class NewsFeedFragment extends Fragment {
                     stories.clear();
                     JSONObject data = response.getJSONObject("response");
                     stories.addAll(parseStories(data));
+                    storyFeed = com.vktea.stories.StoriesParser.parse(response);
+                    if (storyFeed != null && !storyFeed.isEmpty()) {
+                        stories.clear();
+                        for (com.vktea.stories.StoryModels.Owner owner : storyFeed.owners) {
+                            if (!owner.hasStories()) continue;
+                            stories.add(new Story(owner.name, owner.photo, owner.stories.get(0).link(),
+                                    owner, owner.viewed()));
+                        }
+                    }
                     storiesRow.setVisibility(stories.isEmpty() ? View.GONE : View.VISIBLE);
                     if (!stories.isEmpty() && isAdded()) {
                         storiesRow.setVisibility(View.VISIBLE);
@@ -357,7 +387,13 @@ public class NewsFeedFragment extends Fragment {
             holder.name.setText(name);
             holder.itemView.setContentDescription(holder.itemView.getContext().getString(R.string.feed_b_story_description, name));
             com.vktea.msg.MessageAvatars.bind(holder.avatar, story.avatar, false);
+            holder.avatar.setBackgroundResource(story.seen
+                    ? R.drawable.bg_story_ring_seen : R.drawable.bg_story_ring);
             holder.itemView.setOnClickListener(v -> {
+                if (storyFeed != null && story.owner != null) {
+                    com.vktea.stories.StoryViewerActivity.open(v.getContext(), storyFeed, story.owner.id);
+                    return;
+                }
                 android.content.Intent intent = new android.content.Intent(v.getContext(),
                         com.vktea.auth.AuthWebViewActivity.class);
                 intent.setData(android.net.Uri.parse(story.link));

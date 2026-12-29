@@ -17,7 +17,6 @@
 | `account.getCounters` | 15 |
 | `newsfeed.getComments`, `wall.getComments`, `board.getComments` | 20 |
 | `newsfeed.get` | 30 |
-| `stories.get` | 45 |
 | `users.search`, `groups.search`, `video.search`, `users.getFollowers`, `fave.getUsers`, `fave.getPages`, `board.getTopics` | 60 |
 | `wall.get` | 60 |
 | `groups.get`, `groups.getMembers`, `friends.get`, `docs.get`, `photos.get`, `photos.getAll`, `photos.getUserPhotos`, `video.get` | 120 |

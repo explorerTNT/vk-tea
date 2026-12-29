@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="story_reply_hint">Ваше сообщение</string>
+    <string name="story_reply_own">Это ваша история</string>
+    <string name="story_expired">Историю можно было посмотреть в течение 24 часов после публикации</string>
+    <string name="story_private">История скрыта приватностью</string>
+    <string name="story_actions">Действия с историей</string>
+    <string name="story_hide">Скрыть из историй</string>
+    <string name="story_hidden">Автор скрыт из историй</string>
+    <string name="story_open_profile">Открыть профиль</string>
+    <string name="story_copy_link">Скопировать ссылку</string>
+    <string name="story_link_copied">Ссылка скопирована</string>
+    <string name="story_close">Закрыть</string>
+    <string name="story_next">Следующая история</string>
+    <string name="story_previous">Предыдущая история</string>
+    <string name="story_progress">История %1$d из %2$d</string>
+    <string name="story_today">сегодня</string>
+</resources>
