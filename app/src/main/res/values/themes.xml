@@ -8,6 +8,16 @@
         <item name="colorPrimary">#FFFFFF</item>
         <item name="colorOnPrimary">#000000</item>
     </style>
+    <style name="Theme.VKTea.UpdateInstall" parent="Theme.Material3.Dark.NoActionBar">
+        <item name="android:windowBackground">#0E0F14</item>
+        <item name="android:colorBackground">#0E0F14</item>
+        <item name="android:statusBarColor">#0E0F14</item>
+        <item name="android:navigationBarColor">#0E0F14</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="colorPrimary">#5181B8</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+    </style>
     <style name="Theme.VKTea.AudioPlayer" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="teaVkBlue">@color/vk_blue</item>
         <item name="teaBrandBar">@color/brand_bar</item>

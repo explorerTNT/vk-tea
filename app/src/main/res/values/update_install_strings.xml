@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="update_installing_title">Установка</string>
+    <string name="update_installing_hint">VK Tea перезапустится после установки</string>
+    <string name="update_installing_stuck">Установка не завершилась. Запустите обновление ещё раз.</string>
+</resources>

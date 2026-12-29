@@ -72,6 +72,12 @@
             android:name=".stories.StoryViewerActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity
+            android:name=".updates.UpdateInstallActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:noHistory="true"
+            android:theme="@style/Theme.VKTea.UpdateInstall" />
         <activity android:name=".pin.PinActivity" android:exported="false" />
         <activity android:name=".pin.PinSettingsActivity" android:exported="false" />
 

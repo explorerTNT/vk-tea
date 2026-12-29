@@ -151,6 +151,8 @@ public class UpdateInstaller {
 
     private static void installWithSession(Activity activity, File apk, String apkUrl, long expectedSize) {
         Context context = activity.getApplicationContext();
+        // Запись файла в сессию и сама установка занимают секунды: всё это время показываем экран «Установка».
+        UpdateInstallActivity.show(activity);
         try {
             PackageInstaller installer = context.getPackageManager().getPackageInstaller();
             PackageInstaller.SessionParams params =
@@ -222,6 +224,8 @@ public class UpdateInstaller {
 
     /** Фолбэк: качает через DownloadManager - системная нотификация, установщик открывает сам. */
     private static void downloadViaSystem(Activity activity) {
+        // Сессионная установка не состоялась, экран «Установка» больше не нужен.
+        UpdateInstallActivity.hide();
         String url = lastUrl.get();
         if (url == null || url.isEmpty()) {
             runFailed(activity);

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Пока система ставит скачанное обновление, показываем заварник с паром. -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0E0F14"
+    android:gravity="center"
+    android:orientation="vertical">
+
+    <com.vktea.updates.InstallSteamView
+        android:id="@+id/update_install_steam"
+        android:layout_width="180dp"
+        android:layout_height="140dp"
+        android:contentDescription="@null" />
+
+    <TextView
+        android:id="@+id/update_install_title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="24dp"
+        android:fontFamily="sans-serif-medium"
+        android:text="@string/update_installing_title"
+        android:textColor="#FFFFFF"
+        android:textSize="24sp" />
+
+    <TextView
+        android:id="@+id/update_install_hint"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="@string/update_installing_hint"
+        android:textColor="#B3FFFFFF"
+        android:textSize="14sp" />
+</LinearLayout>
