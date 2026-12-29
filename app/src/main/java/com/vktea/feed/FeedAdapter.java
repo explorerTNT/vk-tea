@@ -164,7 +164,7 @@ public class FeedAdapter extends RecyclerView.Adapter<FeedAdapter.PostViewHolder
         holder.more.setOnClickListener(toggleContent);
         holder.collapseTop.setOnClickListener(toggleContent);
         updateStickyCollapse(holder);
-        int linkColor = com.vktea.ui.TeaColors.get(holder.text.getContext(), R.color.post_name);
+        int linkColor = com.vktea.util.VkTextUtils.linkColor(holder.text.getContext());
 
         holder.name.setText(post.sourceName);
         holder.time.setText(com.vktea.util.RuDate.format(post.date));

@@ -102,7 +102,8 @@ public final class Links {
             if (!VK_HOSTS.contains(host)) return Target.web(stripTail(link), false);
             String query = uri.getQuery() == null ? "" : uri.getQuery();
             String away = queryParam(query, AWAY_TO);
-            if (away != null && !away.isEmpty()) return Target.web(away, false);
+            // Значение приходит в зашифрованном виде (https%3A%2F%2F...), браузеру нужен адрес как есть.
+            if (away != null && !away.isEmpty()) return Target.web(Uri.decode(away).trim(), false);
             String overlay = queryParam(query, OVERLAY);
             if (overlay != null && !overlay.isEmpty()) return resolveObject(overlay, link);
             String path = uri.getPath() == null ? "" : uri.getPath();

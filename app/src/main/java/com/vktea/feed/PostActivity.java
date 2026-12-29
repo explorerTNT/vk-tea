@@ -574,7 +574,7 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
                 String commentText = c.text.trim().isEmpty() && c.hasAttachments
                         ? getString(R.string.chat_attachment_unknown) : c.text;
                 ch.text.setText(VkTextUtils.parse(commentText,
-                        com.vktea.ui.TeaColors.get(ch.text.getContext(), R.color.post_name),
+                        com.vktea.util.VkTextUtils.linkColor(ch.text.getContext()),
                         url -> { if (ensureCurrentSession()) com.vktea.util.Links.open(PostActivity.this, url); }));
                 ch.text.setMovementMethod(LinkMovementMethod.getInstance());
                 boolean incomplete = c.totalReplies > c.shownReplies;
@@ -636,7 +636,7 @@ public class PostActivity extends com.vktea.ui.TeaActivity {
         }
 
         private void bindPostCard(PostCardHolder holder) {
-            int linkColor = com.vktea.ui.TeaColors.get(PostActivity.this, R.color.post_name);
+            int linkColor = com.vktea.util.VkTextUtils.linkColor(PostActivity.this);
             holder.name.setText(post.sourceName);
             holder.time.setText(RuDate.format(post.date));
 
